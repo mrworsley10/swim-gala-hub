@@ -685,7 +685,7 @@ if not df.empty:
     if "Checked Out" not in df.columns: df["Checked Out"] = False
     
     # --- SMART CACHE: Calculate the heavy schedule math ONCE ---
-    cache_key = f"sched_{len(df)}_{pace_factor}"
+    cache_key = f"sched_{len(df)}_{pace_factor}_{st.session_state.get('room_pin')}"
     if st.session_state.get("sched_cache_key") != cache_key:
         st.session_state["sched_cache_df"] = compute_gala_schedule_times(df, session_start_map, pace_factor)
         st.session_state["sched_cache_key"] = cache_key
@@ -693,11 +693,11 @@ if not df.empty:
     # Load the frozen schedule instantly
     df_final = st.session_state["sched_cache_df"].copy()
     
-    # Overlay only the live data that changes (times, notes, checkboxes)
-    live_cols = ["Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
+    # Overlay only the live data that changes (times, notes, checkboxes, and DB IDs!)
+    live_cols = ["id", "Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
     for col in live_cols:
         if col in df.columns:
-            df_final[col] = df[col]
+            df_final[col] = df[col].values
             
     # Quickly calculate variance
     var_entry = []
@@ -786,7 +786,7 @@ if page_selection == VIEW_LOGGER:
                 formatted_time = format_time_input(new_time) if new_time not in ["DQ", "DNS", "WD", "DNC"] else new_time
                 if orig_id is not None:
                     safe_update_db(orig_id, "achieved_time", formatted_time)
-                    mask = st.session_state["gala_df"]["id"] == orig_id
+                    mask = st.session_state["gala_df"]["id"].astype(str) == str(orig_id)
                     st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted_time
                     if new_notes is not None:
                         safe_update_db(orig_id, "coach_notes", new_notes)
