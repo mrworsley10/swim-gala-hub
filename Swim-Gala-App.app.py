@@ -691,11 +691,12 @@ if not df.empty:
     # Load the frozen schedule instantly
     df_final = st.session_state["sched_cache_df"].copy()
     
-    # Overlay only the live data that changes (times, notes, checkboxes, and DB IDs!)
+    # Overlay only the live data that changes safely using the EXACT row index 
+    # to prevent data from shuffling if the database order changes!
     live_cols = ["id", "Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
     for col in live_cols:
         if col in df.columns:
-            df_final[col] = df[col].values
+            df_final[col] = df[col] 
             
     # Quickly calculate variance
     var_entry = []
@@ -850,7 +851,10 @@ elif page_selection == VIEW_OVERVIEW:
                 
                 with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=False):
                     
-                    display_cols = ["id", "Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
+                    display_cols = ["Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
+                    # Add ID column only if the database is online and connected
+                    if "id" in edf.columns:
+                        display_cols.insert(0, "id")
                     
                     edited_edf = st.data_editor(
                         edf[display_cols],
@@ -863,31 +867,25 @@ elif page_selection == VIEW_OVERVIEW:
                     # Track if we need to force a screen refresh
                     grid_changes = False
                     
+                    # Use EXACT Pandas Index to prevent data from shuffling
                     for idx, r in edited_edf.iterrows():
-                        row_id = r["id"]
-                        
-                        if pd.isna(row_id):
-                            continue
-                            
-                        mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
-                        if not mask.any():
-                            continue
-                        
-                        orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
+                        orig_time = str(st.session_state["gala_df"].at[idx, "Achieved Time"])
                         new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
                         
-                        orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
+                        orig_notes = str(st.session_state["gala_df"].at[idx, "Coach Notes"])
                         new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
                         
                         if new_time != orig_time and new_time != "nan":
                             formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
-                            st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
-                            safe_update_db(row_id, "achieved_time", formatted)
+                            st.session_state["gala_df"].at[idx, "Achieved Time"] = formatted
+                            if "id" in r and pd.notna(r["id"]):
+                                safe_update_db(r["id"], "achieved_time", formatted)
                             grid_changes = True
                             
                         if new_notes != orig_notes and new_notes != "nan":
-                            st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
-                            safe_update_db(row_id, "coach_notes", new_notes)
+                            st.session_state["gala_df"].at[idx, "Coach Notes"] = new_notes
+                            if "id" in r and pd.notna(r["id"]):
+                                safe_update_db(r["id"], "coach_notes", new_notes)
                             grid_changes = True
                     
                     # Force the PB math to recalculate and display instantly
