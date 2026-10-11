@@ -675,12 +675,28 @@ if not df.empty:
     if "Checked In" not in df.columns: df["Checked In"] = False
     if "Checked Out" not in df.columns: df["Checked Out"] = False
     
+    # --- SMART CACHE: Calculate the heavy schedule math ONCE ---
+    cache_key = f"sched_{len(df)}_{pace_factor}"
+    if st.session_state.get("sched_cache_key") != cache_key:
+        st.session_state["sched_cache_df"] = compute_gala_schedule_times(df, session_start_map, pace_factor)
+        st.session_state["sched_cache_key"] = cache_key
+        
+    # Load the frozen schedule instantly
+    df_final = st.session_state["sched_cache_df"].copy()
+    
+    # Overlay only the live data that changes (times, notes, checkboxes)
+    live_cols = ["Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
+    for col in live_cols:
+        if col in df.columns:
+            df_final[col] = df[col]
+            
+    # Quickly calculate variance
     var_entry = []
-    for _, row in df.iterrows():
+    for _, row in df_final.iterrows():
         var_entry.append(calculate_variance(time_to_seconds(row.get("Achieved Time")), time_to_seconds(row.get("Entry Time"))))
-    df["Var vs Entry"] = var_entry
-    df_final = compute_gala_schedule_times(df, session_start_map, pace_factor)
-else: df_final = df
+    df_final["Var vs Entry"] = var_entry
+else: 
+    df_final = df
 
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
