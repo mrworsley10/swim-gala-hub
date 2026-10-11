@@ -651,13 +651,10 @@ if not df.empty:
 else: df_final = df
 
 
-# --- ⏱ LIVE RACE LOGGER (ULTRA-CLEAN UI WITH STATUS) ---
+# --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     if not df_final.empty:
-        st.markdown("### 📱 Poolside Time Logger")
-        
-        # Determine live races, but filter out DNS/WDs from the main rotation 
-        # (Though if they are DQ'd, they still stay in the list as completed)
+        # Determine live races
         live_races = df_final.copy()
         live_races["_event_num"] = live_races["Event"].apply(get_event_num)
         live_races = live_races.sort_values(by=["Session", "_event_num", "_sort_heat", "_sort_lane"]).reset_index(drop=True)
@@ -665,53 +662,60 @@ if page_selection == VIEW_LOGGER:
         if live_races.empty:
             st.success("All active races have been logged or withdrawn!")
         else:
-            if "race_idx" not in st.session_state:
-                st.session_state.race_idx = 0
-                
-            if st.session_state.race_idx >= len(live_races):
-                st.session_state.race_idx = len(live_races) - 1
-            if st.session_state.race_idx < 0:
-                st.session_state.race_idx = 0
+            if "race_idx" not in st.session_state: st.session_state.race_idx = 0
+            if st.session_state.race_idx >= len(live_races): st.session_state.race_idx = len(live_races) - 1
+            if st.session_state.race_idx < 0: st.session_state.race_idx = 0
 
             current_race = live_races.iloc[st.session_state.race_idx]
             original_id = current_race.get("id", None)
+            time_key = f"time_{original_id}_{st.session_state.race_idx}"
+            notes_key = f"notes_{original_id}_{st.session_state.race_idx}"
+
+            # --- 1. TOP CAROUSEL NAVIGATION ---
+            st.markdown("<div style='margin-top: -10px;'></div>", unsafe_allow_html=True)
+            nav1, nav2, nav3 = st.columns([1, 2, 1])
+            with nav1:
+                if st.button("⬅️", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
+                    st.session_state.race_idx -= 1
+                    st.rerun()
+            with nav2:
+                st.markdown(f"<div style='text-align: center; color: #94a3b8; font-size: 0.9rem; padding-top: 8px;'>Race <b>{st.session_state.race_idx + 1}</b> of {len(live_races)}</div>", unsafe_allow_html=True)
+            with nav3:
+                if st.button("➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
+                    st.session_state.race_idx += 1
+                    st.rerun()
             
-            # Local Status Determination Based on Achieved Time String
+            # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
             if 'DQ' in ach_val:
-                card_bg = "#450a0a"  # Dark red for DQ
-                badge = "🔴 DQ"
+                card_bg, badge = "#450a0a", "🔴 DQ"
             elif any(x in ach_val for x in ["DNS", "WD", "DNC", "WITHDRAWN"]):
-                card_bg = "#334155"  # Muted slate for DNS
-                badge = "⚪ DNS / WD"
+                card_bg, badge = "#334155", "⚪ DNS / WD"
             elif ach_val and ach_val not in ["NAN", "NONE"]:
-                card_bg = "#064e3b"  # Dark green for completed
-                badge = "🟢 RACED"
+                card_bg, badge = "#064e3b", "🟢 RACED"
             else:
-                card_bg = "#1e293b"  # Default slate for upcoming
-                badge = "⏳ UPCOMING"
+                card_bg, badge = "#1e293b", "⏳ UPCOMING"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
-            target_html = f"<div style='margin-top: 8px; color: #4ade80; font-size: 1.1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; display: inline-block; line-height: 1.6;'>{target_str}</div>" if target_str else ""
+            target_html = f"<div style='margin-top: 5px; color: #4ade80; font-size: 1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
             
+            # --- 3. COMPACT RACE CARD ---
             st.markdown(f"""
-            <div style="background-color: {card_bg}; padding: 20px; border-radius: 12px; border-top: 5px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 15px;">
-                <h4 style="color: #cbd5e1; margin-bottom: 0;">Sess {current_race.get('Session', '')} | Event {current_race.get('Event', '')} <span style="float:right;">{badge}</span></h4>
-                <h2 style="color: #ffffff; margin-top: 5px; font-weight: 900; font-size: 2rem;">{current_race.get('Swimmer', '')}</h2>
-                <div style="display: flex; justify-content: space-around; margin-top: 15px; color: #cbd5e1; font-size: 1.2rem;">
-                    <div><b>Heat:</b> {current_race.get('Heat', '')}</div>
-                    <div><b>Lane:</b> {current_race.get('Lane', '')}</div>
+            <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 10px;">
+                <h5 style="color: #cbd5e1; margin-bottom: 0; font-size: 0.95rem;">Sess {current_race.get('Session', '')} | Event {current_race.get('Event', '')} <span style="float:right;">{badge}</span></h5>
+                <h2 style="color: #ffffff; margin-top: 2px; margin-bottom: 5px; font-weight: 900; font-size: 1.6rem;">{current_race.get('Swimmer', '')}</h2>
+                <div style="display: flex; justify-content: center; gap: 20px; color: #cbd5e1; font-size: 1.1rem; margin-bottom: 5px;">
+                    <div><b>H:</b> {current_race.get('Heat', '')}</div>
+                    <div><b>L:</b> {current_race.get('Lane', '')}</div>
                 </div>
-                <div style="margin-top: 15px; color: #94a3b8; font-size: 1.1rem;">
-                    Entry Time: <strong style="color: white;">{current_race.get('Entry Time', 'NT')}</strong>
-                </div>
+                <div style="color: #94a3b8; font-size: 1rem;">Entry: <strong style="color: white;">{current_race.get('Entry Time', 'NT')}</strong></div>
                 {target_html}
             </div>
             """, unsafe_allow_html=True)
             
-            # Helper to update race status directly into "Achieved Time" without needing DB schema changes
+            # --- 4. AUTO-SAVE DATABASE HELPERS ---
             def update_race_time(orig_id, new_time, new_notes=None):
-                formatted_time = format_time_input(new_time) if new_time not in ["DQ", "DNS"] else new_time
+                formatted_time = format_time_input(new_time) if new_time not in ["DQ", "DNS", "WD", "DNC"] else new_time
                 if orig_id is not None:
                     safe_update_db(orig_id, "achieved_time", formatted_time)
                     mask = st.session_state["gala_df"]["id"] == orig_id
@@ -720,49 +724,30 @@ if page_selection == VIEW_LOGGER:
                         safe_update_db(orig_id, "coach_notes", new_notes)
                         st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
 
-            col1, col2, col3, col4 = st.columns([2, 1, 1, 1])
-            
-            with col1:
-                time_input = st.text_input("⏱ Logged Time", value=current_race.get('Achieved Time', ''), key=f"time_{original_id}_{st.session_state.race_idx}")
-            
-            with col2:
-                st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-                if st.button("✓ Save", key=f"save_{original_id}", use_container_width=True):
-                    update_race_time(original_id, time_input)
-                    st.rerun()
-            
-            with col3:
-                st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+            def on_time_change():
+                update_race_time(original_id, st.session_state[time_key])
+                
+            def on_note_change():
+                update_race_time(original_id, current_race.get('Achieved Time', ''), st.session_state[notes_key])
+
+            # --- 5. COMPACT ACTION ROW ---
+            col_time, col_dq, col_dns = st.columns([2, 1, 1])
+            with col_time:
+                st.text_input("Logged Time", value=current_race.get('Achieved Time', ''), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
+            with col_dq:
                 if st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True):
                     update_race_time(original_id, "DQ")
                     st.rerun()
-            
-            with col4:
-                st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+            with col_dns:
                 if st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True):
                     update_race_time(original_id, "DNS")
                     st.rerun()
             
-            coach_notes = st.text_input("📝 Coach Notes (Optional)", value=current_race.get('Coach Notes', ''), key=f"notes_{original_id}_{st.session_state.race_idx}")
-            if coach_notes != current_race.get('Coach Notes', ''):
-                 update_race_time(original_id, time_input, coach_notes)
-            
-            # Navigation Buttons
-            st.markdown("<hr style='margin-top: 5px; margin-bottom: 15px;'>", unsafe_allow_html=True)
-            nav1, nav2 = st.columns([1, 1])
-            
-            with nav1:
-                if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
-                    st.session_state.race_idx -= 1
-                    st.rerun()
-                    
-            with nav2:
-                if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
-                    st.session_state.race_idx += 1
-                    st.rerun()
+            # --- 6. HIDDEN COACH NOTES ---
+            with st.expander("📝 Add Coach Notes"):
+                st.text_input("Notes", value=current_race.get('Coach Notes', ''), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
     else: 
         st.info("👈 Load data to begin.")
-
 
 # --- 📊 COACH OVERVIEW (READ-ONLY GRID) ---
 elif page_selection == VIEW_OVERVIEW:
