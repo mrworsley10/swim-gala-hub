@@ -857,7 +857,7 @@ elif page_selection == VIEW_OVERVIEW:
                         column_config=cfg,
                         hide_index=True,
                         use_container_width=True,
-                        key=f"grid_{sess}_{event}" 
+                        key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
                     )
                     
                     # Track if we need to force a screen refresh
@@ -892,6 +892,7 @@ elif page_selection == VIEW_OVERVIEW:
                     
                     # Force the PB math to recalculate and display instantly
                     if grid_changes:
+                        st.session_state['redraw_counter'] += 1
                         st.rerun()
     else:
         st.info("👈 Load data to begin.")
