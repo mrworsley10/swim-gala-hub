@@ -971,7 +971,15 @@ elif page_selection == VIEW_TM:
         st.markdown("### 🏅 Official Results Sync")
         if st.button("🔄 Fetch & Publish Official Placements"):
             if st.session_state.get("room_pin"):
-                room_url = st.session_state.get("last_url", "")
+                # Pull the URL straight from the database dataframe instead of temporary memory
+                room_url = ""
+                if "gala_url" in df_final.columns and pd.notna(df_final["gala_url"].iloc[0]):
+                    room_url = str(df_final["gala_url"].iloc[0]).strip()
+                
+                # Fallback to local session state just in case
+                if not room_url:
+                    room_url = st.session_state.get("last_url", "")
+
                 with st.spinner("Scraping official placements from Sportsystems..."):
                     count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
                     if err:
