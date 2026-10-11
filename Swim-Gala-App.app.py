@@ -157,7 +157,16 @@ def extract_gender(event_str):
 
 def extract_standard_event(event_str):
     m = re.search(r'(\d+m\s+[A-Za-z]+(?:\s+IM)?)', str(event_str), re.IGNORECASE)
-    if m: return m.group(1).title().replace('Breaststroke', 'Breast').replace('Breaststrok', 'Breast').replace('Freestyle', 'Free').replace('Backstroke', 'Back').replace('Butterfly', 'Fly').replace('Ind. Medley', 'IM').replace('Ind Medley', 'IM').replace('M ', 'm ').replace(' Im', ' IM').strip()
+    if m: 
+        val = m.group(1).title()
+        # Catch all possible truncations caused by meet software character limits
+        val = re.sub(r'Breast\w*', 'Breast', val, flags=re.IGNORECASE)
+        val = re.sub(r'Back\w*', 'Back', val, flags=re.IGNORECASE)
+        val = re.sub(r'Fly\w*|Butterfly\w*', 'Fly', val, flags=re.IGNORECASE)
+        val = re.sub(r'Free\w*|Freestyle\w*', 'Free', val, flags=re.IGNORECASE)
+        
+        val = val.replace('Ind. Medley', 'IM').replace('Ind Medley', 'IM')
+        return val.replace('M ', 'm ').replace(' Im', ' IM').strip()
     return ""
 
 def get_unique_pin():
