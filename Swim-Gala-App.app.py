@@ -80,6 +80,38 @@ st.markdown("""
     .kpi-val.red { color: #ef4444 !important; }
     .kpi-val.orange { color: #f97316 !important; }
     .kpi-label { font-size: 0.75em; color: gray !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+    
+    /* --- STRICT MOBILE NO-WRAP MATH OVERRIDES --- */
+    @media (max-width: 768px) {
+        div#nav-row-marker + div[data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: 10px !important;
+        }
+        div#nav-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            width: calc(50% - 5px) !important;
+            flex: 0 0 calc(50% - 5px) !important;
+            min-width: 0 !important;
+        }
+        
+        div#action-row-marker + div[data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: 8px !important;
+            align-items: flex-end !important;
+        }
+        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(1) {
+            width: calc(50% - 4px) !important;
+            flex: 0 0 calc(50% - 4px) !important;
+            min-width: 0 !important;
+        }
+        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2),
+        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3) {
+            width: calc(25% - 4px) !important;
+            flex: 0 0 calc(25% - 4px) !important;
+            min-width: 0 !important;
+        }
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -654,41 +686,6 @@ else: df_final = df
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
-    # EXACT FLEXBOX CALCULATION TO PREVENT MOBILE SHUNTING
-    st.markdown("""
-    <style>
-    @media (max-width: 768px) {
-        div[data-testid="stHorizontalBlock"]:has(#nav-col-1), 
-        div[data-testid="stHorizontalBlock"]:has(#action-col) {
-            display: flex !important;
-            flex-direction: row !important;
-            flex-wrap: nowrap !important;
-            gap: 8px !important;
-            align-items: flex-end !important;
-        }
-        div[data-testid="stHorizontalBlock"]:has(#nav-col-1) > div[data-testid="column"] {
-            flex: 1 1 0 !important;
-            width: auto !important;
-            min-width: 0 !important;
-            padding: 0 !important;
-        }
-        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(1) {
-            flex: 2 1 0 !important;
-            width: auto !important;
-            min-width: 0 !important;
-            padding: 0 !important;
-        }
-        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(2),
-        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(3) {
-            flex: 1 1 0 !important;
-            width: auto !important;
-            min-width: 0 !important;
-            padding: 0 !important;
-        }
-    }
-    </style>
-    """, unsafe_allow_html=True)
-    
     if not df_final.empty:
         # Determine live races
         live_races = df_final.copy()
@@ -710,9 +707,9 @@ if page_selection == VIEW_LOGGER:
             # --- 1. TOP CAROUSEL NAVIGATION ---
             st.markdown(f"<div style='text-align: center; color: #94a3b8; font-size: 1.1rem; margin-bottom: 15px; margin-top: -10px;'>Race <b>{st.session_state.race_idx + 1}</b> of {len(live_races)}</div>", unsafe_allow_html=True)
             
+            st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
             nav1, nav2 = st.columns(2)
             with nav1:
-                st.markdown("<span id='nav-col-1'></span>", unsafe_allow_html=True)
                 if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
                     st.session_state.race_idx -= 1
                     st.rerun()
@@ -742,7 +739,6 @@ if page_selection == VIEW_LOGGER:
             short_stroke = extract_standard_event(raw_event) or raw_event
             
             # --- 3. COMPACT RACE CARD ---
-            # NOTE: We use a <div> instead of <h2> for the swimmer's name to prevent Streamlit from injecting an anchor link that messes up centering!
             st.markdown(f"""
             <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 10px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; margin-bottom: 8px;">
@@ -778,9 +774,9 @@ if page_selection == VIEW_LOGGER:
                 update_race_time(original_id, current_race.get('Achieved Time', ''), st.session_state[notes_key])
 
             # --- 5. COMPACT ACTION ROW ---
+            st.markdown("<div id='action-row-marker'></div>", unsafe_allow_html=True)
             col_time, col_dq, col_dns = st.columns([2, 1, 1])
             with col_time:
-                st.markdown("<span id='action-col'></span>", unsafe_allow_html=True)
                 st.text_input("Logged Time", value=current_race.get('Achieved Time', ''), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
             with col_dq:
                 if st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True):
