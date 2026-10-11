@@ -654,6 +654,25 @@ else: df_final = df
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
+    # BRUTE FORCE MOBILE OVERRIDE: Forbids columns from stacking vertically on small screens
+    st.markdown("""
+    <style>
+    @media (max-width: 768px) {
+        div[data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            align-items: flex-end !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            width: auto !important;
+            min-width: 0 !important;
+            flex: 1 1 0% !important;
+            padding: 0 4px !important;
+        }
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
     if not df_final.empty:
         # Determine live races
         live_races = df_final.copy()
@@ -699,13 +718,14 @@ if page_selection == VIEW_LOGGER:
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div style='margin-top: 5px; color: #4ade80; font-size: 1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
             
-            # Extract clean event number and stroke
+            # Formatting the title cleanly (fixing the duplicate Event Event text)
             raw_event = str(current_race.get('Event', ''))
             e_match = re.search(r'Event\s+(\d+)', raw_event, re.IGNORECASE)
             event_num_str = f"Event {e_match.group(1)}" if e_match else "Event"
             short_stroke = extract_standard_event(raw_event) or raw_event
             
             # --- 3. COMPACT RACE CARD ---
+            # NOTE: We use a <div> instead of <h2> for the swimmer's name to prevent Streamlit from injecting an anchor link that messes up centering!
             st.markdown(f"""
             <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 10px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; margin-bottom: 8px;">
@@ -713,7 +733,7 @@ if page_selection == VIEW_LOGGER:
                     <div style="font-size: 0.85rem; font-weight: bold; background: rgba(0,0,0,0.2); padding: 3px 8px; border-radius: 4px;">{badge}</div>
                 </div>
                 <div style="color: #facc15; font-size: 1.1rem; font-weight: 700; margin-bottom: 2px;">{short_stroke}</div>
-                <h2 style="color: #ffffff; margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem;">{current_race.get('Swimmer', '')}</h2>
+                <div style="color: #ffffff; margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem; width: 100%; text-align: center;">{current_race.get('Swimmer', '')}</div>
                 <div style="display: flex; justify-content: center; gap: 20px; color: #cbd5e1; font-size: 1.1rem; margin-bottom: 5px;">
                     <div><b>H:</b> {current_race.get('Heat', '')}</div>
                     <div><b>L:</b> {current_race.get('Lane', '')}</div>
