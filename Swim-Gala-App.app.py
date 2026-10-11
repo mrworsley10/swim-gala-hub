@@ -159,12 +159,10 @@ def extract_standard_event(event_str):
     m = re.search(r'(\d+m\s+[A-Za-z]+(?:\s+IM)?)', str(event_str), re.IGNORECASE)
     if m: 
         val = m.group(1).title()
-        # Catch all possible truncations caused by meet software character limits
         val = re.sub(r'Breast\w*', 'Breast', val, flags=re.IGNORECASE)
         val = re.sub(r'Back\w*', 'Back', val, flags=re.IGNORECASE)
         val = re.sub(r'Fly\w*|Butterfly\w*', 'Fly', val, flags=re.IGNORECASE)
         val = re.sub(r'Free\w*|Freestyle\w*', 'Free', val, flags=re.IGNORECASE)
-        
         val = val.replace('Ind. Medley', 'IM').replace('Ind Medley', 'IM')
         return val.replace('M ', 'm ').replace(' Im', ' IM').strip()
     return ""
@@ -783,7 +781,7 @@ if page_selection == VIEW_LOGGER:
             
             # --- 4. AUTO-SAVE DATABASE HELPERS ---
             def update_race_time(orig_id, new_time, new_notes=None):
-                formatted_time = format_time_input(new_time) if new_time not in ["DQ", "DNS", "WD", "DNC"] else new_time
+                formatted_time = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
                 if orig_id is not None:
                     safe_update_db(orig_id, "achieved_time", formatted_time)
                     mask = st.session_state["gala_df"]["id"].astype(str) == str(orig_id)
@@ -791,6 +789,10 @@ if page_selection == VIEW_LOGGER:
                     if new_notes is not None:
                         safe_update_db(orig_id, "coach_notes", new_notes)
                         st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
+                        st.session_state[notes_key] = new_notes
+                        
+                    # FORCE UI TO INSTANTLY SHOW THE FORMATTED STRING
+                    st.session_state[time_key] = formatted_time
 
             def on_time_change():
                 update_race_time(original_id, st.session_state[time_key])
@@ -802,7 +804,8 @@ if page_selection == VIEW_LOGGER:
             st.markdown("<div id='action-row-marker'></div>", unsafe_allow_html=True)
             col_time, col_dq, col_dns = st.columns([2, 1, 1])
             with col_time:
-                st.text_input("Logged Time", value=current_race.get('Achieved Time', ''), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
+                # By tying the value directly to session state fallback, it syncs instantly on Enter
+                st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
             with col_dq:
                 if st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True):
                     update_race_time(original_id, "DQ")
@@ -814,7 +817,7 @@ if page_selection == VIEW_LOGGER:
             
             # --- 6. HIDDEN COACH NOTES ---
             with st.expander("📝 Add Coach Notes"):
-                st.text_input("Notes", value=current_race.get('Coach Notes', ''), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
+                st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
             
     else: 
         st.info("👈 Load data to begin.")
@@ -826,7 +829,7 @@ elif page_selection == VIEW_OVERVIEW:
         st.info("💡 **Bulk Data Entry:** You can type times and notes directly into this table. Changes will save automatically when you click off the box or press enter.")
         
         cfg = {
-            "id": None, # Hides the database ID column but keeps it available for updates
+            "id": None, 
             "Heat": st.column_config.TextColumn("Heat", disabled=True), 
             "Lane": st.column_config.TextColumn("Lane", disabled=True), 
             "Age": st.column_config.TextColumn("Age", disabled=True), 
@@ -849,20 +852,20 @@ elif page_selection == VIEW_OVERVIEW:
                     
                     display_cols = ["id", "Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
                     
-                    # Convert to interactive data editor
                     edited_edf = st.data_editor(
                         edf[display_cols],
                         column_config=cfg,
                         hide_index=True,
                         use_container_width=True,
-                        key=f"grid_{sess}_{event}" # Static key prevents the expander from resetting on interaction
+                        key=f"grid_{sess}_{event}" 
                     )
                     
-                    # Check for diffs and save silently (no rerun required)
+                    # Track if we need to force a screen refresh
+                    grid_changes = False
+                    
                     for idx, r in edited_edf.iterrows():
                         row_id = r["id"]
                         
-                        # Only try to update if we have a valid ID
                         if pd.isna(row_id):
                             continue
                             
@@ -880,10 +883,16 @@ elif page_selection == VIEW_OVERVIEW:
                             formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
                             st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
                             safe_update_db(row_id, "achieved_time", formatted)
+                            grid_changes = True
                             
                         if new_notes != orig_notes and new_notes != "nan":
                             st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
                             safe_update_db(row_id, "coach_notes", new_notes)
+                            grid_changes = True
+                    
+                    # Force the PB math to recalculate and display instantly
+                    if grid_changes:
+                        st.rerun()
     else:
         st.info("👈 Load data to begin.")
 
