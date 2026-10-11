@@ -654,25 +654,6 @@ else: df_final = df
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
-    # BRUTE FORCE MOBILE OVERRIDE: Forbids columns from stacking vertically on small screens
-    st.markdown("""
-    <style>
-    @media (max-width: 768px) {
-        div[data-testid="stHorizontalBlock"] {
-            flex-direction: row !important;
-            flex-wrap: nowrap !important;
-            align-items: flex-end !important;
-        }
-        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-            width: auto !important;
-            min-width: 0 !important;
-            flex: 1 1 0% !important;
-            padding: 0 4px !important;
-        }
-    }
-    </style>
-    """, unsafe_allow_html=True)
-    
     if not df_final.empty:
         # Determine live races
         live_races = df_final.copy()
@@ -692,16 +673,15 @@ if page_selection == VIEW_LOGGER:
             notes_key = f"notes_{original_id}_{st.session_state.race_idx}"
 
             # --- 1. TOP CAROUSEL NAVIGATION ---
-            st.markdown("<div style='margin-top: -10px;'></div>", unsafe_allow_html=True)
-            nav1, nav2, nav3 = st.columns([1, 2, 1])
+            st.markdown(f"<div style='text-align: center; color: #94a3b8; font-size: 1.1rem; margin-bottom: 15px; margin-top: -10px;'>Race <b>{st.session_state.race_idx + 1}</b> of {len(live_races)}</div>", unsafe_allow_html=True)
+            
+            nav1, nav2 = st.columns(2)
             with nav1:
-                if st.button("⬅️", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
+                if st.button("⬅️ Previous Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
                     st.session_state.race_idx -= 1
                     st.rerun()
             with nav2:
-                st.markdown(f"<div style='text-align: center; color: #94a3b8; font-size: 0.9rem; padding-top: 8px;'>Race <b>{st.session_state.race_idx + 1}</b> of {len(live_races)}</div>", unsafe_allow_html=True)
-            with nav3:
-                if st.button("➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
+                if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
                     st.session_state.race_idx += 1
                     st.rerun()
             
