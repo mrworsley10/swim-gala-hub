@@ -214,7 +214,14 @@ def fetch_room(pin):
         response = supabase.table("live_gala_data").select("*").eq("room_pin", str(pin)).execute()
         data = response.data
         if not data: return pd.DataFrame()
-        return pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement"})
+        
+        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement"})
+        
+        # PREVENTS SUPABASE SHUFFLING: Force perfect ID sorting immediately upon load
+        if "id" in df.columns:
+            df = df.sort_values("id").reset_index(drop=True)
+            
+        return df
     except Exception as e:
         st.error(f"Failed to pull from cloud: {e}")
         return pd.DataFrame()
@@ -691,12 +698,22 @@ if not df.empty:
     # Load the frozen schedule instantly
     df_final = st.session_state["sched_cache_df"].copy()
     
-    # Overlay only the live data that changes safely using the EXACT row index 
-    # to prevent data from shuffling if the database order changes!
-    live_cols = ["id", "Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
-    for col in live_cols:
-        if col in df.columns:
-            df_final[col] = df[col] 
+    # OVERLAY LIVE DATA SAFELY: Use Database ID lock-and-key method so rows never shuffle
+    live_cols = ["Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
+    
+    if "id" in df.columns and "id" in df_final.columns:
+        df_final = df_final.set_index("id")
+        df_live = df.set_index("id")
+        
+        for col in live_cols:
+            if col in df_live.columns:
+                df_final[col] = df_live[col]
+                
+        df_final = df_final.reset_index()
+    else: 
+        for col in live_cols:
+            if col in df.columns:
+                df_final[col] = df[col]
             
     # Quickly calculate variance
     var_entry = []
@@ -867,25 +884,29 @@ elif page_selection == VIEW_OVERVIEW:
                     # Track if we need to force a screen refresh
                     grid_changes = False
                     
-                    # Use EXACT Pandas Index to prevent data from shuffling
+                    # Use database ID lock-and-key method to prevent random row swapping
                     for idx, r in edited_edf.iterrows():
-                        orig_time = str(st.session_state["gala_df"].at[idx, "Achieved Time"])
+                        row_id = r.get("id")
+                        if pd.isna(row_id): continue
+                        
+                        mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
+                        if not mask.any(): continue
+                        
+                        orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
                         new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
                         
-                        orig_notes = str(st.session_state["gala_df"].at[idx, "Coach Notes"])
+                        orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
                         new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
                         
                         if new_time != orig_time and new_time != "nan":
                             formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
-                            st.session_state["gala_df"].at[idx, "Achieved Time"] = formatted
-                            if "id" in r and pd.notna(r["id"]):
-                                safe_update_db(r["id"], "achieved_time", formatted)
+                            st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
+                            safe_update_db(row_id, "achieved_time", formatted)
                             grid_changes = True
                             
                         if new_notes != orig_notes and new_notes != "nan":
-                            st.session_state["gala_df"].at[idx, "Coach Notes"] = new_notes
-                            if "id" in r and pd.notna(r["id"]):
-                                safe_update_db(r["id"], "coach_notes", new_notes)
+                            st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
+                            safe_update_db(row_id, "coach_notes", new_notes)
                             grid_changes = True
                     
                     # Force the PB math to recalculate and display instantly
