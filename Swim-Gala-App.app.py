@@ -819,37 +819,71 @@ if page_selection == VIEW_LOGGER:
     else: 
         st.info("👈 Load data to begin.")
 
-# --- 📊 COACH OVERVIEW (READ-ONLY GRID) ---
+# --- 📊 COACH OVERVIEW (INTERACTIVE BULK EDIT GRID) ---
 elif page_selection == VIEW_OVERVIEW:
     if not df_final.empty:
         st.markdown("### 📊 Full Heat Sheet Overview")
-        st.info("💡 This grid is read-only for session planning. Switch to **Live Race Logger** to enter times.")
+        st.info("💡 **Bulk Data Entry:** You can type times and notes directly into this table. Changes will save automatically when you click off the box or press enter.")
         
         cfg = {
-            "Heat": st.column_config.TextColumn("Heat", width="small"), 
-            "Lane": st.column_config.TextColumn("Lane", width="small"), 
-            "Age": st.column_config.TextColumn("Age", width="small"), 
-            "Entry Time": st.column_config.TextColumn("Entry Time", width="medium"), 
-            "Achieved Time": st.column_config.TextColumn("Achieved Time", width="medium"), 
-            "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), 
-            "Target +/-": st.column_config.TextColumn("Target +/-", width="large"), 
-            "Coach Notes": st.column_config.TextColumn("Coach Notes", width="large")
+            "id": None, # Hides the database ID column but keeps it available for updates
+            "Heat": st.column_config.TextColumn("Heat", disabled=True), 
+            "Lane": st.column_config.TextColumn("Lane", disabled=True), 
+            "Age": st.column_config.TextColumn("Age", disabled=True), 
+            "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True), 
+            "Achieved Time": st.column_config.TextColumn("Achieved Time"), 
+            "Swimmer": st.column_config.TextColumn("Swimmer", disabled=True), 
+            "Target +/-": st.column_config.TextColumn("Target +/-", disabled=True), 
+            "Coach Notes": st.column_config.TextColumn("Coach Notes")
         }
         
         for sess in sorted(df_final["Session"].unique()):
             st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
             sess_df = df_final[df_final["Session"] == sess]
+            
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
                 edf["Target +/-"] = [get_target_analysis(r, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=False) for _, r in edf.iterrows()]
                 
                 with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=False):
-                    st.dataframe(
-                        edf[["Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]], 
-                        column_config=cfg, 
-                        hide_index=True, 
-                        use_container_width=True
+                    
+                    display_cols = ["id", "Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
+                    
+                    # Convert to interactive data editor
+                    edited_edf = st.data_editor(
+                        edf[display_cols],
+                        column_config=cfg,
+                        hide_index=True,
+                        use_container_width=True,
+                        key=f"grid_{sess}_{event}" # Static key prevents the expander from resetting on interaction
                     )
+                    
+                    # Check for diffs and save silently (no rerun required)
+                    for idx, r in edited_edf.iterrows():
+                        row_id = r["id"]
+                        
+                        # Only try to update if we have a valid ID
+                        if pd.isna(row_id):
+                            continue
+                            
+                        mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
+                        if not mask.any():
+                            continue
+                        
+                        orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
+                        new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
+                        
+                        orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
+                        new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
+                        
+                        if new_time != orig_time and new_time != "nan":
+                            formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
+                            st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
+                            safe_update_db(row_id, "achieved_time", formatted)
+                            
+                        if new_notes != orig_notes and new_notes != "nan":
+                            st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
+                            safe_update_db(row_id, "coach_notes", new_notes)
     else:
         st.info("👈 Load data to begin.")
 
