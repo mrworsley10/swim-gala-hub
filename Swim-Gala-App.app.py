@@ -653,6 +653,26 @@ else: df_final = df
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
+    
+    # BRUTE FORCE MOBILE OVERRIDE: Forbids columns from stacking vertically on small screens
+    st.markdown("""
+    <style>
+    @media (max-width: 768px) {
+        div[data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            align-items: flex-end !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            width: auto !important;
+            min-width: 0 !important;
+            flex: 1 1 0% !important;
+            padding: 0 4px !important;
+        }
+    }
+    </style>
+    """, unsafe_allow_html=True)
+    
     if not df_final.empty:
         # Determine live races
         live_races = df_final.copy()
@@ -699,10 +719,13 @@ if page_selection == VIEW_LOGGER:
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div style='margin-top: 5px; color: #4ade80; font-size: 1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
             
+            # Formatting the title cleanly (fixing the duplicate Event Event text)
+            clean_event_title = str(current_race.get('Event', '')).replace("Event EVENT", "Event").replace("EVENT", "Event")
+            
             # --- 3. COMPACT RACE CARD ---
             st.markdown(f"""
             <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 10px;">
-                <h5 style="color: #cbd5e1; margin-bottom: 0; font-size: 0.95rem;">Sess {current_race.get('Session', '')} | Event {current_race.get('Event', '')} <span style="float:right;">{badge}</span></h5>
+                <h5 style="color: #cbd5e1; margin-bottom: 0; font-size: 0.95rem;">Sess {current_race.get('Session', '')} | {clean_event_title} <span style="float:right;">{badge}</span></h5>
                 <h2 style="color: #ffffff; margin-top: 2px; margin-bottom: 5px; font-weight: 900; font-size: 1.6rem;">{current_race.get('Swimmer', '')}</h2>
                 <div style="display: flex; justify-content: center; gap: 20px; color: #cbd5e1; font-size: 1.1rem; margin-bottom: 5px;">
                     <div><b>H:</b> {current_race.get('Heat', '')}</div>
@@ -746,6 +769,7 @@ if page_selection == VIEW_LOGGER:
             # --- 6. HIDDEN COACH NOTES ---
             with st.expander("📝 Add Coach Notes"):
                 st.text_input("Notes", value=current_race.get('Coach Notes', ''), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
+            
     else: 
         st.info("👈 Load data to begin.")
 
