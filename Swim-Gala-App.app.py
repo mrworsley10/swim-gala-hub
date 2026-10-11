@@ -654,20 +654,36 @@ else: df_final = df
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
-    # BRUTE FORCE MOBILE OVERRIDE: Forbids columns from stacking vertically on small screens
+    # EXACT FLEXBOX CALCULATION TO PREVENT MOBILE SHUNTING
     st.markdown("""
     <style>
     @media (max-width: 768px) {
-        div[data-testid="stHorizontalBlock"] {
+        div[data-testid="stHorizontalBlock"]:has(#nav-col-1), 
+        div[data-testid="stHorizontalBlock"]:has(#action-col) {
+            display: flex !important;
             flex-direction: row !important;
             flex-wrap: nowrap !important;
+            gap: 8px !important;
             align-items: flex-end !important;
         }
-        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+        div[data-testid="stHorizontalBlock"]:has(#nav-col-1) > div[data-testid="column"] {
+            flex: 1 1 0 !important;
             width: auto !important;
             min-width: 0 !important;
-            flex: 1 1 0% !important;
-            padding: 0 4px !important;
+            padding: 0 !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(1) {
+            flex: 2 1 0 !important;
+            width: auto !important;
+            min-width: 0 !important;
+            padding: 0 !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(2),
+        div[data-testid="stHorizontalBlock"]:has(#action-col) > div[data-testid="column"]:nth-child(3) {
+            flex: 1 1 0 !important;
+            width: auto !important;
+            min-width: 0 !important;
+            padding: 0 !important;
         }
     }
     </style>
@@ -696,7 +712,8 @@ if page_selection == VIEW_LOGGER:
             
             nav1, nav2 = st.columns(2)
             with nav1:
-                if st.button("⬅️ Previous Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
+                st.markdown("<span id='nav-col-1'></span>", unsafe_allow_html=True)
+                if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
                     st.session_state.race_idx -= 1
                     st.rerun()
             with nav2:
@@ -718,7 +735,7 @@ if page_selection == VIEW_LOGGER:
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div style='margin-top: 5px; color: #4ade80; font-size: 1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
             
-            # Formatting the title cleanly (fixing the duplicate Event Event text)
+            # Extract clean event number and stroke
             raw_event = str(current_race.get('Event', ''))
             e_match = re.search(r'Event\s+(\d+)', raw_event, re.IGNORECASE)
             event_num_str = f"Event {e_match.group(1)}" if e_match else "Event"
@@ -763,6 +780,7 @@ if page_selection == VIEW_LOGGER:
             # --- 5. COMPACT ACTION ROW ---
             col_time, col_dq, col_dns = st.columns([2, 1, 1])
             with col_time:
+                st.markdown("<span id='action-col'></span>", unsafe_allow_html=True)
                 st.text_input("Logged Time", value=current_race.get('Achieved Time', ''), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
             with col_dq:
                 if st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True):
