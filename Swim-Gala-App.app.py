@@ -1123,10 +1123,15 @@ elif page_selection == VIEW_TM:
                 short_evt = extract_standard_event(evt_raw) or str(evt_raw)
                 evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
                 
-                # Single Event-Level Coach Checkbox
-                col_head, col_coach = st.columns([2, 1])
+                # --- VISUAL EVENT BAR & TIGHTENED COLUMNS ---
+                st.markdown("<hr style='margin-top: 20px; margin-bottom: 10px; border-top: 2px solid #334155;'>", unsafe_allow_html=True)
+                
+                # By using 3 columns and leaving the last one empty, we pull the checkbox right next to the event name
+                col_head, col_coach, col_empty = st.columns([2.5, 2, 3])
+                
                 with col_head:
-                    st.markdown(f"**{evt_name}**")
+                    st.markdown(f"<div style='font-size: 1.15rem; font-weight: 800; color: #60a5fa; padding-top: 5px;'>{evt_name}</div>", unsafe_allow_html=True)
+                    
                 with col_coach:
                     if needs_coach:
                         def mark_event_coach(s=active_session, e=evt_raw):
@@ -1140,7 +1145,9 @@ elif page_selection == VIEW_TM:
 
                         st.checkbox(f"✅ All Seen Coach?", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", on_change=mark_event_coach)
                     else:
-                        st.markdown("*(Coach Briefing Done)*")
+                        st.markdown("<div style='color: #4ade80; font-weight: bold; padding-top: 5px;'>✓ Coach Briefing Done</div>", unsafe_allow_html=True)
+                
+                st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
                 
                 # Individual Marshalling Checkboxes
                 if not unmarshalled_df.empty:
