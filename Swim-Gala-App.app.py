@@ -1154,10 +1154,12 @@ elif page_selection == VIEW_WALL:
 elif page_selection == VIEW_TM:
     if not df_final.empty:
         
-        # --- DYNAMIC DUAL-ALERT SYSTEM ---
+        has_id_col = "id" in st.session_state["gala_df"].columns
+        
+        # --- DYNAMIC DUAL-ALERT SYSTEM WITH INLINE CHECKBOXES ---
         current_time_str = datetime.now().strftime("%H:%M")
-        coach_events = set()
-        marsh_alerts = []
+        coach_dict = {}
+        marsh_dict = {}
         
         for _, r in df_final.iterrows():
             ach_val = str(r.get('Achieved Time', '')).strip().upper()
@@ -1169,51 +1171,81 @@ elif page_selection == VIEW_TM:
             c_time = str(r.get("Coach Time", "23:59"))
             m_time = str(r.get("Marshalling Time", "23:59"))
             
+            evt_name = extract_standard_event(r['Event']) or str(r['Event'])
+            
+            swimmer_payload = {
+                "name": r['Swimmer'],
+                "heat": r['Heat'],
+                "lane": r['Lane'],
+                "session": r['Session'],
+                "event_raw": r['Event'],
+                "id": r.get('id', None)
+            }
+            
             # Level 1: Coach Briefing (Event-level, stays until ALL are checked)
             if not r.get("Seen Coach") and current_time_str >= c_time:
-                evt_name = extract_standard_event(r['Event']) or str(r['Event'])
-                coach_events.add(evt_name)
+                if evt_name not in coach_dict:
+                    coach_dict[evt_name] = []
+                coach_dict[evt_name].append(swimmer_payload)
 
-            # Level 2: Marshalling Call (Swimmer-level, stays until checked)
+            # Level 2: Marshalling Call (Grouped by Event, stays until checked)
             if not r.get("In Marshalling") and current_time_str >= m_time:
-                marsh_alerts.append(f"**{r['Swimmer']}** (H{r['Heat']}/L{r['Lane']})")
+                if evt_name not in marsh_dict:
+                    marsh_dict[evt_name] = []
+                marsh_dict[evt_name].append(swimmer_payload)
 
-        if coach_events or marsh_alerts:
-            st.markdown("### ⏰ Live Action Alerts")
+        if coach_dict or marsh_dict:
+            st.markdown("### ⏰ Action Required")
             
-            if marsh_alerts:
-                st.error(f"🚨 **MARSHALLING CALL:** {', '.join(marsh_alerts)}")
+            if marsh_dict:
+                st.error("🚨 **MARSHALLING CALL**")
+                for evt, swimmers in marsh_dict.items():
+                    st.markdown(f"**{evt}**")
+                    cols = st.columns(3)
+                    for i, sw in enumerate(swimmers):
+                        with cols[i % 3]:
+                            # Callback function to mark swimmer as marshalled
+                            def mark_marsh(s=sw['session'], e=sw['event_raw'], h=sw['heat'], n=sw['name'], db_id=sw['id']):
+                                mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                       (st.session_state["gala_df"]["Event"] == e) & \
+                                       (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                       (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
+                                if has_id_col and pd.notna(db_id):
+                                    safe_update_db(db_id, "in_marshalling", True)
+                                st.session_state['redraw_counter'] += 1
+                                
+                            st.checkbox(f"{sw['name']} (H{sw['heat']}/L{sw['lane']})", 
+                                        key=f"m_{sw['session']}_{sw['event_raw']}_{sw['name']}_{st.session_state['redraw_counter']}", 
+                                        on_change=mark_marsh)
+                st.write("") # Formatting space
                 
-            if coach_events:
-                # Sort to keep the list organized
-                sorted_events = sorted(list(coach_events))
-                st.warning(f"🗣️ **SEE COACH:** {', '.join(sorted_events)}")
+            if coach_dict:
+                st.warning("🗣️ **SEE COACH**")
+                for evt, swimmers in sorted(coach_dict.items()):
+                    st.markdown(f"**{evt}**")
+                    cols = st.columns(3)
+                    for i, sw in enumerate(swimmers):
+                        with cols[i % 3]:
+                            # Callback function to mark swimmer as seen coach
+                            def mark_coach(s=sw['session'], e=sw['event_raw'], h=sw['heat'], n=sw['name'], db_id=sw['id']):
+                                mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                       (st.session_state["gala_df"]["Event"] == e) & \
+                                       (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                       (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = True
+                                if has_id_col and pd.notna(db_id):
+                                    safe_update_db(db_id, "seen_coach", True)
+                                st.session_state['redraw_counter'] += 1
+                                
+                            st.checkbox(f"{sw['name']} (H{sw['heat']})", 
+                                        key=f"c_{sw['session']}_{sw['event_raw']}_{sw['name']}_{st.session_state['redraw_counter']}", 
+                                        on_change=mark_coach)
+                st.write("") # Formatting space
                     
             st.divider()
 
         st.markdown("### 🏅 Official Results Sync")
-        if st.button("🔄 Fetch & Publish Official Placements"):
-            if st.session_state.get("room_pin"):
-                room_url = ""
-                if "gala_url" in df_final.columns and pd.notna(df_final["gala_url"].iloc[0]):
-                    room_url = str(df_final["gala_url"].iloc[0]).strip()
-                if not room_url:
-                    room_url = st.session_state.get("last_url", "")
-
-                with st.spinner("Scraping official placements from Sportsystems..."):
-                    count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
-                    if err:
-                        st.error(f"Sync error: {err}")
-                    elif count == 0:
-                        st.warning("No official medals were found yet. Check back when the club uploads results!")
-                    else:
-                        st.success(f"Successfully published placements for {count} races!")
-                        st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                        st.rerun()
-            else:
-                st.warning("Please connect to a live room first.")
-        
-        st.divider()
 
         rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
         ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
