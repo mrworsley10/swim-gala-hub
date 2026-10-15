@@ -126,6 +126,10 @@ if "active_race_key" not in st.session_state: st.session_state["active_race_key"
 st.sidebar.title("Navigation")
 page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM])
 
+st.sidebar.markdown("---")
+# --- GLOBAL SWIMMER SEARCH ---
+swimmer_search = st.sidebar.text_input("🔍 Search Swimmer", placeholder="Type a name to filter...")
+
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
 sync_text = f"🟢 Room: {st.session_state['room_pin']}" if st.session_state["room_pin"] else "⚪ Offline"
@@ -733,6 +737,11 @@ if not df.empty:
     for _, row in df_final.iterrows():
         var_entry.append(calculate_variance(time_to_seconds(row.get("Achieved Time")), time_to_seconds(row.get("Entry Time"))))
     df_final["Var vs Entry"] = var_entry
+
+    # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
+    if swimmer_search:
+        df_final = df_final[df_final["Swimmer"].str.contains(swimmer_search, case=False, na=False)].copy()
+
 else: 
     df_final = df
 
@@ -754,7 +763,10 @@ if page_selection == VIEW_LOGGER:
             live_races["_stable_key"] = live_races["Session"].astype(str) + "_" + live_races["Event"].astype(str) + "_" + live_races["Swimmer"].astype(str)
         
         if live_races.empty:
-            st.success("All active races have been logged or withdrawn!")
+            if swimmer_search:
+                st.warning(f"No races found matching '{swimmer_search}'.")
+            else:
+                st.success("All active races have been logged or withdrawn!")
         else:
             if "race_idx" not in st.session_state: st.session_state.race_idx = 0
             
@@ -871,7 +883,10 @@ if page_selection == VIEW_LOGGER:
                 st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
             
     else: 
-        st.info("👈 Load data to begin.")
+        if swimmer_search:
+            st.warning(f"No races found matching '{swimmer_search}'.")
+        else:
+            st.info("👈 Load data to begin.")
 
 # --- 📊 COACH OVERVIEW (INTERACTIVE BULK EDIT GRID) ---
 elif page_selection == VIEW_OVERVIEW:
@@ -899,7 +914,7 @@ elif page_selection == VIEW_OVERVIEW:
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
                 edf["Target +/-"] = [get_target_analysis(r, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=False) for _, r in edf.iterrows()]
                 
-                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=False):
+                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if swimmer_search else False):
                     
                     display_cols = ["Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
                     # Add ID column only if the database is online and connected
@@ -947,7 +962,10 @@ elif page_selection == VIEW_OVERVIEW:
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
     else:
-        st.info("👈 Load data to begin.")
+        if swimmer_search:
+            st.warning(f"No races found matching '{swimmer_search}'.")
+        else:
+            st.info("👈 Load data to begin.")
 
 
 # --- 📈 TEAM SUMMARY (HEAD COACH DASHBOARD) ---
@@ -1101,7 +1119,7 @@ elif page_selection == VIEW_TM:
             sess_df = df_final[df_final["Session"] == sess]
             rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
             
-            with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True):
+            with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if swimmer_search else False):
                 edited_rc = st.data_editor(rc_df, key=f"rc_s{sess}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
                 rc_changes = False
                 for _, r in edited_rc.iterrows():
@@ -1119,7 +1137,7 @@ elif page_selection == VIEW_TM:
 
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-                with st.expander(f"🏊 {event} — Call: {edf.iloc[0]['Coach Time']} ({len(edf)})", expanded=True):
+                with st.expander(f"🏊 {event} — Call: {edf.iloc[0]['Coach Time']} ({len(edf)})", expanded=True if swimmer_search else False):
                     edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Coach Time", "Seen Coach", "Marshalling Time", "In Marshalling", "Est. Race Time"]], key=f"tm_s{sess}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age", "Coach Time", "Marshalling Time", "Est. Race Time"], column_config=ev_cfg, hide_index=True, use_container_width=True)
                     tm_changes = False
                     for _, r in edited_tm.iterrows():
