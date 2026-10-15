@@ -234,7 +234,7 @@ def fetch_room_targets(pin):
     return pd.DataFrame()
 
 def safe_update_db(row_id, field, value):
-    if st.session_state.get("room_pin"):
+    if st.session_state.get("room_pin") and row_id is not None:
         try: supabase.table("live_gala_data").update({field: value}).eq("id", int(row_id)).execute()
         except: pass
 
@@ -1061,6 +1061,8 @@ elif page_selection == VIEW_TM:
         rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
         ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
         
+        has_id_col = "id" in st.session_state["gala_df"].columns
+
         for sess in sorted(df_final["Session"].unique()):
             st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
             sess_df = df_final[df_final["Session"] == sess]
@@ -1071,14 +1073,15 @@ elif page_selection == VIEW_TM:
                 rc_changes = False
                 for _, r in edited_rc.iterrows():
                     mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
-                    if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
-                        st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                        rc_changes = True
-                    if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
-                        st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                        rc_changes = True
+                    if mask.any():
+                        if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
+                            st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
+                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
+                            rc_changes = True
+                        if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
+                            st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
+                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
+                            rc_changes = True
                 if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
 
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
@@ -1088,12 +1091,20 @@ elif page_selection == VIEW_TM:
                     tm_changes = False
                     for _, r in edited_tm.iterrows():
                         mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
-                        if r["Seen Coach"] != st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]:
-                            st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
-                            if st.session_state["room_pin"]: safe_update_db(st.session_state["gala_df"].loc[mask, "id"].values[0], "seen_coach", bool(r["Seen Coach"]))
-                            tm_changes = True
-                        if r["In Marshalling"] != st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]:
-                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
-                            if st.session_state["room_pin"]: safe_update_db(st.session_state["gala_df"].loc[mask, "id"].values[0], "in_marshalling", bool(r["In Marshalling"]))
-                            tm_changes = True
+                        if mask.any():
+                            curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
+                            curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
+                            
+                            if r["Seen Coach"] != curr_seen:
+                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
+                                if has_id_col:
+                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                    safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
+                                tm_changes = True
+                            if r["In Marshalling"] != curr_marsh:
+                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
+                                if has_id_col:
+                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                    safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
+                                tm_changes = True
                     if tm_changes: st.session_state['redraw_counter'] += 1; st.rerun()
