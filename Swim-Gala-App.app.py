@@ -620,7 +620,9 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                                             
                                     if res and res.data:
                                         updated_count += 1
-            except: continue
+            except Exception as scrape_err: 
+                print(f"Scraper sub-link error: {scrape_err}")
+                continue
 
         return updated_count, None
     except Exception as e: return 0, str(e)
@@ -654,11 +656,15 @@ if input_method == "Web Link (URL)":
                 for link in links:
                     try: parsed_entries.extend(parse_html_soup(BeautifulSoup(fetch_url_content(link).text, 'html.parser'), club_filter))
                     except: continue
+                
                 if parsed_entries:
                     st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
                     st.session_state["room_pin"] = None
                     st.rerun()
-            except Exception as e: st.error(f"Error: {e}")
+                else:
+                    st.sidebar.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
+            except Exception as e: st.sidebar.error(f"Error: {e}")
+
 elif input_method == "Upload PDF":
     up = st.sidebar.file_uploader("Upload PDF", type=["pdf"])
     if up and st.sidebar.button("Process PDF"):
@@ -668,19 +674,26 @@ elif input_method == "Upload PDF":
                 for page in pdf.pages:
                     if page.extract_text(): lines.extend(page.extract_text().split("\n"))
             parsed_entries = parse_text_lines(lines, club_filter)
+            
             if parsed_entries: 
                 st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
                 st.session_state["room_pin"] = None
                 st.rerun()
+            else:
+                st.sidebar.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
+
 elif input_method == "Paste Text":
     txt = st.sidebar.text_area("Paste Text", height=200)
     if txt and st.sidebar.button("Process Text"):
         with st.spinner("Processing..."):
             parsed_entries = parse_text_lines(txt.split("\n"), club_filter)
+            
             if parsed_entries: 
                 st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
                 st.session_state["room_pin"] = None
                 st.rerun()
+            else:
+                st.sidebar.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
 df = st.session_state["gala_df"]
 if not df.empty:
