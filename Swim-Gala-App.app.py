@@ -682,21 +682,19 @@ if not df.empty:
     if "Checked Out" not in df.columns: df["Checked Out"] = False
         
     df_final = df.copy()
-    
-    # OVERLAY LIVE DATA SAFELY: Use Database ID lock-and-key method so rows never shuffle
-    live_cols = ["Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
-    
-    if "id" in df.columns and "id" in df_final.columns:
-        df_final = df_final.set_index("id")
-        df_live = df.set_index("id")
-        for col in live_cols:
-            if col in df_live.columns:
-                df_final[col] = df_live[col]
-        df_final = df_final.reset_index()
-    else: 
-        for col in live_cols:
-            if col in df.columns:
-                df_final[col] = df[col]
+            
+    # Quickly calculate variance
+    var_entry = []
+    for _, row in df_final.iterrows():
+        var_entry.append(calculate_variance(time_to_seconds(row.get("Achieved Time")), time_to_seconds(row.get("Entry Time"))))
+    df_final["Var vs Entry"] = var_entry
+
+    # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
+    if st.session_state.get("search_query", ""):
+        df_final = df_final[df_final["Swimmer"].str.contains(st.session_state["search_query"], case=False, na=False)].copy()
+
+else: 
+    df_final = df
             
     # Quickly calculate variance
     var_entry = []
@@ -1075,10 +1073,11 @@ elif page_selection == VIEW_TM:
         
         with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
             
-            # --- NEW: CHECK ALL IN BUTTON ---
+            # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
             if rc_df['Checked In'].sum() < len(rc_df):
                 if st.button("✅ Check All In", key=f"rc_all_{active_session}"):
-                    mask = st.session_state["gala_df"]["Session"] == active_session
+                    visible_swimmers = rc_df["Swimmer"].tolist()
+                    mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"].isin(visible_swimmers))
                     st.session_state["gala_df"].loc[mask, "Checked In"] = True
                     
                     if has_id_col and st.session_state.get("room_pin"):
