@@ -1156,7 +1156,7 @@ elif page_selection == VIEW_TM:
         
         # --- DYNAMIC DUAL-ALERT SYSTEM ---
         current_time_str = datetime.now().strftime("%H:%M")
-        coach_events = {}
+        coach_events = set()
         marsh_alerts = []
         
         for _, r in df_final.iterrows():
@@ -1168,30 +1168,26 @@ elif page_selection == VIEW_TM:
                 
             c_time = str(r.get("Coach Time", "23:59"))
             m_time = str(r.get("Marshalling Time", "23:59"))
-            r_time = str(r.get("Est. Race Time", "23:59"))
             
-            # Level 2: Marshalling Call (Within 20 mins of their specific heat)
-            # Won't show if they've already been marked "In Marshalling"
-            if not r.get("In Marshalling") and m_time <= current_time_str < r_time:
+            # Level 1: Coach Briefing (Event-level, stays until ALL are checked)
+            if not r.get("Seen Coach") and current_time_str >= c_time:
+                evt_name = extract_standard_event(r['Event']) or str(r['Event'])
+                coach_events.add(evt_name)
+
+            # Level 2: Marshalling Call (Swimmer-level, stays until checked)
+            if not r.get("In Marshalling") and current_time_str >= m_time:
                 marsh_alerts.append(f"**{r['Swimmer']}** (H{r['Heat']}/L{r['Lane']})")
-                
-            # Level 1: Coach Briefing (Within 30 mins of the entire event)
-            # Won't show if they've already seen the coach, OR if they've already progressed to Marshalling phase
-            elif not r.get("Seen Coach") and not r.get("In Marshalling") and c_time <= current_time_str < r_time:
-                evt = extract_standard_event(r['Event']) or r['Event']
-                if evt not in coach_events: 
-                    coach_events[evt] = []
-                coach_events[evt].append(r['Swimmer'])
 
         if coach_events or marsh_alerts:
             st.markdown("### ⏰ Live Action Alerts")
             
             if marsh_alerts:
-                st.error(f"🚨 **MARSHALLING CALL (Race in <20 mins):** {', '.join(marsh_alerts)}")
+                st.error(f"🚨 **MARSHALLING CALL:** {', '.join(marsh_alerts)}")
                 
             if coach_events:
-                for evt, swimmers in coach_events.items():
-                    st.warning(f"🗣️ **SEE COACH ({evt}):** {', '.join(swimmers)}")
+                # Sort to keep the list organized
+                sorted_events = sorted(list(coach_events))
+                st.warning(f"🗣️ **SEE COACH:** {', '.join(sorted_events)}")
                     
             st.divider()
 
