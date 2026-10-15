@@ -1065,61 +1065,89 @@ elif page_selection == VIEW_TM:
         active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
         st.divider()
 
-        # --- PURE TO-DO CHECKLIST SYSTEM ---
-        coach_dict = {}
-        marsh_dict = {}
+        # ---------------------------------------------------------
+        # 1. ROLL CALL (MOVED TO THE TOP)
+        # ---------------------------------------------------------
+        rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
         
-        session_df = df_final[df_final["Session"] == active_session]
+        sess_df = df_final[df_final["Session"] == active_session]
+        rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
         
-        for _, r in session_df.iterrows():
-            ach_val = str(r.get('Achieved Time', '')).strip().upper()
+        with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
+            edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
+            rc_changes = False
+            for _, r in edited_rc.iterrows():
+                mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
+                if mask.any():
+                    if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
+                        st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
+                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", active_session).eq("swimmer", r["Swimmer"]).execute()
+                        rc_changes = True
+                    if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
+                        st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
+                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", active_session).eq("swimmer", r["Swimmer"]).execute()
+                        rc_changes = True
+            if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+
+        st.divider()
+
+        # ---------------------------------------------------------
+        # 2. ACTION REQUIRED HUB (UNIFIED LIST)
+        # ---------------------------------------------------------
+        st.markdown("### ⏰ Action Required")
+        
+        # Group data by event
+        events_in_session = sorted(sess_df["Event"].unique(), key=get_event_num)
+        action_items_exist = False
+        
+        for evt_raw in events_in_session:
+            evt_df = sess_df[sess_df["Event"] == evt_raw]
             
-            # Skip if they've already swum, withdrew, or left the gala completely
-            if ach_val not in ["", "NAN", "NONE", "NA"] or r.get("Checked Out", False) or "DNS" in ach_val or "WD" in ach_val:
-                continue
+            # Filter out swimmers who have already swum, withdrawn, or checked out
+            active_mask = evt_df["Achieved Time"].astype(str).str.strip().str.upper().isin(["", "NAN", "NONE", "NA"]) & \
+                          ~evt_df["Checked Out"] & \
+                          ~evt_df["Achieved Time"].astype(str).str.strip().str.upper().str.contains("DNS|WD")
+            
+            active_evt_df = evt_df[active_mask]
+            if active_evt_df.empty:
+                continue 
                 
-            evt_raw = str(r.get("Event"))
-            e_match = re.search(r'Event\s+(\d+)', evt_raw, re.IGNORECASE)
-            e_num = e_match.group(1) if e_match else ""
-            short_evt = extract_standard_event(evt_raw) or evt_raw
-            evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
+            needs_coach = not active_evt_df["Seen Coach"].all()
+            unmarshalled_df = active_evt_df[~active_evt_df["In Marshalling"]]
             
-            swimmer_payload = {
-                "name": r['Swimmer'],
-                "heat": r['Heat'],
-                "lane": r['Lane'],
-                "session": active_session,
-                "event_raw": evt_raw,
-                "id": r.get('id', None)
-            }
-            
-            if not r.get("Seen Coach"):
-                if evt_name not in coach_dict:
-                    coach_dict[evt_name] = []
-                coach_dict[evt_name].append(swimmer_payload)
+            if needs_coach or not unmarshalled_df.empty:
+                action_items_exist = True
+                
+                e_match = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
+                e_num = e_match.group(1) if e_match else ""
+                short_evt = extract_standard_event(evt_raw) or str(evt_raw)
+                evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
+                
+                # Single Event-Level Coach Checkbox
+                col_head, col_coach = st.columns([2, 1])
+                with col_head:
+                    st.markdown(f"**{evt_name}**")
+                with col_coach:
+                    if needs_coach:
+                        def mark_event_coach(s=active_session, e=evt_raw):
+                            mask = (st.session_state["gala_df"]["Session"] == s) & (st.session_state["gala_df"]["Event"] == e)
+                            st.session_state["gala_df"].loc[mask, "Seen Coach"] = True
+                            if has_id_col:
+                                ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().tolist()
+                                for db_id in ids_to_update:
+                                    safe_update_db(db_id, "seen_coach", True)
+                            st.session_state['redraw_counter'] += 1
 
-            if not r.get("In Marshalling"):
-                if evt_name not in marsh_dict:
-                    marsh_dict[evt_name] = []
-                marsh_dict[evt_name].append(swimmer_payload)
-
-        # Helper to sort events chronologically
-        def sort_evt_key(evt_str):
-            m = re.search(r'Event\s+(\d+)', evt_str, re.IGNORECASE)
-            return int(m.group(1)) if m else 9999
-
-        if coach_dict or marsh_dict:
-            st.markdown("### ⏰ Action Required")
-            
-            if marsh_dict:
-                st.error("🚨 **MARSHALLING CALL**")
-                for evt in sorted(marsh_dict.keys(), key=sort_evt_key):
-                    swimmers = marsh_dict[evt]
-                    st.markdown(f"**{evt}**")
+                        st.checkbox(f"✅ All Seen Coach?", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", on_change=mark_event_coach)
+                    else:
+                        st.markdown("*(Coach Briefing Done)*")
+                
+                # Individual Marshalling Checkboxes
+                if not unmarshalled_df.empty:
                     cols = st.columns(3)
-                    for i, sw in enumerate(swimmers):
+                    for i, (_, sw) in enumerate(unmarshalled_df.iterrows()):
                         with cols[i % 3]:
-                            def mark_marsh(s=sw['session'], e=sw['event_raw'], h=sw['heat'], n=sw['name'], db_id=sw['id']):
+                            def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id')):
                                 mask = (st.session_state["gala_df"]["Session"] == s) & \
                                        (st.session_state["gala_df"]["Event"] == e) & \
                                        (st.session_state["gala_df"]["Swimmer"] == n) & \
@@ -1129,36 +1157,19 @@ elif page_selection == VIEW_TM:
                                     safe_update_db(db_id, "in_marshalling", True)
                                 st.session_state['redraw_counter'] += 1
                                 
-                            st.checkbox(f"{sw['name']} (H{sw['heat']}/L{sw['lane']})", 
-                                        key=f"m_{sw['session']}_{sw['event_raw']}_{sw['name']}_{st.session_state['redraw_counter']}", 
+                            st.checkbox(f"{sw['Swimmer']} (H{sw['Heat']}/L{sw['Lane']})", 
+                                        key=f"m_{sw['Session']}_{sw['Event']}_{sw['Swimmer']}_{st.session_state['redraw_counter']}", 
                                         on_change=mark_marsh)
                 st.write("") 
                 
-            if coach_dict:
-                st.warning("🗣️ **SEE COACH**")
-                for evt in sorted(coach_dict.keys(), key=sort_evt_key):
-                    swimmers = coach_dict[evt]
-                    st.markdown(f"**{evt}**")
-                    cols = st.columns(3)
-                    for i, sw in enumerate(swimmers):
-                        with cols[i % 3]:
-                            def mark_coach(s=sw['session'], e=sw['event_raw'], h=sw['heat'], n=sw['name'], db_id=sw['id']):
-                                mask = (st.session_state["gala_df"]["Session"] == s) & \
-                                       (st.session_state["gala_df"]["Event"] == e) & \
-                                       (st.session_state["gala_df"]["Swimmer"] == n) & \
-                                       (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
-                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = True
-                                if has_id_col and pd.notna(db_id):
-                                    safe_update_db(db_id, "seen_coach", True)
-                                st.session_state['redraw_counter'] += 1
-                                
-                            st.checkbox(f"{sw['name']} (H{sw['heat']})", 
-                                        key=f"c_{sw['session']}_{sw['event_raw']}_{sw['name']}_{st.session_state['redraw_counter']}", 
-                                        on_change=mark_coach)
-                st.write("") 
-                    
-            st.divider()
+        if not action_items_exist:
+            st.success("🎉 All active swimmers for this session have seen the coach and are in marshalling!")
 
+        st.divider()
+
+        # ---------------------------------------------------------
+        # 3. OFFICIAL RESULTS SYNC
+        # ---------------------------------------------------------
         st.markdown("### 🏅 Official Results Sync")
         if st.button("🔄 Fetch & Publish Official Placements"):
             if st.session_state.get("room_pin"):
@@ -1183,51 +1194,33 @@ elif page_selection == VIEW_TM:
         
         st.divider()
 
-        rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
+        # ---------------------------------------------------------
+        # 4. MANUAL OVERRIDE / EVENT GRIDS
+        # ---------------------------------------------------------
+        st.markdown("### ⚙️ Manual Override Grids")
         ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
         
-        for sess in sorted(df_final["Session"].unique()):
-            st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
-            sess_df = df_final[df_final["Session"] == sess]
-            rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
-            
-            with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
-                edited_rc = st.data_editor(rc_df, key=f"rc_s{sess}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
-                rc_changes = False
-                for _, r in edited_rc.iterrows():
-                    mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
+        for event in events_in_session:
+            edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
+            with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if st.session_state.get("search_query", "") else False):
+                edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{active_session}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
+                tm_changes = False
+                for _, r in edited_tm.iterrows():
+                    mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
                     if mask.any():
-                        if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
-                            st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                            rc_changes = True
-                        if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
-                            st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                            rc_changes = True
-                if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
-
-            for event in sorted(sess_df["Event"].unique(), key=get_event_num):
-                edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if st.session_state.get("search_query", "") else False):
-                    edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{sess}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
-                    tm_changes = False
-                    for _, r in edited_tm.iterrows():
-                        mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
-                        if mask.any():
-                            curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
-                            curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
-                            
-                            if r["Seen Coach"] != curr_seen:
-                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
-                                if has_id_col:
-                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                    safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
-                                tm_changes = True
-                            if r["In Marshalling"] != curr_marsh:
-                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
-                                if has_id_col:
-                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                    safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
-                                tm_changes = True
-                    if tm_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+                        curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
+                        curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
+                        
+                        if r["Seen Coach"] != curr_seen:
+                            st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
+                            if has_id_col:
+                                row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
+                            tm_changes = True
+                        if r["In Marshalling"] != curr_marsh:
+                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
+                            if has_id_col:
+                                row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
+                            tm_changes = True
+                if tm_changes: st.session_state['redraw_counter'] += 1; st.rerun()
