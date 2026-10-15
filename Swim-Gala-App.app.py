@@ -473,25 +473,6 @@ def calculate_variance(achieved_sec, target_sec):
     elif diff > 0: return f"🔺 +{seconds_to_time(abs(diff))}" 
     else: return f"⏸️ 0.00"
 
-# --- ABSOLUTE HEAT QUEUE CALCULATION ENGINE ---
-def assign_absolute_heats(df_input):
-    if df_input.empty: return df_input
-    calc_df = df_input.copy()
-    calc_df["Abs_Heat"] = 0
-    
-    for sess in sorted(calc_df["Session"].unique()):
-        sess_mask = calc_df["Session"] == sess
-        events = sorted(calc_df[sess_mask]["Event"].unique(), key=get_event_num)
-        
-        abs_h = 1
-        for event in events:
-            event_mask = sess_mask & (calc_df["Event"] == event)
-            heats = sorted(calc_df[event_mask]["_sort_heat"].unique())
-            for h in heats:
-                calc_df.loc[event_mask & (calc_df["_sort_heat"] == h), "Abs_Heat"] = abs_h
-                abs_h += 1
-    return calc_df
-
 def get_target_analysis(row, target_df, has_targets, multiline=True):
     ach_sec, ent_sec = time_to_seconds(row.get('Achieved Time')), time_to_seconds(row.get('Entry Time'))
     c_sec, r_sec = None, None
@@ -699,14 +680,8 @@ if not df.empty:
     df["_sort_lane"] = pd.to_numeric(df["Lane"], errors='coerce').fillna(9999)
     if "Checked In" not in df.columns: df["Checked In"] = False
     if "Checked Out" not in df.columns: df["Checked Out"] = False
-    
-    # --- SMART QUEUE CACHE ---
-    cache_key = f"sched_{len(df)}_{st.session_state.get('room_pin')}"
-    if st.session_state.get("sched_cache_key") != cache_key:
-        st.session_state["sched_cache_df"] = assign_absolute_heats(df)
-        st.session_state["sched_cache_key"] = cache_key
         
-    df_final = st.session_state["sched_cache_df"].copy()
+    df_final = df.copy()
     
     # OVERLAY LIVE DATA SAFELY: Use Database ID lock-and-key method so rows never shuffle
     live_cols = ["Achieved Time", "Coach Notes", "Seen Coach", "In Marshalling", "Checked In", "Checked Out", "Placement"]
@@ -729,23 +704,12 @@ if not df.empty:
         var_entry.append(calculate_variance(time_to_seconds(row.get("Achieved Time")), time_to_seconds(row.get("Entry Time"))))
     df_final["Var vs Entry"] = var_entry
 
-    # Track current active heat per session based on what has been logged
-    current_abs_heats = {}
-    for sess in df_final["Session"].unique():
-        sess_df = df_final[df_final["Session"] == sess]
-        logged_mask = sess_df["Achieved Time"].astype(str).str.strip() != ""
-        if logged_mask.any():
-            current_abs_heats[sess] = sess_df[logged_mask]["Abs_Heat"].max()
-        else:
-            current_abs_heats[sess] = 0
-
     # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
     if st.session_state.get("search_query", ""):
         df_final = df_final[df_final["Swimmer"].str.contains(st.session_state["search_query"], case=False, na=False)].copy()
 
 else: 
     df_final = df
-    current_abs_heats = {}
 
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
@@ -1086,57 +1050,71 @@ elif page_selection == VIEW_TM:
         
         has_id_col = "id" in st.session_state["gala_df"].columns
         
-        # --- PRE-CALCULATE FIRST HEAT FOR EACH EVENT ---
-        # Used to group the "See Coach" alert by the entire event start
-        event_start_heats = df_final.groupby(["Session", "Event"])["Abs_Heat"].min().to_dict()
+        st.markdown("### 📋 Active Swimmers Hub")
         
-        # --- DYNAMIC DUAL-ALERT QUEUE SYSTEM ---
+        # Determine the default active session by finding the lowest session with unchecked/unraced swimmers
+        default_session = int(df_final["Session"].min())
+        for sess in sorted(df_final["Session"].unique()):
+            sess_df = df_final[df_final["Session"] == sess]
+            valid_times = sess_df["Achieved Time"].astype(str).str.strip().str.upper()
+            unswum = (valid_times == "") | (valid_times.isin(["NAN", "NONE", "NA"]))
+            if unswum.any():
+                default_session = int(sess)
+                break
+                
+        active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
+        st.divider()
+
+        # --- PURE TO-DO CHECKLIST SYSTEM ---
         coach_dict = {}
         marsh_dict = {}
         
-        for _, r in df_final.iterrows():
+        session_df = df_final[df_final["Session"] == active_session]
+        
+        for _, r in session_df.iterrows():
             ach_val = str(r.get('Achieved Time', '')).strip().upper()
             
             # Skip if they've already swum, withdrew, or left the gala completely
-            if ach_val != "" or r.get("Checked Out", False) or "DNS" in ach_val or "WD" in ach_val:
+            if ach_val not in ["", "NAN", "NONE", "NA"] or r.get("Checked Out", False) or "DNS" in ach_val or "WD" in ach_val:
                 continue
-            
-            sess = r.get("Session")
-            evt_raw = r.get("Event")
-            sw_abs_heat = r.get("Abs_Heat", 0)
-            
-            curr_sess_heat = current_abs_heats.get(sess, 0)
-            evt_start_heat = event_start_heats.get((sess, evt_raw), 0)
-
-            evt_name = extract_standard_event(evt_raw) or str(evt_raw)
+                
+            evt_raw = str(r.get("Event"))
+            e_match = re.search(r'Event\s+(\d+)', evt_raw, re.IGNORECASE)
+            e_num = e_match.group(1) if e_match else ""
+            short_evt = extract_standard_event(evt_raw) or evt_raw
+            evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
             
             swimmer_payload = {
                 "name": r['Swimmer'],
                 "heat": r['Heat'],
                 "lane": r['Lane'],
-                "session": sess,
+                "session": active_session,
                 "event_raw": evt_raw,
                 "id": r.get('id', None)
             }
             
-            # Level 1: Coach Briefing (When Heat 1 of the event is <= 10 heats away)
-            if not r.get("Seen Coach") and evt_start_heat <= curr_sess_heat + 10:
+            if not r.get("Seen Coach"):
                 if evt_name not in coach_dict:
                     coach_dict[evt_name] = []
                 coach_dict[evt_name].append(swimmer_payload)
 
-            # Level 2: Marshalling Call (When specific heat is <= 5 heats away)
-            if not r.get("In Marshalling") and sw_abs_heat <= curr_sess_heat + 5:
+            if not r.get("In Marshalling"):
                 if evt_name not in marsh_dict:
                     marsh_dict[evt_name] = []
                 marsh_dict[evt_name].append(swimmer_payload)
+
+        # Helper to sort events chronologically
+        def sort_evt_key(evt_str):
+            m = re.search(r'Event\s+(\d+)', evt_str, re.IGNORECASE)
+            return int(m.group(1)) if m else 9999
 
         if coach_dict or marsh_dict:
             st.markdown("### ⏰ Action Required")
             
             if marsh_dict:
                 st.error("🚨 **MARSHALLING CALL**")
-                for evt, swimmers in marsh_dict.items():
+                for evt in sorted(marsh_dict.keys(), key=sort_evt_key):
+                    swimmers = marsh_dict[evt]
                     st.markdown(f"**{evt}**")
                     cols = st.columns(3)
                     for i, sw in enumerate(swimmers):
@@ -1158,7 +1136,8 @@ elif page_selection == VIEW_TM:
                 
             if coach_dict:
                 st.warning("🗣️ **SEE COACH**")
-                for evt, swimmers in sorted(coach_dict.items()):
+                for evt in sorted(coach_dict.keys(), key=sort_evt_key):
+                    swimmers = coach_dict[evt]
                     st.markdown(f"**{evt}**")
                     cols = st.columns(3)
                     for i, sw in enumerate(swimmers):
@@ -1207,8 +1186,6 @@ elif page_selection == VIEW_TM:
         rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
         ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
         
-        has_id_col = "id" in st.session_state["gala_df"].columns
-
         for sess in sorted(df_final["Session"].unique()):
             st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
             sess_df = df_final[df_final["Session"] == sess]
