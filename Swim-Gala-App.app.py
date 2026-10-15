@@ -1074,6 +1074,24 @@ elif page_selection == VIEW_TM:
         rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
         
         with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
+            
+            # --- NEW: CHECK ALL IN BUTTON ---
+            if rc_df['Checked In'].sum() < len(rc_df):
+                if st.button("✅ Check All In", key=f"rc_all_{active_session}"):
+                    mask = st.session_state["gala_df"]["Session"] == active_session
+                    st.session_state["gala_df"].loc[mask, "Checked In"] = True
+                    
+                    if has_id_col and st.session_state.get("room_pin"):
+                        ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
+                        if ids_to_update:
+                            try:
+                                supabase.table("live_gala_data").update({"checked_in": True}).in_("id", ids_to_update).execute()
+                            except Exception as ex:
+                                print(f"Bulk Roll Call failed: {ex}")
+                                
+                    st.session_state['redraw_counter'] += 1
+                    st.rerun()
+            
             edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
             rc_changes = False
             for _, r in edited_rc.iterrows():
@@ -1137,10 +1155,16 @@ elif page_selection == VIEW_TM:
                         def mark_event_coach(s=active_session, e=evt_raw):
                             mask = (st.session_state["gala_df"]["Session"] == s) & (st.session_state["gala_df"]["Event"] == e)
                             st.session_state["gala_df"].loc[mask, "Seen Coach"] = True
+                            
+                            # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
                             if has_id_col:
-                                ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().tolist()
-                                for db_id in ids_to_update:
-                                    safe_update_db(db_id, "seen_coach", True)
+                                ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
+                                if ids_to_update and st.session_state.get("room_pin"):
+                                    try:
+                                        supabase.table("live_gala_data").update({"seen_coach": True}).in_("id", ids_to_update).execute()
+                                    except Exception as ex:
+                                        print(f"Bulk update failed: {ex}")
+                                        
                             st.session_state['redraw_counter'] += 1
 
                         st.checkbox(f"✅ All Seen Coach?", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", on_change=mark_event_coach)
