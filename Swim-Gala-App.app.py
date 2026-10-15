@@ -121,6 +121,7 @@ if "meet_name" not in st.session_state: st.session_state["meet_name"] = "Swim Ga
 if "redraw_counter" not in st.session_state: st.session_state["redraw_counter"] = 0
 if "room_pin" not in st.session_state: st.session_state["room_pin"] = None
 if "last_url" not in st.session_state: st.session_state["last_url"] = ""
+if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
 st.sidebar.title("Navigation")
 page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM])
@@ -217,7 +218,6 @@ def fetch_room(pin):
         
         df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement"})
         
-        # PREVENTS SUPABASE SHUFFLING: Force perfect ID sorting immediately upon load
         if "id" in df.columns:
             df = df.sort_values("id").reset_index(drop=True)
             
@@ -733,14 +733,32 @@ if page_selection == VIEW_LOGGER:
         live_races["_event_num"] = live_races["Event"].apply(get_event_num)
         live_races = live_races.sort_values(by=["Session", "_event_num", "_sort_heat", "_sort_lane"]).reset_index(drop=True)
         
+        # --- INDEX LOCKING PREPARATION ---
+        # Create a stable unique key so the carousel never drifts to the wrong swimmer
+        if "id" in live_races.columns:
+            live_races["_stable_key"] = live_races["id"].astype(str)
+        else:
+            live_races["_stable_key"] = live_races["Session"].astype(str) + "_" + live_races["Event"].astype(str) + "_" + live_races["Swimmer"].astype(str)
+        
         if live_races.empty:
             st.success("All active races have been logged or withdrawn!")
         else:
             if "race_idx" not in st.session_state: st.session_state.race_idx = 0
+            
+            # Search for the previously locked key. If it exists in the re-sorted dataframe, snap back to its correct row
+            if "active_race_key" in st.session_state and st.session_state.active_race_key is not None:
+                matches = live_races.index[live_races["_stable_key"] == st.session_state.active_race_key].tolist()
+                if matches:
+                    st.session_state.race_idx = matches[0]
+
             if st.session_state.race_idx >= len(live_races): st.session_state.race_idx = len(live_races) - 1
             if st.session_state.race_idx < 0: st.session_state.race_idx = 0
 
             current_race = live_races.iloc[st.session_state.race_idx]
+            
+            # Lock this current key into memory for the next screen redraw
+            st.session_state.active_race_key = current_race["_stable_key"]
+            
             original_id = current_race.get("id", None)
             time_key = f"time_{original_id}_{st.session_state.race_idx}"
             notes_key = f"notes_{original_id}_{st.session_state.race_idx}"
@@ -753,10 +771,12 @@ if page_selection == VIEW_LOGGER:
             with nav1:
                 if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
                     st.session_state.race_idx -= 1
+                    st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                     st.rerun()
             with nav2:
                 if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
                     st.session_state.race_idx += 1
+                    st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                     st.rerun()
             
             # --- 2. LOCAL STATUS DETERMINATION ---
