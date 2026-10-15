@@ -674,6 +674,9 @@ elif input_method == "Paste Text":
             else:
                 st.sidebar.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
+# ---------------------------------------------------------
+# DATA PREPARATION & STATE MANAGEMENT
+# ---------------------------------------------------------
 df = st.session_state["gala_df"]
 if not df.empty:
     df["_sort_heat"] = pd.to_numeric(df["Heat"], errors='coerce').fillna(9999)
@@ -683,24 +686,6 @@ if not df.empty:
         
     df_final = df.copy()
             
-    # Quickly calculate variance
-    var_entry = []
-    for _, row in df_final.iterrows():
-        var_entry.append(calculate_variance(time_to_seconds(row.get("Achieved Time")), time_to_seconds(row.get("Entry Time"))))
-    df_final["Var vs Entry"] = var_entry
-
-    # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
-    if st.session_state.get("search_query", ""):
-        df_final = df_final[df_final["Swimmer"].str.contains(st.session_state["search_query"], case=False, na=False)].copy()
-
-else: 
-    df_final = df
-
-
-# --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
-
-
-# --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---            
     # Quickly calculate variance
     var_entry = []
     for _, row in df_final.iterrows():
