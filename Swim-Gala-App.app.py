@@ -127,8 +127,21 @@ st.sidebar.title("Navigation")
 page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM])
 
 st.sidebar.markdown("---")
-# --- GLOBAL SWIMMER SEARCH ---
-swimmer_search = st.sidebar.text_input("🔍 Search Swimmer", placeholder="Type a name to filter...")
+st.sidebar.markdown("🔍 **Search Swimmer**")
+
+# Set up the memory state for the search
+if "search_query" not in st.session_state:
+    st.session_state["search_query"] = ""
+
+def clear_search():
+    st.session_state["search_query"] = ""
+
+# Place the input and the clear button side-by-side
+search_col1, search_col2 = st.sidebar.columns([5, 1])
+with search_col1:
+    swimmer_search = st.text_input("Search", key="search_query", placeholder="Type a name...", label_visibility="collapsed")
+with search_col2:
+    st.button("✖", on_click=clear_search, use_container_width=True, help="Clear search filter")
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
