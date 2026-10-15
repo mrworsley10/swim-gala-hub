@@ -123,6 +123,12 @@ if "room_pin" not in st.session_state: st.session_state["room_pin"] = None
 if "last_url" not in st.session_state: st.session_state["last_url"] = ""
 if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
+# --- HYBRID ANCHOR STATE ---
+if "live_anchor_time" not in st.session_state: st.session_state["live_anchor_time"] = None
+if "live_anchor_session" not in st.session_state: st.session_state["live_anchor_session"] = None
+if "live_anchor_event" not in st.session_state: st.session_state["live_anchor_event"] = None
+if "live_anchor_heat" not in st.session_state: st.session_state["live_anchor_heat"] = None
+
 st.sidebar.title("Navigation")
 page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM])
 
@@ -140,7 +146,6 @@ with search_col1:
     swimmer_search = st.text_input("Search", key="search_query", placeholder="Type a name...", label_visibility="collapsed")
 with search_col2:
     st.button("✖", on_click=clear_search, use_container_width=True, help="Clear search filter")
-
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
@@ -487,30 +492,64 @@ def calculate_variance(achieved_sec, target_sec):
     elif diff > 0: return f"🔺 +{seconds_to_time(abs(diff))}" 
     else: return f"⏸️ 0.00"
 
+# --- HYBRID SCHEDULE CALCULATION ENGINE ---
 def compute_gala_schedule_times(df_input, session_starts, pace):
     if df_input.empty: return df_input
     calc_df = df_input.copy()
     calc_df["Coach Time"], calc_df["Marshalling Time"], calc_df["Est. Race Time"] = "", "", ""
+    
+    # Retrieve the Live Anchor if one exists
+    anchor_s = st.session_state.get("live_anchor_session")
+    anchor_e = st.session_state.get("live_anchor_event")
+    anchor_h = str(st.session_state.get("live_anchor_heat", ""))
+    anchor_t = st.session_state.get("live_anchor_time")
+
     for sess in sorted(calc_df["Session"].unique()):
         start_t = session_starts.get(sess, time(9, 0) if sess % 2 != 0 else time(14, 0))
-        current_dt = datetime.combine(datetime.today(), start_t)
+        base_dt = datetime.combine(datetime.today(), start_t)
+        current_dt = base_dt
+        
         sess_mask = calc_df["Session"] == sess
-        for event in sorted(calc_df[sess_mask]["Event"].unique(), key=get_event_num):
+        
+        # Pass 1: Build the relative timelines assuming 09:00 default start
+        heat_dts = {}
+        event_dts = {}
+        
+        events = sorted(calc_df[sess_mask]["Event"].unique(), key=get_event_num)
+        for event in events:
             event_mask = sess_mask & (calc_df["Event"] == event)
-            event_rows = calc_df[event_mask].sort_values(by=["_sort_heat", "_sort_lane"])
-            max_heat = int(event_rows["_sort_heat"].max()) if not event_rows.empty else 1
+            heats = sorted(calc_df[event_mask]["_sort_heat"].unique())
             heat_dur = estimate_heat_duration_seconds(event) * pace
             
-            for idx, row in event_rows.iterrows():
-                heat_offset = (int(row["_sort_heat"]) - 1) * heat_dur if pd.notna(row["_sort_heat"]) else 0
-                race_dt = current_dt + timedelta(seconds=heat_offset)
+            for h in heats:
+                heat_key = (event, str(h))
+                heat_dts[heat_key] = current_dt
+                if event not in event_dts:
+                    event_dts[event] = current_dt
+                current_dt += timedelta(seconds=heat_dur)
+
+        # Calculate time shift if an anchor was logged in this session
+        shift = timedelta(0)
+        if anchor_s == sess and anchor_t:
+            key = (anchor_e, anchor_h)
+            if key in heat_dts:
+                # The difference between real-world logged time and original projected time
+                shift = anchor_t - heat_dts[key]
                 
-                # ENFORCE 30-MINUTE AND 20-MINUTE OFFSETS
-                calc_df.loc[idx, "Coach Time"] = (race_dt - timedelta(minutes=30)).strftime("%H:%M")
-                calc_df.loc[idx, "Marshalling Time"] = (race_dt - timedelta(minutes=20)).strftime("%H:%M")
-                calc_df.loc[idx, "Est. Race Time"] = race_dt.strftime("%H:%M")
-                
-            current_dt += timedelta(seconds=heat_dur * max_heat)
+        # Pass 2: Apply the dynamic time shift and calculate offsets
+        for idx, row in calc_df[sess_mask].iterrows():
+            e = row["Event"]
+            h = str(row["_sort_heat"])
+            
+            race_dt = heat_dts.get((e, h), base_dt) + shift
+            event_start_dt = event_dts.get(e, base_dt) + shift
+            
+            # Event-based Coach briefing (30 mins before Heat 1 of the event)
+            calc_df.loc[idx, "Coach Time"] = (event_start_dt - timedelta(minutes=30)).strftime("%H:%M")
+            # Heat-based Marshalling call (20 mins before this specific heat)
+            calc_df.loc[idx, "Marshalling Time"] = (race_dt - timedelta(minutes=20)).strftime("%H:%M")
+            calc_df.loc[idx, "Est. Race Time"] = race_dt.strftime("%H:%M")
+            
     return calc_df
 
 def get_target_analysis(row, target_df, has_targets, multiline=True):
@@ -721,8 +760,8 @@ if not df.empty:
     if "Checked In" not in df.columns: df["Checked In"] = False
     if "Checked Out" not in df.columns: df["Checked Out"] = False
     
-    # --- SMART CACHE: Calculate the heavy schedule math ONCE ---
-    cache_key = f"sched_{len(df)}_{pace_factor}_{st.session_state.get('room_pin')}"
+    # --- SMART CACHE: Rebuilds if live anchor or pace changes ---
+    cache_key = f"sched_{len(df)}_{pace_factor}_{st.session_state.get('room_pin')}_{st.session_state.get('live_anchor_time')}"
     if st.session_state.get("sched_cache_key") != cache_key:
         st.session_state["sched_cache_df"] = compute_gala_schedule_times(df, session_start_map, pace_factor)
         st.session_state["sched_cache_key"] = cache_key
@@ -871,6 +910,14 @@ if page_selection == VIEW_LOGGER:
                         
                     # FORCE UI TO INSTANTLY SHOW THE FORMATTED STRING
                     st.session_state[time_key] = formatted_time
+                    
+                    # --- ESTABLISH THE HYBRID LIVE ANCHOR ---
+                    if formatted_time != "":
+                        st.session_state["live_anchor_time"] = datetime.now()
+                        st.session_state["live_anchor_session"] = current_race.get("Session")
+                        st.session_state["live_anchor_event"] = current_race.get("Event")
+                        st.session_state["live_anchor_heat"] = current_race.get("_sort_heat")
+                        st.session_state["sched_cache_key"] = None # Force a full schedule rebuild
 
             def on_time_change():
                 update_race_time(original_id, st.session_state[time_key])
@@ -965,6 +1012,15 @@ elif page_selection == VIEW_OVERVIEW:
                             formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
                             st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
                             safe_update_db(row_id, "achieved_time", formatted)
+                            
+                            # Log new Live Anchor from the grid as well
+                            if formatted != "":
+                                st.session_state["live_anchor_time"] = datetime.now()
+                                st.session_state["live_anchor_session"] = sess
+                                st.session_state["live_anchor_event"] = event
+                                st.session_state["live_anchor_heat"] = r["Heat"]
+                                st.session_state["sched_cache_key"] = None
+                                
                             grid_changes = True
                             
                         if new_notes != orig_notes and new_notes != "nan":
@@ -1098,14 +1154,15 @@ elif page_selection == VIEW_WALL:
 elif page_selection == VIEW_TM:
     if not df_final.empty:
         
-        # --- LIVE ACTION ALERTS ---
+        # --- DYNAMIC DUAL-ALERT SYSTEM ---
         current_time_str = datetime.now().strftime("%H:%M")
-        coach_alerts = []
+        coach_events = {}
         marsh_alerts = []
         
         for _, r in df_final.iterrows():
             ach_val = str(r.get('Achieved Time', '')).strip().upper()
-            # Skip if they already swam, withdrew, or checked out
+            
+            # Skip if they've already swum, withdrew, or left the gala completely
             if ach_val != "" or r.get("Checked Out", False) or "DNS" in ach_val or "WD" in ach_val:
                 continue
                 
@@ -1113,28 +1170,37 @@ elif page_selection == VIEW_TM:
             m_time = str(r.get("Marshalling Time", "23:59"))
             r_time = str(r.get("Est. Race Time", "23:59"))
             
-            if c_time <= current_time_str < m_time:
-                coach_alerts.append(f"**{r['Swimmer']}** (H{r['Heat']}/L{r['Lane']})")
-            elif m_time <= current_time_str < r_time:
+            # Level 2: Marshalling Call (Within 20 mins of their specific heat)
+            # Won't show if they've already been marked "In Marshalling"
+            if not r.get("In Marshalling") and m_time <= current_time_str < r_time:
                 marsh_alerts.append(f"**{r['Swimmer']}** (H{r['Heat']}/L{r['Lane']})")
+                
+            # Level 1: Coach Briefing (Within 30 mins of the entire event)
+            # Won't show if they've already seen the coach, OR if they've already progressed to Marshalling phase
+            elif not r.get("Seen Coach") and not r.get("In Marshalling") and c_time <= current_time_str < r_time:
+                evt = extract_standard_event(r['Event']) or r['Event']
+                if evt not in coach_events: 
+                    coach_events[evt] = []
+                coach_events[evt].append(r['Swimmer'])
 
-        if coach_alerts or marsh_alerts:
+        if coach_events or marsh_alerts:
             st.markdown("### ⏰ Live Action Alerts")
+            
             if marsh_alerts:
                 st.error(f"🚨 **MARSHALLING CALL (Race in <20 mins):** {', '.join(marsh_alerts)}")
-            if coach_alerts:
-                st.warning(f"🗣️ **SEE COACH (Race in <30 mins):** {', '.join(coach_alerts)}")
+                
+            if coach_events:
+                for evt, swimmers in coach_events.items():
+                    st.warning(f"🗣️ **SEE COACH ({evt}):** {', '.join(swimmers)}")
+                    
             st.divider()
 
         st.markdown("### 🏅 Official Results Sync")
         if st.button("🔄 Fetch & Publish Official Placements"):
             if st.session_state.get("room_pin"):
-                # Pull the URL straight from the database dataframe instead of temporary memory
                 room_url = ""
                 if "gala_url" in df_final.columns and pd.notna(df_final["gala_url"].iloc[0]):
                     room_url = str(df_final["gala_url"].iloc[0]).strip()
-                
-                # Fallback to local session state just in case
                 if not room_url:
                     room_url = st.session_state.get("last_url", "")
 
