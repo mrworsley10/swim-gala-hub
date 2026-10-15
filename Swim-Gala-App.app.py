@@ -129,19 +129,18 @@ page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VI
 st.sidebar.markdown("---")
 st.sidebar.markdown("🔍 **Search Swimmer**")
 
-# Set up the memory state for the search
 if "search_query" not in st.session_state:
     st.session_state["search_query"] = ""
 
 def clear_search():
     st.session_state["search_query"] = ""
 
-# Place the input and the clear button side-by-side
 search_col1, search_col2 = st.sidebar.columns([5, 1])
 with search_col1:
     swimmer_search = st.text_input("Search", key="search_query", placeholder="Type a name...", label_visibility="collapsed")
 with search_col2:
     st.button("✖", on_click=clear_search, use_container_width=True, help="Clear search filter")
+
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
@@ -501,13 +500,16 @@ def compute_gala_schedule_times(df_input, session_starts, pace):
             event_rows = calc_df[event_mask].sort_values(by=["_sort_heat", "_sort_lane"])
             max_heat = int(event_rows["_sort_heat"].max()) if not event_rows.empty else 1
             heat_dur = estimate_heat_duration_seconds(event) * pace
-            coach_time = (current_dt - timedelta(minutes=20)).strftime("%H:%M")
+            
             for idx, row in event_rows.iterrows():
                 heat_offset = (int(row["_sort_heat"]) - 1) * heat_dur if pd.notna(row["_sort_heat"]) else 0
                 race_dt = current_dt + timedelta(seconds=heat_offset)
-                calc_df.loc[idx, "Coach Time"] = coach_time
-                calc_df.loc[idx, "Marshalling Time"] = (race_dt - timedelta(minutes=10)).strftime("%H:%M")
+                
+                # ENFORCE 30-MINUTE AND 20-MINUTE OFFSETS
+                calc_df.loc[idx, "Coach Time"] = (race_dt - timedelta(minutes=30)).strftime("%H:%M")
+                calc_df.loc[idx, "Marshalling Time"] = (race_dt - timedelta(minutes=20)).strftime("%H:%M")
                 calc_df.loc[idx, "Est. Race Time"] = race_dt.strftime("%H:%M")
+                
             current_dt += timedelta(seconds=heat_dur * max_heat)
     return calc_df
 
@@ -752,8 +754,8 @@ if not df.empty:
     df_final["Var vs Entry"] = var_entry
 
     # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
-    if swimmer_search:
-        df_final = df_final[df_final["Swimmer"].str.contains(swimmer_search, case=False, na=False)].copy()
+    if st.session_state.get("search_query", ""):
+        df_final = df_final[df_final["Swimmer"].str.contains(st.session_state["search_query"], case=False, na=False)].copy()
 
 else: 
     df_final = df
@@ -776,8 +778,8 @@ if page_selection == VIEW_LOGGER:
             live_races["_stable_key"] = live_races["Session"].astype(str) + "_" + live_races["Event"].astype(str) + "_" + live_races["Swimmer"].astype(str)
         
         if live_races.empty:
-            if swimmer_search:
-                st.warning(f"No races found matching '{swimmer_search}'.")
+            if st.session_state.get("search_query", ""):
+                st.warning(f"No races found matching '{st.session_state['search_query']}'.")
             else:
                 st.success("All active races have been logged or withdrawn!")
         else:
@@ -896,8 +898,8 @@ if page_selection == VIEW_LOGGER:
                 st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
             
     else: 
-        if swimmer_search:
-            st.warning(f"No races found matching '{swimmer_search}'.")
+        if st.session_state.get("search_query", ""):
+            st.warning(f"No races found matching '{st.session_state['search_query']}'.")
         else:
             st.info("👈 Load data to begin.")
 
@@ -927,7 +929,7 @@ elif page_selection == VIEW_OVERVIEW:
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
                 edf["Target +/-"] = [get_target_analysis(r, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=False) for _, r in edf.iterrows()]
                 
-                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if swimmer_search else False):
+                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if st.session_state.get("search_query", "") else False):
                     
                     display_cols = ["Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
                     # Add ID column only if the database is online and connected
@@ -975,8 +977,8 @@ elif page_selection == VIEW_OVERVIEW:
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
     else:
-        if swimmer_search:
-            st.warning(f"No races found matching '{swimmer_search}'.")
+        if st.session_state.get("search_query", ""):
+            st.warning(f"No races found matching '{st.session_state['search_query']}'.")
         else:
             st.info("👈 Load data to begin.")
 
@@ -1058,117 +1060,4 @@ elif page_selection == VIEW_SUMMARY:
         <div class="kpi-container">
             <div class="kpi-card" style="border-top-color: #fbbf24;"><div class="kpi-val" style="color: #fbbf24 !important;">{gold}</div><div class="kpi-label">GOLD MEDALS</div></div>
             <div class="kpi-card" style="border-top-color: #94a3b8;"><div class="kpi-val" style="color: #94a3b8 !important;">{silver}</div><div class="kpi-label">SILVER MEDALS</div></div>
-            <div class="kpi-card" style="border-top-color: #b45309;"><div class="kpi-val" style="color: #b45309 !important;">{bronze}</div><div class="kpi-label">BRONZE MEDALS</div></div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # --- BRAND NEW QUALIFIERS FEED ---
-        st.markdown("---")
-        st.markdown("### 🎉 Brand New Qualifiers")
-        if not new_qualifiers:
-            st.info("No brand new qualifiers yet... keep pushing!")
-        else:
-            # Display unique achievements so we don't spam the list if they edit the time
-            for nq in list(set(new_qualifiers)):
-                st.success(f"🚀 {nq}")
-    else: 
-        st.info("👈 Load data to begin.")
-
-
-# --- 📋 SWIMMER WALL PLANNER VIEW ---
-elif page_selection == VIEW_WALL:
-    if not df_final.empty:
-        ui, dl = f"## {club_filter.upper()} GALA SCHEDULE\n\n", f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
-        curr = None
-        for _, r in df_final.sort_values(by=["Swimmer", "Session", "Event"]).iterrows():
-            if r["Swimmer"] != curr:
-                curr = r["Swimmer"]
-                ui += f"\n### 👤 {curr} *(Age: {r.get('Age', 'N/A')})*\n| Sess | Event | H/L | Entry | Call | Race |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n"
-                dl += f"\n{curr.upper()} (Age: {r.get('Age', 'N/A')})\n{'-'*65}\n"
-            evt = extract_standard_event(r['Event']) or r['Event']
-            ui += f"| {r['Session']} | {evt} | H{r['Heat']}/L{r['Lane']} | {r['Entry Time']} | **{r['Marshalling Time']}** | {r['Est. Race Time']} |\n"
-            dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8} | Call: {r['Marshalling Time']:<5} | Race: {r['Est. Race Time']}\n"
-        st.markdown(ui)
-        st.download_button("Download (.txt)", dl, "wall_schedule.txt")
-
-
-# --- 🚩 TM MARSHALLING INFO VIEW ---
-elif page_selection == VIEW_TM:
-    if not df_final.empty:
-        st.markdown("### 🏅 Official Results Sync")
-        if st.button("🔄 Fetch & Publish Official Placements"):
-            if st.session_state.get("room_pin"):
-                # Pull the URL straight from the database dataframe instead of temporary memory
-                room_url = ""
-                if "gala_url" in df_final.columns and pd.notna(df_final["gala_url"].iloc[0]):
-                    room_url = str(df_final["gala_url"].iloc[0]).strip()
-                
-                # Fallback to local session state just in case
-                if not room_url:
-                    room_url = st.session_state.get("last_url", "")
-
-                with st.spinner("Scraping official placements from Sportsystems..."):
-                    count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
-                    if err:
-                        st.error(f"Sync error: {err}")
-                    elif count == 0:
-                        st.warning("No official medals were found yet. Check back when the club uploads results!")
-                    else:
-                        st.success(f"Successfully published placements for {count} races!")
-                        st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                        st.rerun()
-            else:
-                st.warning("Please connect to a live room first.")
-        
-        st.divider()
-
-        rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
-        ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
-        
-        has_id_col = "id" in st.session_state["gala_df"].columns
-
-        for sess in sorted(df_final["Session"].unique()):
-            st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
-            sess_df = df_final[df_final["Session"] == sess]
-            rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
-            
-            with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if swimmer_search else False):
-                edited_rc = st.data_editor(rc_df, key=f"rc_s{sess}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
-                rc_changes = False
-                for _, r in edited_rc.iterrows():
-                    mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
-                    if mask.any():
-                        if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
-                            st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                            rc_changes = True
-                        if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
-                            st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                            if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", sess).eq("swimmer", r["Swimmer"]).execute()
-                            rc_changes = True
-                if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
-
-            for event in sorted(sess_df["Event"].unique(), key=get_event_num):
-                edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-                with st.expander(f"🏊 {event} — Call: {edf.iloc[0]['Coach Time']} ({len(edf)})", expanded=True if swimmer_search else False):
-                    edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Coach Time", "Seen Coach", "Marshalling Time", "In Marshalling", "Est. Race Time"]], key=f"tm_s{sess}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age", "Coach Time", "Marshalling Time", "Est. Race Time"], column_config=ev_cfg, hide_index=True, use_container_width=True)
-                    tm_changes = False
-                    for _, r in edited_tm.iterrows():
-                        mask = (st.session_state["gala_df"]["Session"] == sess) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
-                        if mask.any():
-                            curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
-                            curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
-                            
-                            if r["Seen Coach"] != curr_seen:
-                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
-                                if has_id_col:
-                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                    safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
-                                tm_changes = True
-                            if r["In Marshalling"] != curr_marsh:
-                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
-                                if has_id_col:
-                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                    safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
-                                tm_changes = True
-                    if tm_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+            <div class="kpi-card" style="border-top-color: #b45309;"><div class="kpi-val" style="color:
