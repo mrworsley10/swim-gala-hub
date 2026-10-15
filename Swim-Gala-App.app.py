@@ -1086,6 +1086,10 @@ elif page_selection == VIEW_TM:
         
         has_id_col = "id" in st.session_state["gala_df"].columns
         
+        # --- PRE-CALCULATE FIRST HEAT FOR EACH EVENT ---
+        # Used to group the "See Coach" alert by the entire event start
+        event_start_heats = df_final.groupby(["Session", "Event"])["Abs_Heat"].min().to_dict()
+        
         # --- DYNAMIC DUAL-ALERT QUEUE SYSTEM ---
         coach_dict = {}
         marsh_dict = {}
@@ -1098,27 +1102,30 @@ elif page_selection == VIEW_TM:
                 continue
             
             sess = r.get("Session")
+            evt_raw = r.get("Event")
             sw_abs_heat = r.get("Abs_Heat", 0)
+            
             curr_sess_heat = current_abs_heats.get(sess, 0)
+            evt_start_heat = event_start_heats.get((sess, evt_raw), 0)
 
-            evt_name = extract_standard_event(r['Event']) or str(r['Event'])
+            evt_name = extract_standard_event(evt_raw) or str(evt_raw)
             
             swimmer_payload = {
                 "name": r['Swimmer'],
                 "heat": r['Heat'],
                 "lane": r['Lane'],
-                "session": r['Session'],
-                "event_raw": r['Event'],
+                "session": sess,
+                "event_raw": evt_raw,
                 "id": r.get('id', None)
             }
             
-            # Level 1: Coach Briefing (Within 15 absolute heats of current water)
-            if not r.get("Seen Coach") and sw_abs_heat <= curr_sess_heat + 15:
+            # Level 1: Coach Briefing (When Heat 1 of the event is <= 10 heats away)
+            if not r.get("Seen Coach") and evt_start_heat <= curr_sess_heat + 10:
                 if evt_name not in coach_dict:
                     coach_dict[evt_name] = []
                 coach_dict[evt_name].append(swimmer_payload)
 
-            # Level 2: Marshalling Call (Within 5 absolute heats of current water)
+            # Level 2: Marshalling Call (When specific heat is <= 5 heats away)
             if not r.get("In Marshalling") and sw_abs_heat <= curr_sess_heat + 5:
                 if evt_name not in marsh_dict:
                     marsh_dict[evt_name] = []
