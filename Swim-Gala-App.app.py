@@ -695,7 +695,12 @@ if not df.empty:
 
 else: 
     df_final = df
-            
+
+
+# --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
+
+
+# --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---            
     # Quickly calculate variance
     var_entry = []
     for _, row in df_final.iterrows():
