@@ -1053,9 +1053,32 @@ elif page_selection == VIEW_TM:
         active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
         st.divider()
 
+active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
+        st.divider()
+
+        # --- LIVE ANNOUNCEMENTS BROADCAST ---
+        st.markdown("### 📢 Broadcast to Parents")
+        announcement_text = st.text_area("Live Gala Update (leave blank to clear):", placeholder="e.g., Session 2 delayed by 15 mins...")
+
+        if st.button("Push Announcement"):
+            if st.session_state.get("room_pin"):
+                try:
+                    supabase.table("gala_settings").upsert({
+                        "room_pin": str(st.session_state["room_pin"]),
+                        "announcement": announcement_text
+                    }).execute()
+                    st.success("Announcement pushed to all parent devices!")
+                except Exception as e:
+                    st.error(f"Failed to push announcement: {e}")
+            else:
+                st.warning("You must be connected to a live room (PIN) to broadcast.")
+                
+        st.divider()
+
         # ---------------------------------------------------------
         # 1. ROLL CALL (MOVED TO THE TOP)
         # ---------------------------------------------------------
+
         rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
         
         sess_df = df_final[df_final["Session"] == active_session]
