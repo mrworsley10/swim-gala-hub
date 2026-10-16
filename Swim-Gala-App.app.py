@@ -1053,9 +1053,6 @@ elif page_selection == VIEW_TM:
         active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
         st.divider()
 
-active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
-        st.divider()
-
         # --- LIVE ANNOUNCEMENTS BROADCAST ---
         st.markdown("### 📢 Broadcast to Parents")
         announcement_text = st.text_area("Live Gala Update (leave blank to clear):", placeholder="e.g., Session 2 delayed by 15 mins...")
