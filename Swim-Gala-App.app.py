@@ -1038,22 +1038,7 @@ elif page_selection == VIEW_TM:
         
         has_id_col = "id" in st.session_state["gala_df"].columns
         
-        st.markdown("### 📋 Active Swimmers Hub")
-        
-        # Determine the default active session by finding the lowest session with unchecked/unraced swimmers
-        default_session = int(df_final["Session"].min())
-        for sess in sorted(df_final["Session"].unique()):
-            sess_df = df_final[df_final["Session"] == sess]
-            valid_times = sess_df["Achieved Time"].astype(str).str.strip().str.upper()
-            unswum = (valid_times == "") | (valid_times.isin(["NAN", "NONE", "NA"]))
-            if unswum.any():
-                default_session = int(sess)
-                break
-                
-        active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
-        st.divider()
-
-        # --- LIVE ANNOUNCEMENTS BROADCAST ---
+        # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
         st.markdown("### 📢 Broadcast to Parents")
         announcement_text = st.text_area("Live Gala Update (leave blank to clear):", placeholder="e.g., Session 2 delayed by 15 mins...")
 
@@ -1072,8 +1057,23 @@ elif page_selection == VIEW_TM:
                 
         st.divider()
 
+        st.markdown("### 📋 Active Swimmers Hub")
+        
+        # Determine the default active session by finding the lowest session with unchecked/unraced swimmers
+        default_session = int(df_final["Session"].min())
+        for sess in sorted(df_final["Session"].unique()):
+            sess_df = df_final[df_final["Session"] == sess]
+            valid_times = sess_df["Achieved Time"].astype(str).str.strip().str.upper()
+            unswum = (valid_times == "") | (valid_times.isin(["NAN", "NONE", "NA"]))
+            if unswum.any():
+                default_session = int(sess)
+                break
+                
+        active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
+        st.divider()
+
         # ---------------------------------------------------------
-        # 1. ROLL CALL (MOVED TO THE TOP)
+        # 1. ROLL CALL 
         # ---------------------------------------------------------
 
         rc_cfg = {"Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Age": st.column_config.TextColumn("Age", width="small")}
