@@ -1040,20 +1040,40 @@ elif page_selection == VIEW_TM:
         
         # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
         st.markdown("### 📢 Broadcast to Parents")
-        announcement_text = st.text_area("Live Gala Update (leave blank to clear):", placeholder="e.g., Session 2 delayed by 15 mins...")
+        
+        # The key="broadcast_text" allows us to clear the box automatically
+        announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
 
-        if st.button("Push Announcement"):
-            if st.session_state.get("room_pin"):
-                try:
-                    supabase.table("gala_settings").upsert({
-                        "room_pin": str(st.session_state["room_pin"]),
-                        "announcement": announcement_text
-                    }).execute()
-                    st.success("Announcement pushed to all parent devices!")
-                except Exception as e:
-                    st.error(f"Failed to push announcement: {e}")
-            else:
-                st.warning("You must be connected to a live room (PIN) to broadcast.")
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("Push Announcement", type="primary", use_container_width=True):
+                if st.session_state.get("room_pin"):
+                    try:
+                        supabase.table("gala_settings").upsert({
+                            "room_pin": str(st.session_state["room_pin"]),
+                            "announcement": announcement_text
+                        }).execute()
+                        st.success("Announcement pushed to all parent devices!")
+                    except Exception as e:
+                        st.error(f"Failed to push announcement: {e}")
+                else:
+                    st.warning("You must be connected to a live room (PIN) to broadcast.")
+                    
+        with col2:
+            if st.button("Remove Broadcast", use_container_width=True):
+                if st.session_state.get("room_pin"):
+                    try:
+                        supabase.table("gala_settings").upsert({
+                            "room_pin": str(st.session_state["room_pin"]),
+                            "announcement": ""
+                        }).execute()
+                        st.session_state["broadcast_text"] = "" # Empties the text box
+                        st.success("Broadcast removed from parent screens!")
+                        st.rerun() # Refreshes the UI instantly
+                    except Exception as e:
+                        st.error(f"Failed to clear announcement: {e}")
+                else:
+                    st.warning("You must be connected to a live room (PIN) to broadcast.")
                 
         st.divider()
 
