@@ -195,11 +195,13 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
+        .st-key-co_grid div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
+        .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
@@ -1575,6 +1577,12 @@ elif page_selection == VIEW_TM:
                 g.loc[mask, "In Marshalling"] = False
                 if has_id_col and item.get("db_id") is not None and pd.notna(item["db_id"]):
                     safe_update_db(item["db_id"], "in_marshalling", False)
+            elif item["kind"] == "checkout":
+                mask = (g["Session"] == item["session"]) & (g["Swimmer"] == item["swimmer"])
+                g.loc[mask, "Checked Out"] = False
+                if has_id_col:
+                    for _rid in g.loc[mask, "id"].dropna().tolist():
+                        safe_update_db(_rid, "checked_out", False)
             elif item["kind"] == "checkin":
                 mask = (g["Session"] == item["session"]) & (g["Swimmer"] == item["swimmer"])
                 g.loc[mask, "Checked In"] = False
@@ -1603,6 +1611,20 @@ elif page_selection == VIEW_TM:
         _withdrawn = sess_df["Achieved Time"].astype(str).str.upper().str.contains("DNS|WD|DNC|WITHDRAWN")
         _expected = set(sess_df.loc[~_withdrawn, "Swimmer"])
         missing_df = rc_df[(~rc_df["Checked In"].fillna(False).astype(bool)) & rc_df["Swimmer"].isin(_expected)]
+
+        # Swimmers who are in but not yet checked out
+        ready_out_df = rc_df[rc_df["Checked In"].fillna(False).astype(bool) & ~rc_df["Checked Out"].fillna(False).astype(bool)]
+
+        def check_out_swimmer(name, sess):
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            g.loc[mask, "Checked Out"] = True
+            if has_id_col:
+                for _rid in g.loc[mask, "id"].dropna().tolist():
+                    safe_update_db(_rid, "checked_out", True)
+            push_undo({"kind": "checkout", "session": sess, "swimmer": name, "label": f"{name} · checked out"})
+            st.session_state['redraw_counter'] += 1
+            st.toast(f"{name} checked out ✓")
 
         def check_in_swimmer(name, sess):
             g = st.session_state["gala_df"]
@@ -1646,6 +1668,16 @@ elif page_selection == VIEW_TM:
                         for _c, (_, _m) in zip(_cols, _miss[_i:_i + 2]):
                             with _c:
                                 st.button(f"✅ {short_name(_m['Swimmer'])} ({_m['Age']})", key=f"ci_{active_session}_{_m['Swimmer']}", use_container_width=True, help=str(_m['Swimmer']), on_click=check_in_swimmer, args=(_m["Swimmer"], active_session))
+
+            if not ready_out_df.empty:
+                st.markdown(f"**Ready to check out ({len(ready_out_df)})**")
+                _ro = list(ready_out_df.iterrows())
+                with keyed_container("co_grid"):
+                    for _i in range(0, len(_ro), 2):
+                        _cols = st.columns(2)
+                        for _c, (_, _m) in zip(_cols, _ro[_i:_i + 2]):
+                            with _c:
+                                st.button(f"🏠 {short_name(_m['Swimmer'])} ({_m['Age']})", key=f"co_{active_session}_{_m['Swimmer']}", use_container_width=True, help=str(_m['Swimmer']), on_click=check_out_swimmer, args=(_m["Swimmer"], active_session))
 
             _show_reg = st.toggle("Full register - check out / fix mistakes", value=bool(missing_df.empty or st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
             if _show_reg:
