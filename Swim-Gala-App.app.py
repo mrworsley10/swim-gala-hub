@@ -303,6 +303,20 @@ def time_check(achieved, entry, limit=0.25):
 # One-tap coaching comments in the Logger notes drawer (edit these to suit your squad)
 QUICK_NOTES = ["Great swim", "Good turns", "Strong finish", "Went out too fast"]
 
+def target_seconds(row, target_df):
+    """(county_seconds, regional_seconds) for this swimmer's event, or (None, None) when there is no matching target."""
+    if target_df is None or target_df.empty: return None, None
+    match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == safe_int(row.get('Age'), -1)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
+    if match.empty: return None, None
+    return time_to_seconds(match.iloc[0].get('County_Time', "")), time_to_seconds(match.iloc[0].get('Regional_Time', ""))
+
+def short_name(name, max_first=10):
+    """'Gabriel Zajac' -> 'Gabriel Z.' (long first names are trimmed so the button label stays short)"""
+    parts = str(name).strip().split()
+    if not parts: return "swimmer"
+    first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
+    return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
+
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
 sync_text = f"🟢 Room: {st.session_state['room_pin']}" if st.session_state["room_pin"] else "⚪ Offline"
@@ -987,6 +1001,14 @@ if page_selection == VIEW_LOGGER:
             with jump_slot:
                 st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
 
+            # --- GO TO FIRST UNLOGGED RACE (sidebar) ---
+            _blank_all = all_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
+            def _go_first_unlogged(key):
+                st.session_state["active_race_key"] = key
+            if _blank_all.any():
+                with jump_slot:
+                    st.button("⏩ Go to first unlogged race", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(all_races.loc[_blank_all, "_stable_key"].iloc[0],))
+
             # --- 1. TOP CAROUSEL NAVIGATION ---
             n_logged = count_logged(all_races["Achieved Time"])
             n_total = len(all_races)
@@ -1000,6 +1022,8 @@ if page_selection == VIEW_LOGGER:
                 count_text = f"Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged"
             search_info_slot.markdown(f"""<div class="race-count">{count_text}{filter_tag}{unsaved_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
 
+            _nxt_i = st.session_state.race_idx + 1
+            next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ➡️" if _nxt_i < len(live_races) else "Next Swimmer ➡️"
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
                 with nav1:
@@ -1008,7 +1032,7 @@ if page_selection == VIEW_LOGGER:
                         st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                         st.rerun()
                 with nav2:
-                    if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
+                    if st.button(next_label, type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
                         st.session_state.race_idx += 1
                         st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                         st.rerun()
@@ -1025,6 +1049,15 @@ if page_selection == VIEW_LOGGER:
                 card_bg, badge, status_col = "var(--card-raced)", "🟢 RACED", "var(--success)"
             else:
                 card_bg, badge, status_col = "var(--card-upcoming)", "⏳ UPCOMING", "var(--info)"
+
+            # Flag on the badge once a good time is logged: Regional! > County! > PB! (faster than entry time)
+            if not is_dq and not is_dns and ach_val and ach_val not in ["NAN", "NONE"]:
+                _ach_s, _ent_s = time_to_seconds(current_race.get("Achieved Time")), time_to_seconds(current_race.get("Entry Time"))
+                _cty_s, _reg_s = target_seconds(current_race, st.session_state["target_df"])
+                if _ach_s is not None:
+                    if _reg_s and _ach_s <= _reg_s: badge += " · Regional!"
+                    elif _cty_s and _ach_s <= _cty_s: badge += " · County!"
+                    elif _ent_s and _ach_s < _ent_s: badge += " · PB!"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div style='margin-top: 5px; color: var(--success); font-size: 1rem; font-weight: bold; background: var(--chip-bg); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
@@ -1042,7 +1075,7 @@ if page_selection == VIEW_LOGGER:
             <div style="border-left: 10px solid {status_col}; padding: 12px 15px; text-align: center;">
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px;">
                     <div style="color: var(--text-soft); font-size: 0.95rem; font-weight: bold;">Sess {current_race.get('Session', '')} | {event_num_str}</div>
-                    <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px;">{badge}</div>
+                    <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px; white-space: nowrap;">{badge}</div>
                 </div>
                 <div style="color: var(--accent-text); font-size: 1.1rem; font-weight: 700; margin-bottom: 2px;">{short_stroke}</div>
                 <div style="color: var(--text-strong); margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem; width: 100%; text-align: center;">{current_race.get('Swimmer', '')}</div>
