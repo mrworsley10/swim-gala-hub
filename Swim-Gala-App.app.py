@@ -1524,6 +1524,39 @@ elif page_selection == VIEW_TM:
         active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
         st.divider()
 
+        # --- UNDO LIST for mistaken ticks (check-ins, marshalling ticks and "All seen coach") ---
+        def push_undo(item):
+            st.session_state["undo_uid"] = st.session_state.get("undo_uid", 0) + 1
+            item["uid"] = st.session_state["undo_uid"]
+            st.session_state.setdefault("undo_stack", []).insert(0, item)
+            del st.session_state["undo_stack"][6:]
+
+        def run_undo(uid):
+            stack = st.session_state.get("undo_stack", [])
+            item = next((x for x in stack if x["uid"] == uid), None)
+            if item is None: return
+            g = st.session_state["gala_df"]
+            if item["kind"] == "marsh":
+                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"] == item["swimmer"]) & (g["Heat"].astype(str) == str(item["heat"]))
+                g.loc[mask, "In Marshalling"] = False
+                if has_id_col and item.get("db_id") is not None and pd.notna(item["db_id"]):
+                    safe_update_db(item["db_id"], "in_marshalling", False)
+            elif item["kind"] == "checkin":
+                mask = (g["Session"] == item["session"]) & (g["Swimmer"] == item["swimmer"])
+                g.loc[mask, "Checked In"] = False
+                if has_id_col:
+                    for _rid in g.loc[mask, "id"].dropna().tolist():
+                        safe_update_db(_rid, "checked_in", False)
+            else:  # "coach": put back only the swimmers that the button changed
+                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
+                g.loc[mask, "Seen Coach"] = False
+                if has_id_col and item["ids"] and st.session_state.get("room_pin"):
+                    try: supabase.table("live_gala_data").update({"seen_coach": False}).in_("id", item["ids"]).execute()
+                    except Exception: st.toast("Couldn't save the undo to the cloud - check your connection.", icon="⚠️")
+            stack.remove(item)
+            st.session_state['redraw_counter'] += 1
+            st.toast("Undone ✓")
+
         # ---------------------------------------------------------
         # 1. ROLL CALL 
         # ---------------------------------------------------------
@@ -1532,6 +1565,27 @@ elif page_selection == VIEW_TM:
         
         sess_df = df_final[df_final["Session"] == active_session]
         rc_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Checked In", "Checked Out"]].sort_values("Swimmer")
+
+        # Swimmers who should be here but haven't checked in (swimmers withdrawn from every event this session are left out)
+        _withdrawn = sess_df["Achieved Time"].astype(str).str.upper().str.contains("DNS|WD|DNC|WITHDRAWN")
+        _expected = set(sess_df.loc[~_withdrawn, "Swimmer"])
+        missing_df = rc_df[(~rc_df["Checked In"].fillna(False).astype(bool)) & rc_df["Swimmer"].isin(_expected)]
+
+        def check_in_swimmer(name, sess):
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            g.loc[mask, "Checked In"] = True
+            if has_id_col:
+                for _rid in g.loc[mask, "id"].dropna().tolist():
+                    safe_update_db(_rid, "checked_in", True)
+            push_undo({"kind": "checkin", "session": sess, "swimmer": name, "label": f"{name} · checked in"})
+            st.session_state['redraw_counter'] += 1
+            st.toast(f"{name} checked in ✓")
+
+        if not missing_df.empty:
+            _names = missing_df["Swimmer"].tolist()
+            _shown = ", ".join(_names[:6]) + (f" +{len(_names) - 6} more" if len(_names) > 6 else "")
+            st.caption(f"🔎 Not here yet ({len(_names)}): {_shown}")
         
         with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
             
@@ -1553,6 +1607,11 @@ elif page_selection == VIEW_TM:
                     st.session_state['redraw_counter'] += 1
                     st.rerun()
             
+            if not missing_df.empty:
+                st.markdown(f"**Not checked in yet ({len(missing_df)})**")
+                for _, _m in missing_df.iterrows():
+                    st.button(f"✅ Check in: {_m['Swimmer']} ({_m['Age']})", key=f"ci_{active_session}_{_m['Swimmer']}", use_container_width=True, on_click=check_in_swimmer, args=(_m["Swimmer"], active_session))
+
             edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
             rc_changes = False
             for _, r in edited_rc.iterrows():
@@ -1573,33 +1632,6 @@ elif page_selection == VIEW_TM:
         # ---------------------------------------------------------
         # 2. ACTION REQUIRED HUB (UNIFIED LIST)
         # ---------------------------------------------------------
-        # --- UNDO LIST for mistaken ticks (marshalling ticks and "All seen coach") ---
-        def push_undo(item):
-            st.session_state["undo_uid"] = st.session_state.get("undo_uid", 0) + 1
-            item["uid"] = st.session_state["undo_uid"]
-            st.session_state.setdefault("undo_stack", []).insert(0, item)
-            del st.session_state["undo_stack"][6:]
-
-        def run_undo(uid):
-            stack = st.session_state.get("undo_stack", [])
-            item = next((x for x in stack if x["uid"] == uid), None)
-            if item is None: return
-            g = st.session_state["gala_df"]
-            if item["kind"] == "marsh":
-                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"] == item["swimmer"]) & (g["Heat"].astype(str) == str(item["heat"]))
-                g.loc[mask, "In Marshalling"] = False
-                if has_id_col and item.get("db_id") is not None and pd.notna(item["db_id"]):
-                    safe_update_db(item["db_id"], "in_marshalling", False)
-            else:  # "coach": put back only the swimmers that the button changed
-                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
-                g.loc[mask, "Seen Coach"] = False
-                if has_id_col and item["ids"] and st.session_state.get("room_pin"):
-                    try: supabase.table("live_gala_data").update({"seen_coach": False}).in_("id", item["ids"]).execute()
-                    except Exception: st.toast("Couldn't save the undo to the cloud - check your connection.", icon="⚠️")
-            stack.remove(item)
-            st.session_state['redraw_counter'] += 1
-            st.toast("Undone ✓")
-
         st.markdown("### ⏰ Action Required")
 
         _undo_stack = st.session_state.get("undo_stack", [])
