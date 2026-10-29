@@ -515,7 +515,8 @@ def safe_update_db(row_id, field, value, quiet=False):
         if rid < 0: return True
         pending = st.session_state.setdefault("pending_writes", {})
         try:
-            supabase.table("live_gala_data").update({field: value}).eq("id", rid).execute()
+            res = supabase.table("live_gala_data").update({field: value}).eq("id", rid).execute()
+            if not res.data: raise RuntimeError("save not stored")  # the database refused it without an error (e.g. wrong key)
             pending.pop((rid, field), None)
         except Exception:
             pending[(rid, field)] = value
@@ -524,7 +525,8 @@ def safe_update_db(row_id, field, value, quiet=False):
         # A save just worked, so the connection is back: replay anything that failed earlier
         for (p_rid, p_field), p_val in list(pending.items()):
             try:
-                supabase.table("live_gala_data").update({p_field: p_val}).eq("id", p_rid).execute()
+                p_res = supabase.table("live_gala_data").update({p_field: p_val}).eq("id", p_rid).execute()
+                if not p_res.data: raise RuntimeError("save not stored")
                 pending.pop((p_rid, p_field), None)
             except Exception:
                 break
@@ -541,7 +543,8 @@ def safe_bulk_update(ids, field, value):
     if not ids: return True
     pending = st.session_state.setdefault("pending_writes", {})
     try:
-        supabase.table("live_gala_data").update({field: value}).in_("id", ids).execute()
+        res = supabase.table("live_gala_data").update({field: value}).in_("id", ids).execute()
+        if len(res.data or []) < len(set(ids)): raise RuntimeError("save not stored")  # some rows were refused without an error
         for i in ids: pending.pop((i, field), None)
         return True
     except Exception:
