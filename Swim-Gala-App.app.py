@@ -127,6 +127,10 @@ _CSS = """
     table { white-space: nowrap !important; width: 100%; font-size: 0.9em; }
     th { font-size: 0.85em; text-transform: uppercase; color: var(--muted); }
 
+    /* Main buttons use the app's yellow instead of Streamlit's default red */
+    button[kind="primary"], button[data-testid="stBaseButton-primary"] { background-color: var(--accent) !important; border-color: var(--accent) !important; }
+    button[kind="primary"]:hover, button[data-testid="stBaseButton-primary"]:hover { filter: brightness(0.92); }
+    button[kind="primary"] p, button[data-testid="stBaseButton-primary"] p { color: var(--accent-ink) !important; font-weight: 800; }
     /* Header: long meet names are trimmed with an ellipsis instead of wrapping */
     .app-header { background-color: #0b0b0b; border-radius: 12px; padding: 20px 25px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; margin-bottom: 20px; border-bottom: 4px solid var(--accent); box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
     .header-left { text-align: left; }
@@ -200,7 +204,11 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
-
+        /* Slimmer header on phones so the Logger fits without scrolling */
+        .app-header { padding: 8px 14px; margin-top: 0; margin-bottom: 8px; border-radius: 10px; border-bottom-width: 3px; }
+        .app-header .view-title { font-size: 0.95rem; }
+        .app-header .meet-name { font-size: 0.85rem; }
+        .app-header .sync-status { margin-top: 0; font-size: 0.7rem; }
         /* Bigger tap targets */
         .stButton > button { min-height: 46px; }
         div[data-testid="stCheckbox"] label { min-height: 44px; align-items: center; }
