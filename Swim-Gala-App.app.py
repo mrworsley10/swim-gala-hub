@@ -1,4 +1,4 @@
-import streamlit as st
+import streamlit as st# --- 6. HIDDEN COACH NOTES ---# --- 6. HIDDEN COACH NOTES ---# --- 6. HIDDEN COACH NOTES ---
 import streamlit.components.v1 as components
 import pdfplumber
 import re
@@ -90,7 +90,19 @@ try {
     };
     tagTimeInputs();
     if (window.parent.__timeKeypadObserver) { window.parent.__timeKeypadObserver.disconnect(); }
-    window.parent.__timeKeypadObserver = new MutationObserver(tagTimeInputs);
+    // Short buzz (Android phones) whenever a "Saved" message pops up
+    const buzzOnSave = (muts) => {
+        for (const m of muts) {
+            for (const n of m.addedNodes) {
+                if (n.nodeType === 1 && n.getAttribute && (n.getAttribute('data-testid') || '').toLowerCase().includes('toast')
+                    && (n.textContent || '').includes('Saved')) {
+                    try { window.parent.navigator.vibrate(60); } catch (e) {}
+                    return;
+                }
+            }
+        }
+    };
+    window.parent.__timeKeypadObserver = new MutationObserver((muts) => { tagTimeInputs(); buzzOnSave(muts); });
     window.parent.__timeKeypadObserver.observe(pdoc.body, {childList: true, subtree: true});
 } catch (err) { console.error(err); }
 </script>
@@ -172,6 +184,8 @@ _CSS = """
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
     @media (prefers-reduced-motion: reduce) { .status-dot { animation: none; } }
 
+    /* Warning under the Logger time box */
+    .time-warn { background: var(--surface); border-left: 6px solid var(--warn); border-radius: 8px; padding: 6px 10px; margin: 4px 0 6px 0; color: var(--text-soft); font-size: 0.9rem; }
     /* Live broadcast banner + empty state card */
     .live-banner { background: var(--surface); border-left: 6px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; color: var(--text-soft); }
     .live-banner-label { font-size: 0.8rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
@@ -209,6 +223,9 @@ _CSS = """
         .app-header .view-title { font-size: 0.95rem; }
         .app-header .meet-name { font-size: 0.85rem; }
         .app-header .sync-status { margin-top: 0; font-size: 0.7rem; }
+        /* Quick-note buttons: two per row */
+        .st-key-notes_grid div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; }
+        .st-key-notes_grid div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         /* Bigger tap targets */
         .stButton > button { min-height: 46px; }
         div[data-testid="stCheckbox"] label { min-height: 44px; align-items: center; }
@@ -290,6 +307,17 @@ def progress_label(event, done, total, extra=""):
 def count_logged(series):
     s = series.fillna("").astype(str).str.strip().str.upper()
     return int((~s.isin(["", "NAN", "NONE"])).sum())
+
+def time_check(achieved, entry, limit=0.25):
+    """Returns (percent, 'faster' or 'slower') when a logged time is more than `limit` away from the entry time, else None."""
+    a, e = time_to_seconds(achieved), time_to_seconds(entry)
+    if a is None or not e: return None
+    off = (a - e) / e
+    if abs(off) <= limit: return None
+    return int(abs(off) * 100), ("faster" if off < 0 else "slower")
+
+# One-tap coaching comments in the Logger notes drawer (edit these to suit your squad)
+QUICK_NOTES = ["Great swim", "Good turns", "Strong finish", "Went out too fast"]
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
@@ -400,10 +428,31 @@ def fetch_room_targets(pin):
     except: pass
     return pd.DataFrame()
 
-def safe_update_db(row_id, field, value):
+def safe_update_db(row_id, field, value, quiet=False):
+    """Save one field to the cloud. A failed save is remembered and replayed as soon as any later save works."""
     if st.session_state.get("room_pin") and row_id is not None:
-        try: supabase.table("live_gala_data").update({field: value}).eq("id", int(row_id)).execute()
-        except Exception: st.toast("Couldn't save to the cloud - check your connection and try again.", icon="⚠️")
+        rid = safe_int(row_id, -1)
+        if rid < 0: return True
+        pending = st.session_state.setdefault("pending_writes", {})
+        try:
+            supabase.table("live_gala_data").update({field: value}).eq("id", rid).execute()
+            pending.pop((rid, field), None)
+        except Exception:
+            pending[(rid, field)] = value
+            if not quiet: st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
+            return False
+        # A save just worked, so the connection is back: replay anything that failed earlier
+        for (p_rid, p_field), p_val in list(pending.items()):
+            try:
+                supabase.table("live_gala_data").update({p_field: p_val}).eq("id", p_rid).execute()
+                pending.pop((p_rid, p_field), None)
+            except Exception:
+                break
+    return True
+
+def retry_pending_writes():
+    for (rid, field), value in list(st.session_state.get("pending_writes", {}).items()):
+        safe_update_db(rid, field, value, quiet=True)
 
 # --- AUTO-JOIN FROM A ROLE LINK (?room=12345) ---
 _qp_room = str(st.query_params.get("room", "")).strip()
@@ -883,6 +932,10 @@ else:
 if page_selection == VIEW_LOGGER:
     
     if not df_final.empty:
+        # Sidebar switches (only matter on this screen)
+        with jump_slot:
+            st.toggle("🙈 Hide logged races", key="hide_logged", help="Skip races that already have a time")
+            st.toggle("⏭ Auto-advance after saving a time", key="auto_advance", help="Moves on to the next swimmer once a time is saved")
         # Determine live races
         live_races = df_final.copy()
         live_races["_event_num"] = live_races["Event"].apply(get_event_num)
@@ -894,7 +947,14 @@ if page_selection == VIEW_LOGGER:
             live_races["_stable_key"] = live_races["id"].astype(str)
         else:
             live_races["_stable_key"] = live_races["Session"].astype(str) + "_" + live_races["Event"].astype(str) + "_" + live_races["Swimmer"].astype(str)
-        
+
+        all_races = live_races   # full list: used for the counters and the heat strip
+
+        # "Hide logged races": keep races with no time yet, plus the one on screen (so it doesn't vanish the moment you save it)
+        if st.session_state.get("hide_logged"):
+            _blank = live_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
+            _on_screen = live_races["_stable_key"] == st.session_state.get("active_race_key")
+            live_races = live_races[_blank | _on_screen].reset_index(drop=True)        
         if live_races.empty:
             if st.session_state.get("search_query", ""):
                 st.warning(f"No races found matching '{st.session_state['search_query']}'.")
@@ -902,7 +962,12 @@ if page_selection == VIEW_LOGGER:
                 st.success("All active races have been logged or withdrawn!")
         else:
             if "race_idx" not in st.session_state: st.session_state.race_idx = 0
-            
+
+            # First visit in this session: open on the first race that has no time yet
+            if st.session_state.get("active_race_key") is None:
+                _blank_now = live_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
+                if _blank_now.any():
+                    st.session_state.active_race_key = live_races.loc[_blank_now, "_stable_key"].iloc[0]            
             # Search for the previously locked key. If it exists in the re-sorted dataframe, snap back to its correct row
             if "active_race_key" in st.session_state and st.session_state.active_race_key is not None:
                 matches = live_races.index[live_races["_stable_key"] == st.session_state.active_race_key].tolist()
@@ -939,11 +1004,16 @@ if page_selection == VIEW_LOGGER:
                 st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
 
             # --- 1. TOP CAROUSEL NAVIGATION ---
-            n_logged = count_logged(live_races["Achieved Time"])
-            n_total = len(live_races)
+            n_logged = count_logged(all_races["Achieved Time"])
+            n_total = len(all_races)
             pct_logged = int(n_logged / n_total * 100) if n_total else 0
-            filter_tag = " · 🔍 filtered" if st.session_state.get("search_query", "") else ""
-            search_info_slot.markdown(f"""<div class="race-count">Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged{filter_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
+            n_unsaved = len(st.session_state.get("pending_writes", {}))
+            unsaved_tag = f" · ⚠️ {n_unsaved} unsaved" if n_unsaved else ""
+            if st.session_state.get("hide_logged"):
+                count_text = f"<b>{n_total - n_logged}</b> to go · {n_logged} of {n_total} logged"
+            else:
+                count_text = f"Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged"
+            search_info_slot.markdown(f"""<div class="race-count">{count_text}{filter_tag}{unsaved_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
 
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
@@ -1002,7 +1072,7 @@ if page_selection == VIEW_LOGGER:
             """, unsafe_allow_html=True)
 
             # --- 3b. HEAT STRIP: the other lanes in this heat (only shown when there is more than one) ---
-            heat_mates = live_races[(live_races["Session"] == current_race["Session"]) & (live_races["Event"] == current_race["Event"]) & (live_races["Heat"].astype(str) == str(current_race["Heat"]))].sort_values("_sort_lane")
+            heat_mates = all_races[(all_races["Session"] == current_race["Session"]) & (all_races["Event"] == current_race["Event"]) & (all_races["Heat"].astype(str) == str(current_race["Heat"]))].sort_values("_sort_lane")
             if len(heat_mates) > 1:
                 chips = []
                 for _, hm in heat_mates.iterrows():
@@ -1033,6 +1103,11 @@ if page_selection == VIEW_LOGGER:
 
             def on_time_change():
                 update_race_time(original_id, st.session_state[time_key])
+                # Optional auto-advance (sidebar switch). Skipped when the time looks wrong, so the warning stays on screen.
+                typed = str(st.session_state.get(time_key, "")).strip()
+                if st.session_state.get("auto_advance") and typed and not time_check(typed, current_race.get("Entry Time")) and st.session_state.race_idx < len(live_races) - 1:
+                    st.session_state.race_idx += 1
+                    st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                 
             def on_note_change():
                 update_race_time(original_id, current_race.get('Achieved Time', ''), st.session_state[notes_key])
@@ -1055,8 +1130,33 @@ if page_selection == VIEW_LOGGER:
                     else:
                         st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
             
+            # --- 5b. CHECKS UNDER THE TIME BOX (they only take up space when there is something to say) ---
+            _off = time_check(current_race.get("Achieved Time"), current_race.get("Entry Time"))
+            if _off:
+                st.markdown(f"<div class='time-warn'>⚠️ {html_escape(str(current_race.get('Achieved Time')))} is {_off[0]}% {_off[1]} than the entry time ({html_escape(str(current_race.get('Entry Time')))}). Check it's right.</div>", unsafe_allow_html=True)
+            _n_unsaved = len(st.session_state.get("pending_writes", {}))
+            if _n_unsaved:
+                st.button(f"⚠️ {_n_unsaved} not saved to the cloud - tap to retry", key="retry_pending", use_container_width=True, on_click=retry_pending_writes)
+
             # --- 6. HIDDEN COACH NOTES ---
+            def add_quick_note(tag):
+                if original_id is None: return
+                cur = str(st.session_state.get(notes_key, current_race.get('Coach Notes', '')) or "").strip()
+                if cur.lower() in ("nan", "none"): cur = ""
+                if tag.lower() in cur.lower(): return
+                new = f"{cur}; {tag}" if cur else tag
+                mask = st.session_state["gala_df"]["id"].astype(str) == str(original_id)
+                st.session_state["gala_df"].loc[mask, "Coach Notes"] = new
+                safe_update_db(original_id, "coach_notes", new)
+                st.session_state[notes_key] = new
+                st.toast("Saved ✓")
+
             with st.expander("📝 Add Coach Notes"):
+                with keyed_container("notes_grid"):
+                    _qcols = st.columns(2)
+                    for _i, _tag in enumerate(QUICK_NOTES):
+                        with _qcols[_i % 2]:
+                            st.button(_tag, key=f"qn_{_i}_{original_id}", use_container_width=True, on_click=add_quick_note, args=(_tag,))
                 st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
             
     else: 
