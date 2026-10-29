@@ -396,19 +396,22 @@ def extract_standard_event(event_str):
     return ""
 
 def get_unique_pin():
-    try:
-        res = supabase.table("live_gala_data").select("room_pin").execute()
-        existing_pins = [row["room_pin"] for row in res.data] if res.data else []
-    except:
-        existing_pins = []
-        
-    while True:
-        new_pin = str(random.randint(10000, 99999))
-        if new_pin not in existing_pins:
-            return new_pin
+    """Pick a 5-digit PIN that no room uses yet. Each candidate is checked directly in the database, so it stays
+    correct however many galas are stored. Returns None if the check could not be done (never guesses)."""
+    for _ in range(20):
+        candidate = str(random.randint(10000, 99999))
+        try:
+            res = supabase.table("live_gala_data").select("id").eq("room_pin", candidate).limit(1).execute()
+        except Exception:
+            return None
+        if not res.data:
+            return candidate
+    return None
 
 def create_room(df, gala_url=""):
     pin = get_unique_pin()
+    if not pin:
+        return None, "Couldn't confirm that a free room PIN is available (connection problem?). Nothing was uploaded - please try again."
     records = []
     for _, row in df.iterrows():
         records.append({
@@ -817,6 +820,26 @@ def match_placements(room_rows, found):
             if str(r.get("official_placement") or "") != badge:
                 to_update.setdefault(badge, []).append(r["id"])
     return matched, to_update
+
+def target_parts(row, target_df, has_targets):
+    """Overview columns: (vs entry time, vs county time, vs regional time). Same maths as get_target_analysis, one value per column.
+    A leading warning sign on the first value means the logged time is more than 25% away from the entry time (likely a typo)."""
+    ach_sec, ent_sec = time_to_seconds(row.get('Achieved Time')), time_to_seconds(row.get('Entry Time'))
+    c_sec, r_sec = None, None
+    if has_targets:
+        match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == safe_int(row.get('Age'), -1)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
+        if not match.empty:
+            c_sec = time_to_seconds(match.iloc[0].get('County_Time', ""))
+            r_sec = time_to_seconds(match.iloc[0].get('Regional_Time', ""))
+    clean = lambda v: "" if v in (None, "N/A") else v
+    logged = ach_sec is not None
+    base = ach_sec if logged else ent_sec
+    v_entry = clean(calculate_variance(ach_sec, ent_sec)) if logged else ""
+    suspect = bool(logged and time_check(row.get('Achieved Time'), row.get('Entry Time')))
+    if suspect: v_entry = f"⚠️ {v_entry}".strip()
+    v_c = clean(calculate_variance(base, c_sec)) if has_targets else ""
+    v_r = clean(calculate_variance(base, r_sec)) if has_targets else ""
+    return v_entry, v_c, v_r, suspect
 
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
 def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
@@ -1282,7 +1305,9 @@ elif page_selection == VIEW_OVERVIEW:
             "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True, width="small"), 
             "Achieved Time": st.column_config.TextColumn("Achieved Time", width="small"), 
             "Swimmer": st.column_config.TextColumn("Swimmer", disabled=True, width="medium"), 
-            "Target +/-": st.column_config.TextColumn("Target +/-", disabled=True, width="medium"), 
+            "vs Entry": st.column_config.TextColumn("vs Entry", disabled=True, width="small"),
+            "vs County": st.column_config.TextColumn("vs County", disabled=True, width="small"),
+            "vs Regional": st.column_config.TextColumn("vs Regional", disabled=True, width="small"),
             "Coach Notes": st.column_config.TextColumn("Coach Notes", width="medium")
         }
         
@@ -1292,21 +1317,27 @@ elif page_selection == VIEW_OVERVIEW:
             
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-                edf["Target +/-"] = [get_target_analysis(r, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=False) for _, r in edf.iterrows()]
+                _parts = [target_parts(r, st.session_state["target_df"], not st.session_state["target_df"].empty) for _, r in edf.iterrows()]
+                edf["vs Entry"] = [x[0] for x in _parts]
+                edf["vs County"] = [x[1] for x in _parts]
+                edf["vs Regional"] = [x[2] for x in _parts]
+                ov_suspect = sum(1 for x in _parts if x[3])
                 
                 ov_done = count_logged(edf["Achieved Time"])
                 ov_auto_open = (ov_exp_mode is None) and (not ov_first_open_taken) and ov_done < len(edf)
                 if ov_auto_open: ov_first_open_taken = True
                 ov_open = ov_searching or ov_exp_mode == "all" or ov_auto_open or st.session_state.get("last_edit_evt") == f"ov_{sess}_{event}"
                 
-                with st.expander(progress_label(event, ov_done, len(edf), " logged"), expanded=ov_open):
+                with st.expander(progress_label(tm_event_label(event), ov_done, len(edf), " logged"), expanded=ov_open):
                     
                     # Most-used columns first so they are visible without sideways scrolling on a phone
-                    display_cols = ["Heat", "Lane", "Swimmer", "Achieved Time", "Target +/-", "Entry Time", "Age", "Coach Notes"]
+                    display_cols = ["Heat", "Lane", "Swimmer", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Age", "Coach Notes"]
                     # Add ID column only if the database is online and connected
                     if "id" in edf.columns:
                         display_cols.insert(0, "id")
                     
+                    if ov_suspect:
+                        st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
                     edited_edf = st.data_editor(
                         edf[display_cols],
                         column_config=cfg,
