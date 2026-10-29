@@ -396,19 +396,22 @@ def extract_standard_event(event_str):
     return ""
 
 def get_unique_pin():
-    try:
-        res = supabase.table("live_gala_data").select("room_pin").execute()
-        existing_pins = [row["room_pin"] for row in res.data] if res.data else []
-    except:
-        existing_pins = []
-        
-    while True:
-        new_pin = str(random.randint(10000, 99999))
-        if new_pin not in existing_pins:
-            return new_pin
+    """Pick a 5-digit PIN that no room uses yet. Each candidate is checked directly in the database, so it stays
+    correct however many galas are stored. Returns None if the check could not be done (never guesses)."""
+    for _ in range(20):
+        candidate = str(random.randint(10000, 99999))
+        try:
+            res = supabase.table("live_gala_data").select("id").eq("room_pin", candidate).limit(1).execute()
+        except Exception:
+            return None
+        if not res.data:
+            return candidate
+    return None
 
 def create_room(df, gala_url=""):
     pin = get_unique_pin()
+    if not pin:
+        return None, "Couldn't confirm that a free room PIN is available (connection problem?). Nothing was uploaded - please try again."
     records = []
     for _, row in df.iterrows():
         records.append({
