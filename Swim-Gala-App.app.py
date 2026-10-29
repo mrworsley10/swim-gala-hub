@@ -460,6 +460,33 @@ def retry_pending_writes():
     for (rid, field), value in list(st.session_state.get("pending_writes", {}).items()):
         safe_update_db(rid, field, value, quiet=True)
 
+def safe_bulk_update(ids, field, value):
+    """Save one field for many rows in a single call. If it fails, every row is queued so it retries later (same as safe_update_db)."""
+    if not st.session_state.get("room_pin"): return True
+    ids = [int(i) for i in ids if i is not None]
+    if not ids: return True
+    pending = st.session_state.setdefault("pending_writes", {})
+    try:
+        supabase.table("live_gala_data").update({field: value}).in_("id", ids).execute()
+        for i in ids: pending.pop((i, field), None)
+        return True
+    except Exception:
+        for i in ids: pending[(i, field)] = value
+        st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
+        return False
+
+def tm_event_label(event):
+    """Tidy one-line name for an event: '101 · 200m IM · Open/Male 9+'."""
+    raw = str(event)
+    m = re.search(r'Event\s+(\d+)', raw, re.IGNORECASE)
+    std = extract_standard_event(raw)
+    if not (m and std): return raw.strip().rstrip("-").strip()
+    mid = re.sub(r'^\s*Event\s+\d+\s*', '', raw, flags=re.IGNORECASE)
+    mid = re.split(r'\d+\s*m\b', mid, maxsplit=1)[0]
+    mid = re.sub(r'0?(\d+)\s*(?:Yrs?)?\s*/\s*Over', r'\1+', mid, flags=re.IGNORECASE)
+    mid = re.sub(r'\s+', ' ', mid).strip(" -·")
+    return f"{m.group(1)} · {std}" + (f" · {mid}" if mid else "")
+
 # --- AUTO-JOIN FROM A ROLE LINK (?room=12345) ---
 _qp_room = str(st.query_params.get("room", "")).strip()
 if _qp_room and not st.session_state.get("room_pin") and not st.session_state.get("_room_qp_tried"):
@@ -1510,6 +1537,9 @@ elif page_selection == VIEW_TM:
         st.divider()
 
         st.markdown("### 📋 Active Swimmers Hub")
+        _tm_unsaved = len(st.session_state.get("pending_writes", {}))
+        if _tm_unsaved:
+            st.button(f"⚠️ {_tm_unsaved} not saved to the cloud - tap to retry", key="retry_pending_tm", use_container_width=True, on_click=retry_pending_writes)
         
         # Determine the default active session by finding the lowest session with unchecked/unraced swimmers
         default_session = int(df_final["Session"].min())
@@ -1521,7 +1551,9 @@ elif page_selection == VIEW_TM:
                 default_session = int(sess)
                 break
                 
-        active_session = st.selectbox("Select Session to Manage", sorted(df_final["Session"].unique()), index=sorted(df_final["Session"].unique()).index(default_session))
+        _sess_opts = sorted(df_final["Session"].unique())
+        if st.session_state.get("tm_session") not in _sess_opts: st.session_state["tm_session"] = default_session
+        active_session = st.radio("Session", _sess_opts, key="tm_session", horizontal=True, format_func=lambda x: f"Session {x}")
         st.divider()
 
         # --- UNDO LIST for mistaken ticks (check-ins, marshalling ticks and "All seen coach") ---
@@ -1551,8 +1583,7 @@ elif page_selection == VIEW_TM:
                 mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
                 g.loc[mask, "Seen Coach"] = False
                 if has_id_col and item["ids"] and st.session_state.get("room_pin"):
-                    try: supabase.table("live_gala_data").update({"seen_coach": False}).in_("id", item["ids"]).execute()
-                    except Exception: st.toast("Couldn't save the undo to the cloud - check your connection.", icon="⚠️")
+                    safe_bulk_update(item["ids"], "seen_coach", False)
             stack.remove(item)
             st.session_state['redraw_counter'] += 1
             st.toast("Undone ✓")
@@ -1599,10 +1630,7 @@ elif page_selection == VIEW_TM:
                     if has_id_col and st.session_state.get("room_pin"):
                         ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
                         if ids_to_update:
-                            try:
-                                supabase.table("live_gala_data").update({"checked_in": True}).in_("id", ids_to_update).execute()
-                            except Exception as ex:
-                                print(f"Bulk Roll Call failed: {ex}")
+                            safe_bulk_update(ids_to_update, "checked_in", True)
                                 
                     st.session_state['redraw_counter'] += 1
                     st.rerun()
@@ -1619,11 +1647,11 @@ elif page_selection == VIEW_TM:
                 if mask.any():
                     if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
                         st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_in": bool(r["Checked In"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", active_session).eq("swimmer", r["Swimmer"]).execute()
+                        if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_in", bool(r["Checked In"]))
                         rc_changes = True
                     if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
                         st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                        if st.session_state["room_pin"]: supabase.table("live_gala_data").update({"checked_out": bool(r["Checked Out"])}).eq("room_pin", st.session_state["room_pin"]).eq("session", active_session).eq("swimmer", r["Swimmer"]).execute()
+                        if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_out", bool(r["Checked Out"]))
                         rc_changes = True
             if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
 
@@ -1691,10 +1719,7 @@ elif page_selection == VIEW_TM:
                             if has_id_col:
                                 ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
                                 if ids_to_update and st.session_state.get("room_pin"):
-                                    try:
-                                        supabase.table("live_gala_data").update({"seen_coach": True}).in_("id", ids_to_update).execute()
-                                    except Exception as ex:
-                                        print(f"Bulk update failed: {ex}")
+                                    safe_bulk_update(ids_to_update, "seen_coach", True)
                                         
                             if changed_swimmers:
                                 push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
@@ -1783,7 +1808,7 @@ elif page_selection == VIEW_TM:
             tm_n = len(edf)
             tm_seen = int(edf["Seen Coach"].fillna(False).astype(bool).sum())
             tm_marsh = int(edf["In Marshalling"].fillna(False).astype(bool).sum())
-            tm_label = ("✅" if (tm_seen >= tm_n and tm_marsh >= tm_n) else "🏊") + f" {event} · coach {tm_seen}/{tm_n} · marshalling {tm_marsh}/{tm_n}"
+            tm_label = ("✅" if (tm_seen >= tm_n and tm_marsh >= tm_n) else "🏊") + f" {tm_event_label(event)} · coach {tm_seen}/{tm_n} · marsh {tm_marsh}/{tm_n}"
             tm_open = tm_searching or tm_exp_mode == "all" or st.session_state.get("last_edit_evt") == f"tm_{active_session}_{event}"
             with st.expander(tm_label, expanded=tm_open):
                 edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{active_session}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
