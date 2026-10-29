@@ -1007,6 +1007,7 @@ if page_selection == VIEW_LOGGER:
             n_logged = count_logged(all_races["Achieved Time"])
             n_total = len(all_races)
             pct_logged = int(n_logged / n_total * 100) if n_total else 0
+            filter_tag = " · 🔍 filtered" if st.session_state.get("search_query", "") else ""
             n_unsaved = len(st.session_state.get("pending_writes", {}))
             unsaved_tag = f" · ⚠️ {n_unsaved} unsaved" if n_unsaved else ""
             if st.session_state.get("hide_logged"):
