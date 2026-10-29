@@ -184,6 +184,27 @@ _CSS = """
     /* Live broadcast banner + empty state card */
     .live-banner { background: var(--surface); border-left: 6px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; color: var(--text-soft); }
     .live-banner-label { font-size: 0.8rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .wp-card { background: var(--surface); border: 1px solid var(--border); border-top: 5px solid var(--accent); border-radius: 12px; padding: 14px 14px 8px 14px; margin: 10px 0 14px 0; box-shadow: 0 1px 3px var(--shadow); }
+    .wp-name { font-size: 1.5rem; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+    .wp-age { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 6px; }
+    .wp-prog { color: var(--text-soft); font-size: 0.95rem; margin: 2px 0 6px 0; }
+    .wp-sess { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 800; color: var(--muted); margin: 12px 0 4px 0; }
+    .wp-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border); border-left: 6px solid var(--info); border-radius: 10px; background: var(--chip-bg); }
+    .wp-row.fin { border-left-color: var(--success); opacity: 0.8; }
+    .wp-row.dq { border-left-color: var(--danger); }
+    .wp-row.wd { border-left-color: var(--muted); }
+    .wp-row.next { border-color: var(--accent); border-left: 8px solid var(--accent); box-shadow: 0 2px 6px var(--shadow); }
+    .wp-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .wp-evno { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+    .wp-evt { font-size: 1.25rem; font-weight: 800; color: var(--text-strong); }
+    .wp-hl { font-size: 1.1rem; font-weight: 800; color: var(--text-strong); }
+    .wp-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .wp-entry { font-size: 0.8rem; color: var(--muted); }
+    .wp-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-soft); font-size: 0.9rem; font-weight: 700; }
+    .wp-pill.done { border-color: var(--success); color: var(--success); }
+    .wp-pill.dq { border-color: var(--danger); color: var(--danger); }
+    .wp-pill.wd { color: var(--muted); }
+    .wp-pill.next { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 800; }
     .empty-card { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 20px 22px; margin-top: 10px; color: var(--text-soft); }
     .empty-title { font-size: 1.2rem; font-weight: 800; color: var(--text-strong); margin-bottom: 6px; }
     .empty-card ol { margin: 8px 0 8px 18px; padding: 0; }
@@ -1427,26 +1448,71 @@ elif page_selection == VIEW_SUMMARY:
 elif page_selection == VIEW_WALL:
     if not df_final.empty:
         wall_df = df_final.sort_values(by=["Swimmer", "Session", "Event"])
-        dl = f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
         st.markdown(f"## {club_filter.upper()} GALA SCHEDULE")
-        
-        swimmer_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
-        pick = st.selectbox("Jump to swimmer", ["All swimmers"] + swimmer_names)
-        
-        # One card per swimmer (cards don't split across pages when printed)
+
+        # Plain-text version for the download button (everyone, always)
+        dl = f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
         for name, grp in wall_df.groupby("Swimmer", sort=False):
-            first = grp.iloc[0]
-            dl += f"\n{name.upper()} (Age: {first.get('Age', 'N/A')})\n{'-'*65}\n"
-            tbl = "| Sess | Event | H/L | Entry |\n| :--- | :--- | :--- | :--- |\n"
+            dl += f"\n{name.upper()} (Age: {grp.iloc[0].get('Age', 'N/A')})\n{'-'*65}\n"
             for _, r in grp.iterrows():
                 evt = extract_standard_event(r['Event']) or r['Event']
-                tbl += f"| {r['Session']} | {evt} | H{r['Heat']}/L{r['Lane']} | {r['Entry Time']} |\n"
                 dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8}\n"
-            if pick == "All swimmers" or pick == name:
-                with st.container(border=True):
-                    st.markdown(f"#### 👤 {name} *(Age: {first.get('Age', 'N/A')})*")
-                    st.markdown(tbl)
-        st.download_button("Download (.txt)", dl, "wall_schedule.txt")
+
+        # Search first: a swimmer's card only appears once a name is typed
+        wall_q = st.text_input("Find a swimmer", key="wall_q", placeholder="🔍 Type your name...", label_visibility="collapsed").strip()
+        all_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
+        hits = [n for n in all_names if wall_q.lower() in str(n).lower()] if wall_q else []
+
+        if not wall_q:
+            st.caption(f"Type a name to see that swimmer's races ({len(all_names)} swimmers).")
+        elif not hits:
+            st.warning(f"No swimmers found matching '{wall_q}'.")
+        elif len(hits) > 6:
+            st.caption(f"{len(hits)} swimmers match - keep typing to narrow it down.")
+            st.markdown(" · ".join(html_escape(str(n)) for n in hits[:12]) + (" ..." if len(hits) > 12 else ""))
+        else:
+            for name in hits:
+                grp = wall_df[wall_df["Swimmer"] == name].copy()
+                grp["_en"] = grp["Event"].map(get_event_num)
+                grp = grp.sort_values(by=["Session", "_en"])
+                age = grp.iloc[0].get("Age", "N/A")
+
+                def _wall_state(r):
+                    v = str(r.get("Achieved Time", "")).strip().upper()
+                    if "DQ" in v: return "dq"
+                    if any(x in v for x in ["DNS", "WD", "DNC", "WITHDRAWN"]): return "wd"
+                    if v and v not in ["NAN", "NONE", "NA"]: return "done"
+                    return "todo"
+                states = [_wall_state(r) for _, r in grp.iterrows()]
+                n_done = sum(1 for x in states if x in ("done", "dq"))
+                n_total = sum(1 for x in states if x != "wd")
+                next_i = next((i for i, x in enumerate(states) if x == "todo"), None)
+
+                body = ""
+                last_sess = None
+                for i, (_, r) in enumerate(grp.iterrows()):
+                    if r["Session"] != last_sess:
+                        last_sess = r["Session"]
+                        body += f"<div class='wp-sess'>Session {html_escape(str(last_sess))}</div>"
+                    en = r["_en"]
+                    evt_name = extract_standard_event(r["Event"]) or str(r["Event"])
+                    st_ = states[i]
+                    if st_ == "done":
+                        placed = str(r.get("Placement", "") or "").strip()
+                        pill = f"<span class='wp-pill done'>✓ {html_escape(str(r['Achieved Time']))}" + (f" · {html_escape(placed)}" if placed and placed.lower() != "nan" else "") + "</span>"
+                    elif st_ == "dq": pill = "<span class='wp-pill dq'>DQ</span>"
+                    elif st_ == "wd": pill = "<span class='wp-pill wd'>Withdrawn</span>"
+                    elif i == next_i: pill = "<span class='wp-pill next'>▶ Next</span>"
+                    else: pill = "<span class='wp-pill'>Upcoming</span>"
+                    cls = "wp-row next" if i == next_i else "wp-row" + {"done": " fin", "dq": " fin dq", "wd": " fin wd"}.get(st_, "")
+                    ev_no = f"<span class='wp-evno'>{en}</span>" if en != 9999 else ""
+                    body += (f"<div class='{cls}'><div class='wp-main'>{ev_no}<span class='wp-evt'>{html_escape(evt_name)}</span>"
+                             f"<span class='wp-hl'>Heat {html_escape(str(r['Heat']))} · Lane {html_escape(str(r['Lane']))}</span></div>"
+                             f"<div class='wp-side'>{pill}<span class='wp-entry'>Entry {html_escape(str(r['Entry Time']))}</span></div></div>")
+                st.markdown(f"<div class='wp-card'><div class='wp-name'>👤 {html_escape(str(name))} <span class='wp-age'>Age {html_escape(str(age))}</span></div>"
+                            f"<div class='wp-prog'>{n_done} of {n_total} races done</div>{body}</div>", unsafe_allow_html=True)
+
+        st.download_button("Download full schedule (.txt)", dl, "wall_schedule.txt")
     else:
         render_empty_state()
 
