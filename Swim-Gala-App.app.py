@@ -1,4 +1,4 @@
-import streamlit as st# --- 6. HIDDEN COACH NOTES ---# --- 6. HIDDEN COACH NOTES ---# --- 6. HIDDEN COACH NOTES ---
+import streamlit as st
 import streamlit.components.v1 as components
 import pdfplumber
 import re
@@ -123,11 +123,6 @@ except Exception as e:
 # --- MODERN CUSTOM CSS ---
 st.markdown("<style>:root{" + "".join(f"--{k}:{v};" for k, v in PAL.items()) + "}</style>", unsafe_allow_html=True)
 
-def _row_sel(marker):
-    return (f'div#{marker} + div[data-testid="stHorizontalBlock"], '
-            f'div.element-container:has(#{marker}) + div[data-testid="stHorizontalBlock"], '
-            f'div[data-testid="stElementContainer"]:has(#{marker}) + div[data-testid="stHorizontalBlock"]')
-
 _CSS = """
 <style>
     .block-container { padding-top: 1rem !important; padding-bottom: 1rem !important; }
@@ -196,17 +191,6 @@ _CSS = """
 
     /* --- MOBILE: keep key rows on one line and make tap targets finger-sized --- */
     @media (max-width: 768px) {
-        div#nav-row-marker + div[data-testid="stHorizontalBlock"] {
-            flex-direction: row !important;
-            flex-wrap: nowrap !important;
-            gap: 10px !important;
-        }
-        div#nav-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-            width: calc(50% - 5px) !important;
-            flex: 0 0 calc(50% - 5px) !important;
-            min-width: 0 !important;
-        }
-
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
@@ -1176,10 +1160,10 @@ elif page_selection == VIEW_OVERVIEW:
             st.session_state[mode_key] = mode
             st.session_state["last_edit_evt"] = None
 
-        st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
-        ex1, ex2 = st.columns(2)
-        with ex1: st.button("⏬ Expand all", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
-        with ex2: st.button("⏫ Collapse all", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
+        with keyed_container("nav_row"):
+            ex1, ex2 = st.columns(2)
+            with ex1: st.button("⏬ Expand all", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
+            with ex2: st.button("⏫ Collapse all", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
         ov_exp_mode = st.session_state.get("ov_exp_mode")
         ov_searching = bool(st.session_state.get("search_query", ""))
         ov_first_open_taken = False
