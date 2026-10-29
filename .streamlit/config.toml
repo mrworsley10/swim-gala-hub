@@ -1,0 +1,3 @@
+[theme]
+# Use the app's yellow accent for radio dots, toggles and focus outlines (instead of Streamlit's default red)
+primaryColor = "#facc15"
