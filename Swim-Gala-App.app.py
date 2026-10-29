@@ -194,10 +194,12 @@ _CSS = """
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
+        .st-key-ci_grid div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
+        .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
@@ -1637,23 +1639,30 @@ elif page_selection == VIEW_TM:
             
             if not missing_df.empty:
                 st.markdown(f"**Not checked in yet ({len(missing_df)})**")
-                for _, _m in missing_df.iterrows():
-                    st.button(f"✅ Check in: {_m['Swimmer']} ({_m['Age']})", key=f"ci_{active_session}_{_m['Swimmer']}", use_container_width=True, on_click=check_in_swimmer, args=(_m["Swimmer"], active_session))
+                _miss = list(missing_df.iterrows())
+                with keyed_container("ci_grid"):
+                    for _i in range(0, len(_miss), 2):
+                        _cols = st.columns(2)
+                        for _c, (_, _m) in zip(_cols, _miss[_i:_i + 2]):
+                            with _c:
+                                st.button(f"✅ {short_name(_m['Swimmer'])} ({_m['Age']})", key=f"ci_{active_session}_{_m['Swimmer']}", use_container_width=True, help=str(_m['Swimmer']), on_click=check_in_swimmer, args=(_m["Swimmer"], active_session))
 
-            edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
-            rc_changes = False
-            for _, r in edited_rc.iterrows():
-                mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
-                if mask.any():
-                    if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
-                        st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                        if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_in", bool(r["Checked In"]))
-                        rc_changes = True
-                    if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
-                        st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                        if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_out", bool(r["Checked Out"]))
-                        rc_changes = True
-            if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+            _show_reg = st.toggle("Full register - check out / fix mistakes", value=bool(missing_df.empty or st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
+            if _show_reg:
+                edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
+                rc_changes = False
+                for _, r in edited_rc.iterrows():
+                    mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
+                    if mask.any():
+                        if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
+                            st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
+                            if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_in", bool(r["Checked In"]))
+                            rc_changes = True
+                        if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
+                            st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
+                            if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_out", bool(r["Checked Out"]))
+                            rc_changes = True
+                if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
 
         st.divider()
 
