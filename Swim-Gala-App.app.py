@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlparse
 from datetime import datetime, timedelta, time
 import urllib3
 import random
+from html import escape as html_escape
 from supabase import create_client, Client
 
 # --- DEFINE PAGE NAMES GLOBALLY ---
@@ -18,7 +19,43 @@ VIEW_SUMMARY = "📈 Team Summary"
 VIEW_WALL = "📋 Swimmer Wall Planner"
 VIEW_TM = "🚩 TM Marshalling Info"
 
-st.set_page_config(page_title="Swim Gala Hub", layout="wide")
+# --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM}
+_qp_view = str(st.query_params.get("view", "")).lower()
+
+# When someone opens a role link the sidebar starts closed so they land straight in their screen
+st.set_page_config(page_title="Swim Gala Hub", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+
+# --- CENTRAL COLOUR PALETTE (dark / light) ---
+try:
+    _theme_type = st.context.theme.type
+except Exception:
+    _theme_type = None
+IS_LIGHT = (_theme_type == "light")
+
+PALETTES = {
+    "dark": {
+        "accent": "#facc15", "accent-ink": "#0b0b0b", "accent-text": "#facc15",
+        "surface": "#1e293b", "surface-hover": "#334155", "border": "#334155",
+        "text-strong": "#ffffff", "text-soft": "#cbd5e1", "muted": "#94a3b8",
+        "success": "#4ade80", "danger": "#ef4444", "warn": "#f97316", "info": "#60a5fa",
+        "county": "#3b82f6", "regional": "#8b5cf6",
+        "gold": "#fbbf24", "silver": "#cbd5e1", "bronze": "#d97706",
+        "card-upcoming": "#1e293b", "card-raced": "#064e3b", "card-dq": "#450a0a", "card-dns": "#334155",
+        "chip-bg": "rgba(0,0,0,0.3)", "line": "rgba(255,255,255,0.12)", "shadow": "rgba(0,0,0,0.3)",
+    },
+    "light": {
+        "accent": "#facc15", "accent-ink": "#0b0b0b", "accent-text": "#a16207",
+        "surface": "#f1f5f9", "surface-hover": "#e2e8f0", "border": "#cbd5e1",
+        "text-strong": "#0f172a", "text-soft": "#334155", "muted": "#475569",
+        "success": "#15803d", "danger": "#b91c1c", "warn": "#c2410c", "info": "#1d4ed8",
+        "county": "#2563eb", "regional": "#7c3aed",
+        "gold": "#a16207", "silver": "#64748b", "bronze": "#92400e",
+        "card-upcoming": "#e2e8f0", "card-raced": "#bbf7d0", "card-dq": "#fecaca", "card-dns": "#cbd5e1",
+        "chip-bg": "rgba(0,0,0,0.06)", "line": "rgba(0,0,0,0.12)", "shadow": "rgba(0,0,0,0.15)",
+    },
+}
+PAL = PALETTES["light" if IS_LIGHT else "dark"]
 
 # --- WAKE LOCK: KEEP MOBILE SCREEN ON ---
 components.html("""
@@ -39,6 +76,23 @@ async function keepAwake() {
     }
 }
 keepAwake();
+
+// Numeric keypad for the Logged Time box (phones show digits instead of the full keyboard)
+try {
+    const pdoc = window.parent.document;
+    const tagTimeInputs = () => {
+        pdoc.querySelectorAll('input[aria-label="Logged Time"]').forEach(el => {
+            if (el.getAttribute('inputmode') !== 'decimal') {
+                el.setAttribute('inputmode', 'decimal');
+                el.setAttribute('enterkeyhint', 'done');
+            }
+        });
+    };
+    tagTimeInputs();
+    if (window.parent.__timeKeypadObserver) { window.parent.__timeKeypadObserver.disconnect(); }
+    window.parent.__timeKeypadObserver = new MutationObserver(tagTimeInputs);
+    window.parent.__timeKeypadObserver.observe(pdoc.body, {childList: true, subtree: true});
+} catch (err) { console.error(err); }
 </script>
 """, height=0, width=0)
 
@@ -55,33 +109,83 @@ except Exception as e:
     st.error(f"Database Connection Failed: {e}")
 
 # --- MODERN CUSTOM CSS ---
-st.markdown("""
+st.markdown("<style>:root{" + "".join(f"--{k}:{v};" for k, v in PAL.items()) + "}</style>", unsafe_allow_html=True)
+
+def _row_sel(marker):
+    return (f'div#{marker} + div[data-testid="stHorizontalBlock"], '
+            f'div.element-container:has(#{marker}) + div[data-testid="stHorizontalBlock"], '
+            f'div[data-testid="stElementContainer"]:has(#{marker}) + div[data-testid="stHorizontalBlock"]')
+
+def _col_sel(marker, nth):
+    parts = []
+    for base in [f'div#{marker} + div[data-testid="stHorizontalBlock"]',
+                 f'div.element-container:has(#{marker}) + div[data-testid="stHorizontalBlock"]',
+                 f'div[data-testid="stElementContainer"]:has(#{marker}) + div[data-testid="stHorizontalBlock"]']:
+        parts.append(f'{base} > div[data-testid="column"]:nth-child({nth})')
+        parts.append(f'{base} > div[data-testid="stColumn"]:nth-child({nth})')
+    return ", ".join(parts)
+
+_CSS = """
 <style>
     .block-container { padding-top: 1rem !important; padding-bottom: 1rem !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child { display: none !important; }
-    div[role="radiogroup"] label[data-baseweb="radio"] { background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px 15px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; width: 100%; }
-    div[role="radiogroup"] label[data-baseweb="radio"]:hover { background-color: #334155; border-color: #facc15; }
-    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) { background-color: #facc15 !important; border-color: #facc15 !important; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3); }
-    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p { color: #0b0b0b !important; font-weight: 800 !important; }
+    div[role="radiogroup"] label[data-baseweb="radio"] { background-color: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 15px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; width: 100%; }
+    div[role="radiogroup"] label[data-baseweb="radio"]:hover { background-color: var(--surface-hover); border-color: var(--accent); }
+    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) { background-color: var(--accent) !important; border-color: var(--accent) !important; box-shadow: 0 4px 6px var(--shadow); }
+    div[role="radiogroup"] label[data-baseweb="radio"]:has(input:checked) p { color: var(--accent-ink) !important; font-weight: 800 !important; }
     table { white-space: nowrap !important; width: 100%; font-size: 0.9em; }
-    th { font-size: 0.85em; text-transform: uppercase; color: #94a3b8; }
-    .app-header { background-color: #0b0b0b; border-radius: 12px; padding: 20px 25px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; margin-top: 10px; margin-bottom: 20px; border-bottom: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+    th { font-size: 0.85em; text-transform: uppercase; color: var(--muted); }
+
+    /* Header: long meet names are trimmed with an ellipsis instead of wrapping */
+    .app-header { background-color: #0b0b0b; border-radius: 12px; padding: 20px 25px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; margin-bottom: 20px; border-bottom: 4px solid var(--accent); box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
     .header-left { text-align: left; }
-    .header-right { text-align: right; }
+    .header-right { text-align: right; min-width: 0; }
     .view-title { color: #facc15 !important; font-weight: 800; font-size: clamp(1rem, 2.5vw, 1.4rem); text-transform: uppercase; letter-spacing: 1px; margin: 0; line-height: 1.2; }
-    .meet-name { color: #ffffff !important; font-weight: 700; font-size: clamp(0.9rem, 2vw, 1.2rem); margin: 0; line-height: 1.2; }
+    .meet-name { color: #ffffff !important; font-weight: 700; font-size: clamp(0.9rem, 2vw, 1.2rem); margin: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sync-status { font-size: clamp(0.7rem, 1.5vw, 0.85rem); margin-top: 4px; font-weight: 600; }
     .sync-live { color: #4ade80 !important; }
     .sync-offline { color: #94a3b8 !important; }
+
+    /* KPI cards */
     .kpi-container { display: flex; gap: 15px; margin-bottom: 25px; flex-wrap: wrap; }
-    .kpi-card { flex: 1; min-width: 140px; background-color: var(--secondary-background-color); border-top: 4px solid #facc15; border-radius: 8px; padding: 15px 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-    .kpi-val { font-size: 2.2em; font-weight: 800; color: var(--text-color) !important; line-height: 1; margin-bottom: 5px; }
-    .kpi-val.green { color: #4ade80 !important; }
-    .kpi-val.red { color: #ef4444 !important; }
-    .kpi-val.orange { color: #f97316 !important; }
-    .kpi-label { font-size: 0.75em; color: gray !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
-    
-    /* --- STRICT MOBILE NO-WRAP MATH OVERRIDES --- */
+    .kpi-card { flex: 1; min-width: 140px; background-color: var(--surface); border-top: 4px solid var(--accent); border-radius: 8px; padding: 15px 20px; box-shadow: 0 1px 3px var(--shadow); }
+    .kpi-val { font-size: 2.2em; font-weight: 800; color: inherit !important; line-height: 1; margin-bottom: 5px; }
+    .kpi-val.green { color: var(--success) !important; }
+    .kpi-val.red { color: var(--danger) !important; }
+    .kpi-val.orange { color: var(--warn) !important; }
+    .kpi-label { font-size: 0.75em; color: var(--muted) !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+    .kpi-h { margin: 18px 0 10px 0; color: var(--text-soft); font-size: 1.1rem; font-weight: 700; }
+    .kpi-progress { margin: 14px 0 4px 0; }
+    .kpi-progress-text { color: var(--text-soft); font-size: 0.95rem; margin-bottom: 6px; }
+
+    /* Thin progress bar (Logger + Summary) */
+    .race-count { text-align: center; color: var(--muted); font-size: 1rem; line-height: 1.3; }
+    .prog { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 4px; }
+    .prog-fill { height: 100%; border-radius: 999px; background: var(--success); transition: width 0.3s ease; }
+
+    /* Heat strip (other lanes in the same heat) */
+    .heat-strip { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px 0; padding-bottom: 2px; }
+    .hchip { flex: 0 0 auto; font-size: 0.8rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-soft); white-space: nowrap; }
+    .hchip.done { border-color: var(--success); }
+    .hchip.dq { border-color: var(--danger); }
+    .hchip.dns { opacity: 0.6; }
+    .hchip.cur { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 800; }
+
+    /* Summary status pill */
+    .status-pill { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-soft); font-size: 0.85rem; font-weight: 600; }
+    .status-dot { color: var(--success); margin-right: 4px; animation: pulse 2s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    @media (prefers-reduced-motion: reduce) { .status-dot { animation: none; } }
+
+    /* Live broadcast banner + empty state card */
+    .live-banner { background: var(--surface); border-left: 6px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; color: var(--text-soft); }
+    .live-banner-label { font-size: 0.8rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .empty-card { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 20px 22px; margin-top: 10px; color: var(--text-soft); }
+    .empty-title { font-size: 1.2rem; font-weight: 800; color: var(--text-strong); margin-bottom: 6px; }
+    .empty-card ol { margin: 8px 0 8px 18px; padding: 0; }
+    .empty-card li { margin-bottom: 4px; }
+
+    /* --- MOBILE: keep key rows on one line and make tap targets finger-sized --- */
     @media (max-width: 768px) {
         div#nav-row-marker + div[data-testid="stHorizontalBlock"] {
             flex-direction: row !important;
@@ -93,7 +197,7 @@ st.markdown("""
             flex: 0 0 calc(50% - 5px) !important;
             min-width: 0 !important;
         }
-        
+
         div#action-row-marker + div[data-testid="stHorizontalBlock"] {
             flex-direction: row !important;
             flex-wrap: nowrap !important;
@@ -111,9 +215,30 @@ st.markdown("""
             flex: 0 0 calc(25% - 4px) !important;
             min-width: 0 !important;
         }
+
+        /* Search row: info text on the left, small search button on the right */
+        __SEARCH_ROW__ { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
+        __SEARCH_COL1__ { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; }
+        __SEARCH_COL2__ { flex: 0 0 64px !important; width: 64px !important; min-width: 0 !important; }
+
+        /* Bigger tap targets */
+        .stButton > button { min-height: 46px; }
+        div[data-testid="stCheckbox"] label { min-height: 44px; align-items: center; }
+    }
+
+    /* Printing the Wall Planner: hide the app chrome, keep each swimmer card on one page */
+    @media print {
+        section[data-testid="stSidebar"], header[data-testid="stHeader"], div[data-testid="stToolbar"], .app-header,
+        div[data-testid="stElementContainer"]:has(#search-row-marker), div[data-testid="stElementContainer"]:has(#search-row-marker) + div,
+        div.element-container:has(#search-row-marker), div.element-container:has(#search-row-marker) + div { display: none !important; }
+        div[data-testid="stVerticalBlockBorderWrapper"] { break-inside: avoid; page-break-inside: avoid; }
+        .block-container { padding: 0 !important; }
     }
 </style>
-""", unsafe_allow_html=True)
+"""
+st.markdown(_CSS.replace("__SEARCH_ROW__", _row_sel("search-row-marker"))
+                .replace("__SEARCH_COL1__", _col_sel("search-row-marker", 1))
+                .replace("__SEARCH_COL2__", _col_sel("search-row-marker", 2)), unsafe_allow_html=True)
 
 if "gala_df" not in st.session_state: st.session_state["gala_df"] = pd.DataFrame()
 if "target_df" not in st.session_state: st.session_state["target_df"] = pd.DataFrame()
@@ -124,10 +249,17 @@ if "last_url" not in st.session_state: st.session_state["last_url"] = ""
 if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
 st.sidebar.title("Navigation")
-page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM])
+if "page_selection" not in st.session_state:
+    st.session_state["page_selection"] = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
+page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM], key="page_selection")
 
-st.sidebar.markdown("---")
-st.sidebar.markdown("🔍 **Search Swimmer**")
+# Keep the address bar in step with the chosen view so any screen can be saved as a link
+_view_slug = next((k for k, v in VIEW_SLUGS.items() if v == page_selection), "logger")
+if st.query_params.get("view") != _view_slug:
+    st.query_params["view"] = _view_slug
+
+# Logger-only "Jump to event" control is filled in further down; reserving its spot keeps it at the top of the sidebar
+jump_slot = st.sidebar.container()
 
 if "search_query" not in st.session_state:
     st.session_state["search_query"] = ""
@@ -135,11 +267,38 @@ if "search_query" not in st.session_state:
 def clear_search():
     st.session_state["search_query"] = ""
 
-search_col1, search_col2 = st.sidebar.columns([5, 1])
-with search_col1:
-    swimmer_search = st.text_input("Search", key="search_query", placeholder="Type a name...", label_visibility="collapsed")
-with search_col2:
-    st.button("✖", on_click=clear_search, use_container_width=True, help="Clear search filter")
+def search_row():
+    """Top row of every view: info text on the left (returned as a slot), search button on the right."""
+    st.markdown("<div id='search-row-marker'></div>", unsafe_allow_html=True)
+    c_left, c_right = st.columns([5, 1])
+    with c_right:
+        active = bool(st.session_state.get("search_query", ""))
+        with st.popover("🔍•" if active else "🔍", use_container_width=True):
+            st.text_input("Search swimmer", key="search_query", placeholder="Type a name...")
+            st.button("✖ Clear search", on_click=clear_search, use_container_width=True)
+    return c_left.empty()
+
+def render_empty_state():
+    q = st.session_state.get("search_query", "")
+    if q and not st.session_state["gala_df"].empty:
+        st.warning(f"No swimmers found matching '{q}'.")
+        return
+    st.markdown("""<div class="empty-card"><div class="empty-title">No gala loaded yet</div>
+<div>Open the sidebar (☰ at the top left) and:</div>
+<ol><li><b>Load Data Source</b> - paste a Sportsystems link, upload a PDF or paste text.</li>
+<li><b>Generate New PIN</b> - this creates a room so every device stays in sync.</li>
+<li><b>Share role links</b> - coaches and team managers can open straight into their own screen.</li></ol>
+<div>Already have a room? Use your link, or enter the PIN under <b>Join Room</b>.</div></div>""", unsafe_allow_html=True)
+
+def progress_label(event, done, total, extra=""):
+    if total and done >= total: mark = "✅"
+    elif done: mark = "⏳"
+    else: mark = "🏊"
+    return f"{mark} {event} · {done}/{total}{extra}"
+
+def count_logged(series):
+    s = series.fillna("").astype(str).str.strip().str.upper()
+    return int((~s.isin(["", "NAN", "NONE"])).sum())
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
 sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
@@ -154,6 +313,8 @@ st.markdown(f"""
     </div>
 </div>
 """, unsafe_allow_html=True)
+
+search_info_slot = search_row()
 
 def safe_int(val, default=0):
     try: return int(float(val))
@@ -251,7 +412,17 @@ def fetch_room_targets(pin):
 def safe_update_db(row_id, field, value):
     if st.session_state.get("room_pin") and row_id is not None:
         try: supabase.table("live_gala_data").update({field: value}).eq("id", int(row_id)).execute()
-        except: pass
+        except Exception: st.toast("Couldn't save to the cloud - check your connection and try again.", icon="⚠️")
+
+# --- AUTO-JOIN FROM A ROLE LINK (?room=12345) ---
+_qp_room = str(st.query_params.get("room", "")).strip()
+if _qp_room and not st.session_state.get("room_pin") and not st.session_state.get("_room_qp_tried"):
+    st.session_state["_room_qp_tried"] = True
+    _link_df = fetch_room(_qp_room)
+    if not _link_df.empty:
+        st.session_state["gala_df"] = _link_df
+        st.session_state["room_pin"] = _qp_room
+        st.session_state["target_df"] = fetch_room_targets(_qp_room)
 
 st.sidebar.divider()
 st.sidebar.header("☁️ Live Cloud Sync")
@@ -269,6 +440,16 @@ if st.session_state.get("room_pin"):
         st.session_state["target_df"] = pd.DataFrame()
         st.rerun()
         
+    with st.sidebar.expander("🔗 Role links", expanded=False):
+        try: _host = st.context.headers.get("Host", "")
+        except Exception: _host = ""
+        _scheme = "http" if _host.startswith(("localhost", "127.")) else "https"
+        _base = f"{_scheme}://{_host}/" if _host else "/"
+        st.caption("Save one on each person's home screen. Each link joins this room and opens their screen.")
+        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Wall Planner", "wall")]:
+            st.caption(_label)
+            st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+
     st.sidebar.markdown("---")
     with st.sidebar.expander("🎯 Room Target Times", expanded=False):
         if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
@@ -317,6 +498,12 @@ else:
                 st.session_state["target_df"] = fetch_room_targets(join_pin)
                 st.rerun()
             else: st.sidebar.error("Invalid PIN.")
+
+if st.session_state.get("room_pin"):
+    if st.query_params.get("room") != str(st.session_state["room_pin"]):
+        st.query_params["room"] = str(st.session_state["room_pin"])
+elif "room" in st.query_params:
+    del st.query_params["room"]
 
 st.sidebar.divider()
 with st.sidebar.expander("🔐 Owner Tools"):
@@ -695,6 +882,7 @@ if not df.empty:
     # --- APPLY GLOBAL SWIMMER SEARCH FILTER ---
     if st.session_state.get("search_query", ""):
         df_final = df_final[df_final["Swimmer"].str.contains(st.session_state["search_query"], case=False, na=False)].copy()
+        search_info_slot.markdown(f"<div class='race-count' style='text-align: left;'>🔍 Showing <b>{html_escape(st.session_state['search_query'])}</b> · {len(df_final)} swims</div>", unsafe_allow_html=True)
 
 else: 
     df_final = df
@@ -742,9 +930,30 @@ if page_selection == VIEW_LOGGER:
             time_key = f"time_{original_id}_{st.session_state.race_idx}"
             notes_key = f"notes_{original_id}_{st.session_state.race_idx}"
 
+            # --- JUMP TO EVENT (sidebar, so it costs no screen space on the logger) ---
+            _jump_map = {}
+            for _, _jr in live_races.iterrows():
+                _jm = re.search(r'Event\s+(\d+)', str(_jr.get("Event", "")), re.IGNORECASE)
+                _jlabel = f"Sess {_jr.get('Session', '')} · " + (f"Event {_jm.group(1)} - " if _jm else "") + (extract_standard_event(_jr.get("Event", "")) or str(_jr.get("Event", "")))
+                if _jlabel not in _jump_map:
+                    _jump_map[_jlabel] = _jr["_stable_key"]
+
+            def _jump_to_event(mapping):
+                picked = st.session_state.get("jump_evt")
+                if picked in mapping:
+                    st.session_state["active_race_key"] = mapping[picked]
+                st.session_state["jump_evt"] = None
+
+            with jump_slot:
+                st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
+
             # --- 1. TOP CAROUSEL NAVIGATION ---
-            st.markdown(f"<div style='text-align: center; color: #94a3b8; font-size: 1.1rem; margin-bottom: 15px; margin-top: -10px;'>Race <b>{st.session_state.race_idx + 1}</b> of {len(live_races)}</div>", unsafe_allow_html=True)
-            
+            n_logged = count_logged(live_races["Achieved Time"])
+            n_total = len(live_races)
+            pct_logged = int(n_logged / n_total * 100) if n_total else 0
+            filter_tag = " · 🔍 filtered" if st.session_state.get("search_query", "") else ""
+            search_info_slot.markdown(f"""<div class="race-count">Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged{filter_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
+
             st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
             nav1, nav2 = st.columns(2)
             with nav1:
@@ -760,17 +969,19 @@ if page_selection == VIEW_LOGGER:
             
             # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
-            if 'DQ' in ach_val:
-                card_bg, badge = "#450a0a", "🔴 DQ"
-            elif any(x in ach_val for x in ["DNS", "WD", "DNC", "WITHDRAWN"]):
-                card_bg, badge = "#334155", "⚪ DNS / WD"
+            is_dq = 'DQ' in ach_val
+            is_dns = any(x in ach_val for x in ["DNS", "WD", "DNC", "WITHDRAWN"])
+            if is_dq:
+                card_bg, badge, status_col = "var(--card-dq)", "🔴 DQ", "var(--danger)"
+            elif is_dns:
+                card_bg, badge, status_col = "var(--card-dns)", "⚪ DNS / WD", "var(--muted)"
             elif ach_val and ach_val not in ["NAN", "NONE"]:
-                card_bg, badge = "#064e3b", "🟢 RACED"
+                card_bg, badge, status_col = "var(--card-raced)", "🟢 RACED", "var(--success)"
             else:
-                card_bg, badge = "#1e293b", "⏳ UPCOMING"
+                card_bg, badge, status_col = "var(--card-upcoming)", "⏳ UPCOMING", "var(--info)"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
-            target_html = f"<div style='margin-top: 5px; color: #4ade80; font-size: 1rem; font-weight: bold; background: rgba(0,0,0,0.3); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
+            target_html = f"<div style='margin-top: 5px; color: var(--success); font-size: 1rem; font-weight: bold; background: var(--chip-bg); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
             
             # Extract clean event number and stroke
             raw_event = str(current_race.get('Event', ''))
@@ -778,23 +989,38 @@ if page_selection == VIEW_LOGGER:
             event_num_str = f"Event {e_match.group(1)}" if e_match else "Event"
             short_stroke = extract_standard_event(raw_event) or raw_event
             
-            # --- 3. COMPACT RACE CARD ---
+            # --- 3. COMPACT RACE CARD (status colour bar on the left + bold status badge) ---
             st.markdown(f"""
-            <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid #facc15; box-shadow: 0 4px 6px rgba(0,0,0,0.3); text-align: center; margin-bottom: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; margin-bottom: 8px;">
-                    <div style="color: #cbd5e1; font-size: 0.95rem; font-weight: bold;">Sess {current_race.get('Session', '')} | {event_num_str}</div>
-                    <div style="font-size: 0.85rem; font-weight: bold; background: rgba(0,0,0,0.2); padding: 3px 8px; border-radius: 4px;">{badge}</div>
+            <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid var(--accent); border-left: 10px solid {status_col}; box-shadow: 0 4px 6px var(--shadow); text-align: center; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px;">
+                    <div style="color: var(--text-soft); font-size: 0.95rem; font-weight: bold;">Sess {current_race.get('Session', '')} | {event_num_str}</div>
+                    <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px;">{badge}</div>
                 </div>
-                <div style="color: #facc15; font-size: 1.1rem; font-weight: 700; margin-bottom: 2px;">{short_stroke}</div>
-                <div style="color: #ffffff; margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem; width: 100%; text-align: center;">{current_race.get('Swimmer', '')}</div>
-                <div style="display: flex; justify-content: center; gap: 20px; color: #cbd5e1; font-size: 1.1rem; margin-bottom: 5px;">
+                <div style="color: var(--accent-text); font-size: 1.1rem; font-weight: 700; margin-bottom: 2px;">{short_stroke}</div>
+                <div style="color: var(--text-strong); margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem; width: 100%; text-align: center;">{current_race.get('Swimmer', '')}</div>
+                <div style="display: flex; justify-content: center; gap: 20px; color: var(--text-soft); font-size: 1.1rem; margin-bottom: 5px;">
                     <div><b>H:</b> {current_race.get('Heat', '')}</div>
                     <div><b>L:</b> {current_race.get('Lane', '')}</div>
                 </div>
-                <div style="color: #94a3b8; font-size: 1rem;">Entry: <strong style="color: white;">{current_race.get('Entry Time', 'NT')}</strong></div>
+                <div style="color: var(--muted); font-size: 1rem;">Entry: <strong style="color: var(--text-strong);">{current_race.get('Entry Time', 'NT')}</strong></div>
                 {target_html}
             </div>
             """, unsafe_allow_html=True)
+
+            # --- 3b. HEAT STRIP: the other lanes in this heat (only shown when there is more than one) ---
+            heat_mates = live_races[(live_races["Session"] == current_race["Session"]) & (live_races["Event"] == current_race["Event"]) & (live_races["Heat"].astype(str) == str(current_race["Heat"]))].sort_values("_sort_lane")
+            if len(heat_mates) > 1:
+                chips = []
+                for _, hm in heat_mates.iterrows():
+                    hm_ach = str(hm.get("Achieved Time", "")).strip().upper()
+                    if hm_ach in ["", "NAN", "NONE"]: css, mark = "", ""
+                    elif 'DQ' in hm_ach: css, mark = " dq", " ✕"
+                    elif any(x in hm_ach for x in ["DNS", "WD", "DNC", "WITHDRAWN"]): css, mark = " dns", " –"
+                    else: css, mark = " done", " ✓"
+                    if hm["_stable_key"] == current_race["_stable_key"]: css += " cur"
+                    first_name = html_escape(str(hm.get("Swimmer", "")).strip().split(" ")[0])
+                    chips.append(f'<span class="hchip{css}">L{hm.get("Lane", "")} {first_name}{mark}</span>')
+                st.markdown('<div class="heat-strip">' + "".join(chips) + '</div>', unsafe_allow_html=True)
             
             # --- 4. AUTO-SAVE DATABASE HELPERS ---
             def update_race_time(orig_id, new_time, new_notes=None):
@@ -809,6 +1035,7 @@ if page_selection == VIEW_LOGGER:
                         st.session_state[notes_key] = new_notes
                         
                     st.session_state[time_key] = formatted_time
+                    st.toast("Saved ✓")
 
             def on_time_change():
                 update_race_time(original_id, st.session_state[time_key])
@@ -821,15 +1048,18 @@ if page_selection == VIEW_LOGGER:
             col_time, col_dq, col_dns = st.columns([2, 1, 1])
             with col_time:
                 # By tying the value directly to session state fallback, it syncs instantly on Enter
-                st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time (hit Enter)", label_visibility="collapsed", key=time_key, on_change=on_time_change)
+                st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time e.g. 2851", label_visibility="collapsed", key=time_key, on_change=on_time_change)
             with col_dq:
-                if st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True):
-                    update_race_time(original_id, "DQ")
-                    st.rerun()
+                # The DQ / DNS buttons turn into Undo once they've been used, in the same slot
+                if is_dq:
+                    st.button("↩ Undo", key=f"dq_{original_id}", use_container_width=True, help="Remove the DQ", on_click=update_race_time, args=(original_id, ""))
+                else:
+                    st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DQ"))
             with col_dns:
-                if st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True):
-                    update_race_time(original_id, "DNS")
-                    st.rerun()
+                if is_dns:
+                    st.button("↩ Undo", key=f"dns_{original_id}", use_container_width=True, help="Remove the DNS / withdrawal", on_click=update_race_time, args=(original_id, ""))
+                else:
+                    st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
             
             # --- 6. HIDDEN COACH NOTES ---
             with st.expander("📝 Add Coach Notes"):
@@ -839,24 +1069,36 @@ if page_selection == VIEW_LOGGER:
         if st.session_state.get("search_query", ""):
             st.warning(f"No races found matching '{st.session_state['search_query']}'.")
         else:
-            st.info("👈 Load data to begin.")
+            render_empty_state()
 
 # --- 📊 COACH OVERVIEW (INTERACTIVE BULK EDIT GRID) ---
 elif page_selection == VIEW_OVERVIEW:
     if not df_final.empty:
         st.markdown("### 📊 Full Heat Sheet Overview")
         st.info("💡 **Bulk Data Entry:** You can type times and notes directly into this table. Changes will save automatically when you click off the box or press enter.")
+
+        def _set_exp_mode(mode_key, mode):
+            st.session_state[mode_key] = mode
+            st.session_state["last_edit_evt"] = None
+
+        st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
+        ex1, ex2 = st.columns(2)
+        with ex1: st.button("⏬ Expand all", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
+        with ex2: st.button("⏫ Collapse all", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
+        ov_exp_mode = st.session_state.get("ov_exp_mode")
+        ov_searching = bool(st.session_state.get("search_query", ""))
+        ov_first_open_taken = False
         
         cfg = {
             "id": None, 
-            "Heat": st.column_config.TextColumn("Heat", disabled=True), 
-            "Lane": st.column_config.TextColumn("Lane", disabled=True), 
-            "Age": st.column_config.TextColumn("Age", disabled=True), 
-            "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True), 
-            "Achieved Time": st.column_config.TextColumn("Achieved Time"), 
-            "Swimmer": st.column_config.TextColumn("Swimmer", disabled=True), 
-            "Target +/-": st.column_config.TextColumn("Target +/-", disabled=True), 
-            "Coach Notes": st.column_config.TextColumn("Coach Notes")
+            "Heat": st.column_config.TextColumn("Heat", disabled=True, width="small"), 
+            "Lane": st.column_config.TextColumn("Lane", disabled=True, width="small"), 
+            "Age": st.column_config.TextColumn("Age", disabled=True, width="small"), 
+            "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True, width="small"), 
+            "Achieved Time": st.column_config.TextColumn("Achieved Time", width="small"), 
+            "Swimmer": st.column_config.TextColumn("Swimmer", disabled=True, width="medium"), 
+            "Target +/-": st.column_config.TextColumn("Target +/-", disabled=True, width="medium"), 
+            "Coach Notes": st.column_config.TextColumn("Coach Notes", width="medium")
         }
         
         for sess in sorted(df_final["Session"].unique()):
@@ -867,9 +1109,15 @@ elif page_selection == VIEW_OVERVIEW:
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
                 edf["Target +/-"] = [get_target_analysis(r, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=False) for _, r in edf.iterrows()]
                 
-                with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if st.session_state.get("search_query", "") else False):
+                ov_done = count_logged(edf["Achieved Time"])
+                ov_auto_open = (ov_exp_mode is None) and (not ov_first_open_taken) and ov_done < len(edf)
+                if ov_auto_open: ov_first_open_taken = True
+                ov_open = ov_searching or ov_exp_mode == "all" or ov_auto_open or st.session_state.get("last_edit_evt") == f"ov_{sess}_{event}"
+                
+                with st.expander(progress_label(event, ov_done, len(edf), " logged"), expanded=ov_open):
                     
-                    display_cols = ["Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Target +/-", "Coach Notes"]
+                    # Most-used columns first so they are visible without sideways scrolling on a phone
+                    display_cols = ["Heat", "Lane", "Swimmer", "Achieved Time", "Target +/-", "Entry Time", "Age", "Coach Notes"]
                     # Add ID column only if the database is online and connected
                     if "id" in edf.columns:
                         display_cols.insert(0, "id")
@@ -912,13 +1160,15 @@ elif page_selection == VIEW_OVERVIEW:
                     
                     # Force the PB math to recalculate and display instantly
                     if grid_changes:
+                        st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
+                        st.toast("Saved ✓")
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
     else:
         if st.session_state.get("search_query", ""):
             st.warning(f"No races found matching '{st.session_state['search_query']}'.")
         else:
-            st.info("👈 Load data to begin.")
+            render_empty_state()
 
 
 # --- 📈 TEAM SUMMARY (HEAD COACH DASHBOARD) ---
@@ -975,31 +1225,38 @@ elif page_selection == VIEW_SUMMARY:
                             if ent_sec and ent_sec > r_sec:
                                 new_qualifiers.append(f"**{swimmer_name}** — {event_name} *(New Regional Time!)*")
 
+        total_swims = len(df_final)
+        finished = min(total_swims, s_done + dq + dnc)
+        pct_finished = int(finished / total_swims * 100) if total_swims else 0
+        now_str = datetime.now().strftime("%H:%M")
+        has_placements = bool((placements.astype(str).str.strip() != "").any())
+
+        # Medals only appear once official placements exist (a row of zeros reads as bad news)
+        medals_html = f"""<div class="kpi-h">🏅 Official Hardware</div>
+        <div class="kpi-container">
+            <div class="kpi-card" style="border-top-color: var(--gold);"><div class="kpi-val" style="color: var(--gold) !important;">{gold}</div><div class="kpi-label">🥇 GOLD MEDALS</div></div>
+            <div class="kpi-card" style="border-top-color: var(--silver);"><div class="kpi-val" style="color: var(--silver) !important;">{silver}</div><div class="kpi-label">🥈 SILVER MEDALS</div></div>
+            <div class="kpi-card" style="border-top-color: var(--bronze);"><div class="kpi-val" style="color: var(--bronze) !important;">{bronze}</div><div class="kpi-label">🥉 BRONZE MEDALS</div></div>
+        </div>""" if has_placements else ""
+
         st.markdown(f"""
-        <div class="status-pill"><span class="status-dot">●</span> Live tracking active · {datetime.now().strftime("%H:%M")}</div>
-        
-        <h4 style="margin-top: 20px; color: #cbd5e1;">General Metrics</h4>
+        <div class="status-pill"><span class="status-dot">●</span> Live tracking active · {now_str}</div>
+        <div class="kpi-progress"><div class="kpi-progress-text"><b>{finished}</b> of {total_swims} swims finished · {pct_finished}%</div><div class="prog"><div class="prog-fill" style="width: {pct_finished}%;"></div></div></div>
+        <div class="kpi-h">📊 General Metrics</div>
         <div class="kpi-container">
-            <div class="kpi-card"><div class="kpi-val">{s_done}</div><div class="kpi-label">SWIMS DONE</div></div>
-            <div class="kpi-card"><div class="kpi-val green">{pb_count}</div><div class="kpi-label">FASTER THAN ENTRY</div></div>
-            <div class="kpi-card"><div class="kpi-val green">{pb_rate}%</div><div class="kpi-label">PB RATE</div></div>
-            <div class="kpi-card"><div class="kpi-val red">{dq}</div><div class="kpi-label">DISQUALIFIED</div></div>
-            <div class="kpi-card"><div class="kpi-val orange">{dnc}</div><div class="kpi-label">WITHDRAWN</div></div>
-            <div class="kpi-card"><div class="kpi-val">{s_rem}</div><div class="kpi-label">SWIMS REMAINING</div></div>
+            <div class="kpi-card"><div class="kpi-val">{s_done}</div><div class="kpi-label">✅ SWIMS DONE</div></div>
+            <div class="kpi-card"><div class="kpi-val green">{pb_count}</div><div class="kpi-label">⚡ FASTER THAN ENTRY</div></div>
+            <div class="kpi-card"><div class="kpi-val green">{pb_rate}%</div><div class="kpi-label">📈 PB RATE</div></div>
+            <div class="kpi-card"><div class="kpi-val red">{dq}</div><div class="kpi-label">🔴 DISQUALIFIED</div></div>
+            <div class="kpi-card"><div class="kpi-val orange">{dnc}</div><div class="kpi-label">🚫 WITHDRAWN</div></div>
+            <div class="kpi-card"><div class="kpi-val">{s_rem}</div><div class="kpi-label">⏳ SWIMS REMAINING</div></div>
         </div>
-        
-        <h4 style="margin-top: 10px; color: #cbd5e1;">🎯 Target Metrics</h4>
+        <div class="kpi-h">🎯 Target Metrics</div>
         <div class="kpi-container">
-            <div class="kpi-card" style="border-top-color: #3b82f6;"><div class="kpi-val" style="color: #3b82f6 !important;">{county_achieved}</div><div class="kpi-label">COUNTY QUALIFIERS</div></div>
-            <div class="kpi-card" style="border-top-color: #8b5cf6;"><div class="kpi-val" style="color: #8b5cf6 !important;">{regional_achieved}</div><div class="kpi-label">REGIONAL QUALIFIERS</div></div>
+            <div class="kpi-card" style="border-top-color: var(--county);"><div class="kpi-val" style="color: var(--county) !important;">{county_achieved}</div><div class="kpi-label">COUNTY QUALIFIERS</div></div>
+            <div class="kpi-card" style="border-top-color: var(--regional);"><div class="kpi-val" style="color: var(--regional) !important;">{regional_achieved}</div><div class="kpi-label">REGIONAL QUALIFIERS</div></div>
         </div>
-        
-        <h4 style="margin-top: 10px; color: #cbd5e1;">🏅 Official Hardware</h4>
-        <div class="kpi-container">
-            <div class="kpi-card" style="border-top-color: #fbbf24;"><div class="kpi-val" style="color: #fbbf24 !important;">{gold}</div><div class="kpi-label">GOLD MEDALS</div></div>
-            <div class="kpi-card" style="border-top-color: #94a3b8;"><div class="kpi-val" style="color: #94a3b8 !important;">{silver}</div><div class="kpi-label">SILVER MEDALS</div></div>
-            <div class="kpi-card" style="border-top-color: #b45309;"><div class="kpi-val" style="color: #b45309 !important;">{bronze}</div><div class="kpi-label">BRONZE MEDALS</div></div>
-        </div>
+        {medals_html}
         """, unsafe_allow_html=True)
         
         # --- BRAND NEW QUALIFIERS FEED ---
@@ -1012,24 +1269,35 @@ elif page_selection == VIEW_SUMMARY:
             for nq in list(set(new_qualifiers)):
                 st.success(f"🚀 {nq}")
     else: 
-        st.info("👈 Load data to begin.")
+        render_empty_state()
 
 
 # --- 📋 SWIMMER WALL PLANNER VIEW ---
 elif page_selection == VIEW_WALL:
     if not df_final.empty:
-        ui, dl = f"## {club_filter.upper()} GALA SCHEDULE\n\n", f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
-        curr = None
-        for _, r in df_final.sort_values(by=["Swimmer", "Session", "Event"]).iterrows():
-            if r["Swimmer"] != curr:
-                curr = r["Swimmer"]
-                ui += f"\n### 👤 {curr} *(Age: {r.get('Age', 'N/A')})*\n| Sess | Event | H/L | Entry |\n| :--- | :--- | :--- | :--- |\n"
-                dl += f"\n{curr.upper()} (Age: {r.get('Age', 'N/A')})\n{'-'*65}\n"
-            evt = extract_standard_event(r['Event']) or r['Event']
-            ui += f"| {r['Session']} | {evt} | H{r['Heat']}/L{r['Lane']} | {r['Entry Time']} |\n"
-            dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8}\n"
-        st.markdown(ui)
+        wall_df = df_final.sort_values(by=["Swimmer", "Session", "Event"])
+        dl = f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
+        st.markdown(f"## {club_filter.upper()} GALA SCHEDULE")
+        
+        swimmer_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
+        pick = st.selectbox("Jump to swimmer", ["All swimmers"] + swimmer_names)
+        
+        # One card per swimmer (cards don't split across pages when printed)
+        for name, grp in wall_df.groupby("Swimmer", sort=False):
+            first = grp.iloc[0]
+            dl += f"\n{name.upper()} (Age: {first.get('Age', 'N/A')})\n{'-'*65}\n"
+            tbl = "| Sess | Event | H/L | Entry |\n| :--- | :--- | :--- | :--- |\n"
+            for _, r in grp.iterrows():
+                evt = extract_standard_event(r['Event']) or r['Event']
+                tbl += f"| {r['Session']} | {evt} | H{r['Heat']}/L{r['Lane']} | {r['Entry Time']} |\n"
+                dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8}\n"
+            if pick == "All swimmers" or pick == name:
+                with st.container(border=True):
+                    st.markdown(f"#### 👤 {name} *(Age: {first.get('Age', 'N/A')})*")
+                    st.markdown(tbl)
         st.download_button("Download (.txt)", dl, "wall_schedule.txt")
+    else:
+        render_empty_state()
 
 
 # --- 🚩 TM MARSHALLING INFO VIEW ---
@@ -1042,6 +1310,29 @@ elif page_selection == VIEW_TM:
         st.markdown("### 📢 Broadcast to Parents")
         
         # The key="broadcast_text" allows us to clear the box automatically
+        # What parents see right now (read once per room, then kept in step with Push / Remove)
+        _bpin = str(st.session_state.get("room_pin") or "")
+        if _bpin and st.session_state.get("live_broadcast_pin") != _bpin:
+            st.session_state["live_broadcast_pin"] = _bpin
+            st.session_state["live_broadcast"] = None
+            st.session_state["live_broadcast_time"] = None
+        if _bpin and st.session_state.get("live_broadcast") is None:
+            try:
+                _bres = supabase.table("gala_settings").select("announcement").eq("room_pin", _bpin).execute()
+                st.session_state["live_broadcast"] = (_bres.data[0].get("announcement") or "") if _bres.data else ""
+            except Exception:
+                st.session_state["live_broadcast"] = False
+        _live_msg = st.session_state.get("live_broadcast")
+        if _live_msg:
+            _pushed_at = st.session_state.get("live_broadcast_time")
+            _when = ""
+            if _pushed_at:
+                _mins = int((datetime.now() - _pushed_at).total_seconds() // 60)
+                _when = " · pushed just now" if _mins < 1 else f" · pushed {_mins} min ago"
+            st.markdown(f'<div class="live-banner"><div class="live-banner-label">📢 Parents currently see{_when}</div><div>{html_escape(str(_live_msg))}</div></div>', unsafe_allow_html=True)
+        elif _live_msg == "":
+            st.caption("No announcement is live for parents right now.")
+
         announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
 
         col1, col2 = st.columns(2)
@@ -1053,6 +1344,8 @@ elif page_selection == VIEW_TM:
                             "room_pin": str(st.session_state["room_pin"]),
                             "announcement": announcement_text
                         }).execute()
+                        st.session_state["live_broadcast"] = announcement_text
+                        st.session_state["live_broadcast_time"] = datetime.now()
                         st.success("Announcement pushed to all parent devices!")
                     except Exception as e:
                         st.error(f"Failed to push announcement: {e}")
@@ -1068,6 +1361,8 @@ elif page_selection == VIEW_TM:
                             "announcement": ""
                         }).execute()
                         st.session_state["broadcast_text"] = "" # Empties the text box
+                        st.session_state["live_broadcast"] = ""
+                        st.session_state["live_broadcast_time"] = None
                         st.success("Broadcast removed from parent screens!")
                         st.rerun() # Refreshes the UI instantly
                     except Exception as e:
@@ -1171,13 +1466,13 @@ elif page_selection == VIEW_TM:
                 evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
                 
                 # --- VISUAL EVENT BAR & TIGHTENED COLUMNS ---
-                st.markdown("<hr style='margin-top: 20px; margin-bottom: 10px; border-top: 2px solid #334155;'>", unsafe_allow_html=True)
+                st.markdown("<hr style='margin-top: 20px; margin-bottom: 10px; border-top: 2px solid var(--border);'>", unsafe_allow_html=True)
                 
                 # By using 3 columns and leaving the last one empty, we pull the checkbox right next to the event name
                 col_head, col_coach, col_empty = st.columns([2.5, 2, 3])
                 
                 with col_head:
-                    st.markdown(f"<div style='font-size: 1.15rem; font-weight: 800; color: #60a5fa; padding-top: 5px;'>{evt_name}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='font-size: 1.15rem; font-weight: 800; color: var(--info); padding-top: 5px;'>{evt_name}</div>", unsafe_allow_html=True)
                     
                 with col_coach:
                     if needs_coach:
@@ -1196,9 +1491,9 @@ elif page_selection == VIEW_TM:
                                         
                             st.session_state['redraw_counter'] += 1
 
-                        st.checkbox(f"✅ All Seen Coach?", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", on_change=mark_event_coach)
+                        st.button("✅ All seen coach", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", use_container_width=True, on_click=mark_event_coach)
                     else:
-                        st.markdown("<div style='color: #4ade80; font-weight: bold; padding-top: 5px;'>✓ Coach Briefing Done</div>", unsafe_allow_html=True)
+                        st.markdown("<div style='color: var(--success); font-weight: bold; padding-top: 5px;'>✓ Coach Briefing Done</div>", unsafe_allow_html=True)
                 
                 st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
                 
@@ -1260,9 +1555,25 @@ elif page_selection == VIEW_TM:
         st.markdown("### ⚙️ Manual Override Grids")
         ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
         
+        def _set_tm_exp_mode(mode):
+            st.session_state["tm_exp_mode"] = mode
+            st.session_state["last_edit_evt"] = None
+
+        st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
+        tx1, tx2 = st.columns(2)
+        with tx1: st.button("⏬ Expand all", key="tm_exp_all", use_container_width=True, on_click=_set_tm_exp_mode, args=("all",))
+        with tx2: st.button("⏫ Collapse all", key="tm_exp_none", use_container_width=True, on_click=_set_tm_exp_mode, args=("none",))
+        tm_exp_mode = st.session_state.get("tm_exp_mode")
+        tm_searching = bool(st.session_state.get("search_query", ""))
+
         for event in events_in_session:
             edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-            with st.expander(f"🏊 {event} ({len(edf)} Swimmers)", expanded=True if st.session_state.get("search_query", "") else False):
+            tm_n = len(edf)
+            tm_seen = int(edf["Seen Coach"].fillna(False).astype(bool).sum())
+            tm_marsh = int(edf["In Marshalling"].fillna(False).astype(bool).sum())
+            tm_label = ("✅" if (tm_seen >= tm_n and tm_marsh >= tm_n) else "🏊") + f" {event} · coach {tm_seen}/{tm_n} · marshalling {tm_marsh}/{tm_n}"
+            tm_open = tm_searching or tm_exp_mode == "all" or st.session_state.get("last_edit_evt") == f"tm_{active_session}_{event}"
+            with st.expander(tm_label, expanded=tm_open):
                 edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{active_session}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
                 tm_changes = False
                 for _, r in edited_tm.iterrows():
@@ -1283,4 +1594,11 @@ elif page_selection == VIEW_TM:
                                 row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
                                 safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
                             tm_changes = True
-                if tm_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+                if tm_changes:
+                    st.session_state["last_edit_evt"] = f"tm_{active_session}_{event}"
+                    st.toast("Saved ✓")
+                    st.session_state['redraw_counter'] += 1
+                    st.rerun()
+
+    else:
+        render_empty_state()
