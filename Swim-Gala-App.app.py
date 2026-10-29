@@ -788,6 +788,36 @@ def get_target_analysis(row, target_df, has_targets, multiline=True):
             return separator.join(res) if res else "No Targets"
         return ""
 
+def _name_tokens(name):
+    return re.sub(r"[^a-z\s\-']", " ", str(name).lower()).split()
+
+def match_placements(room_rows, found):
+    """room_rows: list of dicts (id, swimmer, event, official_placement). found: list of (evt_num, raw_stroke, swimmer_name, badge)
+    from the results pages. A result matches a swimmer only when the FIRST and LAST name are exactly equal (middle names are ignored,
+    so 'Horia Mazni' still matches 'Horia Constantin Mazni' but 'Ann Smith' never matches 'Joann Smithson'), and the event number
+    matches. If a results page has no event number, the stroke (e.g. '200m IM') is used instead.
+    Returns (matched_row_count, {badge: [ids that need updating]})."""
+    prepared = []
+    for r in room_rows:
+        t = _name_tokens(r.get("swimmer", ""))
+        if len(t) >= 2:
+            prepared.append((r, t[0], t[-1], get_event_num(r.get("event", "")), (extract_standard_event(r.get("event", "")) or "").lower()))
+    matched, to_update, seen = 0, {}, set()
+    for evt_num, raw_stroke, swimmer_name, badge in found:
+        t = _name_tokens(swimmer_name)
+        if len(t) < 2: continue
+        first, last = t[0], t[-1]
+        stroke = (extract_standard_event(raw_stroke) or "").lower()
+        hits = [r for (r, f, l, en, es) in prepared if f == first and l == last and evt_num and str(en) == str(evt_num)]
+        if not hits and stroke:
+            hits = [r for (r, f, l, en, es) in prepared if f == first and l == last and es == stroke]
+        for r in hits:
+            if r["id"] in seen: continue
+            seen.add(r["id"]); matched += 1
+            if str(r.get("official_placement") or "") != badge:
+                to_update.setdefault(badge, []).append(r["id"])
+    return matched, to_update
+
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
 def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
     if not gala_url or not room_pin: return 0, "Missing Gala URL or Room PIN."
@@ -806,7 +836,7 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                     links.extend([urljoin(gala_url, a['href']) for a in fsoup.find_all('a', href=True)])
                 except: continue
 
-        updated_count = 0
+        found = []
         target_club = club_keyword.strip().lower() if club_keyword else ""
 
         for link in set(links):
@@ -861,35 +891,17 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                                     elif place % 10 == 3: badge = f"🏅 {place}rd"
                                     else: badge = f"🏅 {place}th"
 
-                                parts = swimmer_name.split()
-                                if len(parts) >= 2:
-                                    first_name, last_name = parts[0], parts[-1]
-                                    
-                                    res = None
-                                    
-                                    if evt_num:
-                                        res = supabase.table("live_gala_data").update({"official_placement": badge})\
-                                            .eq("room_pin", str(room_pin))\
-                                            .ilike("swimmer", f"%{first_name}%")\
-                                            .ilike("swimmer", f"%{last_name}%")\
-                                            .ilike("event", f"%Event {evt_num}%")\
-                                            .execute()
-                                            
-                                    if raw_stroke and (not res or not res.data):
-                                        res = supabase.table("live_gala_data").update({"official_placement": badge})\
-                                            .eq("room_pin", str(room_pin))\
-                                            .ilike("swimmer", f"%{first_name}%")\
-                                            .ilike("swimmer", f"%{last_name}%")\
-                                            .ilike("event", f"%{raw_stroke}%")\
-                                            .execute()
-                                            
-                                    if res and res.data:
-                                        updated_count += 1
+                                found.append((evt_num, raw_stroke, swimmer_name, badge))
             except Exception as scrape_err: 
                 print(f"Scraper sub-link error: {scrape_err}")
                 continue
 
-        return updated_count, None
+        # Match everything in one go against the room's rows, then save each badge with one bulk update
+        res = supabase.table("live_gala_data").select("id,swimmer,event,official_placement").eq("room_pin", str(room_pin)).execute()
+        matched, to_update = match_placements(res.data or [], found)
+        for badge, ids in to_update.items():
+            safe_bulk_update(ids, "official_placement", badge)
+        return matched, None
     except Exception as e: return 0, str(e)
 
 parsed_entries = []
