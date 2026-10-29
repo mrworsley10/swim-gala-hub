@@ -116,15 +116,6 @@ def _row_sel(marker):
             f'div.element-container:has(#{marker}) + div[data-testid="stHorizontalBlock"], '
             f'div[data-testid="stElementContainer"]:has(#{marker}) + div[data-testid="stHorizontalBlock"]')
 
-def _col_sel(marker, nth):
-    parts = []
-    for base in [f'div#{marker} + div[data-testid="stHorizontalBlock"]',
-                 f'div.element-container:has(#{marker}) + div[data-testid="stHorizontalBlock"]',
-                 f'div[data-testid="stElementContainer"]:has(#{marker}) + div[data-testid="stHorizontalBlock"]']:
-        parts.append(f'{base} > div[data-testid="column"]:nth-child({nth})')
-        parts.append(f'{base} > div[data-testid="stColumn"]:nth-child({nth})')
-    return ", ".join(parts)
-
 _CSS = """
 <style>
     .block-container { padding-top: 1rem !important; padding-bottom: 1rem !important; }
@@ -198,28 +189,17 @@ _CSS = """
             min-width: 0 !important;
         }
 
-        div#action-row-marker + div[data-testid="stHorizontalBlock"] {
-            flex-direction: row !important;
-            flex-wrap: nowrap !important;
-            gap: 8px !important;
-            align-items: flex-end !important;
-        }
-        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(1) {
-            width: calc(50% - 4px) !important;
-            flex: 0 0 calc(50% - 4px) !important;
-            min-width: 0 !important;
-        }
-        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2),
-        div#action-row-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3) {
-            width: calc(25% - 4px) !important;
-            flex: 0 0 calc(25% - 4px) !important;
-            min-width: 0 !important;
-        }
-
-        /* Search row: info text on the left, small search button on the right */
-        __SEARCH_ROW__ { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
-        __SEARCH_COL1__ { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; }
-        __SEARCH_COL2__ { flex: 0 0 64px !important; width: 64px !important; min-width: 0 !important; }
+        /* Rows that must stay side by side on a phone (columns normally stack) */
+        .st-key-search_row div[data-testid="stHorizontalBlock"],
+        .st-key-nav_row div[data-testid="stHorizontalBlock"],
+        .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
+        .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
+        .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
+        .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
+        .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
+        .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
+        .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
+        .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
 
         /* Bigger tap targets */
         .stButton > button { min-height: 46px; }
@@ -229,16 +209,13 @@ _CSS = """
     /* Printing the Wall Planner: hide the app chrome, keep each swimmer card on one page */
     @media print {
         section[data-testid="stSidebar"], header[data-testid="stHeader"], div[data-testid="stToolbar"], .app-header,
-        div[data-testid="stElementContainer"]:has(#search-row-marker), div[data-testid="stElementContainer"]:has(#search-row-marker) + div,
-        div.element-container:has(#search-row-marker), div.element-container:has(#search-row-marker) + div { display: none !important; }
+        .st-key-search_row { display: none !important; }
         div[data-testid="stVerticalBlockBorderWrapper"] { break-inside: avoid; page-break-inside: avoid; }
         .block-container { padding: 0 !important; }
     }
 </style>
 """
-st.markdown(_CSS.replace("__SEARCH_ROW__", _row_sel("search-row-marker"))
-                .replace("__SEARCH_COL1__", _col_sel("search-row-marker", 1))
-                .replace("__SEARCH_COL2__", _col_sel("search-row-marker", 2)), unsafe_allow_html=True)
+st.markdown(_CSS, unsafe_allow_html=True)
 
 if "gala_df" not in st.session_state: st.session_state["gala_df"] = pd.DataFrame()
 if "target_df" not in st.session_state: st.session_state["target_df"] = pd.DataFrame()
@@ -267,16 +244,22 @@ if "search_query" not in st.session_state:
 def clear_search():
     st.session_state["search_query"] = ""
 
+def keyed_container(name):
+    """A container that gets a CSS class (.st-key-<name>) so the mobile row rules can target it.
+    On older Streamlit versions without container keys it simply falls back to a plain container."""
+    try: return st.container(key=name)
+    except TypeError: return st.container()
+
 def search_row():
     """Top row of every view: info text on the left (returned as a slot), search button on the right."""
-    st.markdown("<div id='search-row-marker'></div>", unsafe_allow_html=True)
-    c_left, c_right = st.columns([5, 1])
-    with c_right:
-        active = bool(st.session_state.get("search_query", ""))
-        with st.popover("🔍•" if active else "🔍", use_container_width=True):
-            st.text_input("Search swimmer", key="search_query", placeholder="Type a name...")
-            st.button("✖ Clear search", on_click=clear_search, use_container_width=True)
-    return c_left.empty()
+    with keyed_container("search_row"):
+        c_left, c_right = st.columns([5, 1])
+        with c_right:
+            active = bool(st.session_state.get("search_query", ""))
+            with st.popover("🔍•" if active else "🔍", use_container_width=True):
+                st.text_input("Search swimmer", key="search_query", placeholder="Type a name...")
+                st.button("✖ Clear search", on_click=clear_search, use_container_width=True)
+        return c_left.empty()
 
 def render_empty_state():
     q = st.session_state.get("search_query", "")
@@ -954,18 +937,18 @@ if page_selection == VIEW_LOGGER:
             filter_tag = " · 🔍 filtered" if st.session_state.get("search_query", "") else ""
             search_info_slot.markdown(f"""<div class="race-count">Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged{filter_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
 
-            st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
-            nav1, nav2 = st.columns(2)
-            with nav1:
-                if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
-                    st.session_state.race_idx -= 1
-                    st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
-                    st.rerun()
-            with nav2:
-                if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
-                    st.session_state.race_idx += 1
-                    st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
-                    st.rerun()
+            with keyed_container("nav_row"):
+                nav1, nav2 = st.columns(2)
+                with nav1:
+                    if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
+                        st.session_state.race_idx -= 1
+                        st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
+                        st.rerun()
+                with nav2:
+                    if st.button("Next Swimmer ➡️", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
+                        st.session_state.race_idx += 1
+                        st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
+                        st.rerun()
             
             # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
@@ -991,7 +974,9 @@ if page_selection == VIEW_LOGGER:
             
             # --- 3. COMPACT RACE CARD (status colour bar on the left + bold status badge) ---
             st.markdown(f"""
-            <div style="background-color: {card_bg}; padding: 12px 15px; border-radius: 12px; border-top: 4px solid var(--accent); border-left: 10px solid {status_col}; box-shadow: 0 4px 6px var(--shadow); text-align: center; margin-bottom: 10px;">
+            <div style="background-color: {card_bg}; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px var(--shadow); margin-bottom: 10px;">
+            <div style="height: 5px; background: var(--accent);"></div>
+            <div style="border-left: 10px solid {status_col}; padding: 12px 15px; text-align: center;">
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px;">
                     <div style="color: var(--text-soft); font-size: 0.95rem; font-weight: bold;">Sess {current_race.get('Session', '')} | {event_num_str}</div>
                     <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px;">{badge}</div>
@@ -1004,6 +989,7 @@ if page_selection == VIEW_LOGGER:
                 </div>
                 <div style="color: var(--muted); font-size: 1rem;">Entry: <strong style="color: var(--text-strong);">{current_race.get('Entry Time', 'NT')}</strong></div>
                 {target_html}
+            </div>
             </div>
             """, unsafe_allow_html=True)
 
@@ -1044,22 +1030,22 @@ if page_selection == VIEW_LOGGER:
                 update_race_time(original_id, current_race.get('Achieved Time', ''), st.session_state[notes_key])
 
             # --- 5. COMPACT ACTION ROW ---
-            st.markdown("<div id='action-row-marker'></div>", unsafe_allow_html=True)
-            col_time, col_dq, col_dns = st.columns([2, 1, 1])
-            with col_time:
-                # By tying the value directly to session state fallback, it syncs instantly on Enter
-                st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time e.g. 2851", label_visibility="collapsed", key=time_key, on_change=on_time_change)
-            with col_dq:
-                # The DQ / DNS buttons turn into Undo once they've been used, in the same slot
-                if is_dq:
-                    st.button("↩ Undo", key=f"dq_{original_id}", use_container_width=True, help="Remove the DQ", on_click=update_race_time, args=(original_id, ""))
-                else:
-                    st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DQ"))
-            with col_dns:
-                if is_dns:
-                    st.button("↩ Undo", key=f"dns_{original_id}", use_container_width=True, help="Remove the DNS / withdrawal", on_click=update_race_time, args=(original_id, ""))
-                else:
-                    st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
+            with keyed_container("action_row"):
+                col_time, col_dq, col_dns = st.columns([2, 1, 1])
+                with col_time:
+                    # By tying the value directly to session state fallback, it syncs instantly on Enter
+                    st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time e.g. 2851", label_visibility="collapsed", key=time_key, on_change=on_time_change)
+                with col_dq:
+                    # The DQ / DNS buttons turn into Undo once they've been used, in the same slot
+                    if is_dq:
+                        st.button("↩ Undo", key=f"dq_{original_id}", use_container_width=True, help="Remove the DQ", on_click=update_race_time, args=(original_id, ""))
+                    else:
+                        st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DQ"))
+                with col_dns:
+                    if is_dns:
+                        st.button("↩ Undo", key=f"dns_{original_id}", use_container_width=True, help="Remove the DNS / withdrawal", on_click=update_race_time, args=(original_id, ""))
+                    else:
+                        st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
             
             # --- 6. HIDDEN COACH NOTES ---
             with st.expander("📝 Add Coach Notes"):
@@ -1559,10 +1545,10 @@ elif page_selection == VIEW_TM:
             st.session_state["tm_exp_mode"] = mode
             st.session_state["last_edit_evt"] = None
 
-        st.markdown("<div id='nav-row-marker'></div>", unsafe_allow_html=True)
-        tx1, tx2 = st.columns(2)
-        with tx1: st.button("⏬ Expand all", key="tm_exp_all", use_container_width=True, on_click=_set_tm_exp_mode, args=("all",))
-        with tx2: st.button("⏫ Collapse all", key="tm_exp_none", use_container_width=True, on_click=_set_tm_exp_mode, args=("none",))
+        with keyed_container("nav_row"):
+            tx1, tx2 = st.columns(2)
+            with tx1: st.button("⏬ Expand all", key="tm_exp_all", use_container_width=True, on_click=_set_tm_exp_mode, args=("all",))
+            with tx2: st.button("⏫ Collapse all", key="tm_exp_none", use_container_width=True, on_click=_set_tm_exp_mode, args=("none",))
         tm_exp_mode = st.session_state.get("tm_exp_mode")
         tm_searching = bool(st.session_state.get("search_query", ""))
 
