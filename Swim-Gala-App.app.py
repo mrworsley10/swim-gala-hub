@@ -126,6 +126,9 @@ st.markdown("<style>:root{" + "".join(f"--{k}:{v};" for k, v in PAL.items()) + "
 _CSS = """
 <style>
     .block-container { padding-top: 1rem !important; padding-bottom: 1rem !important; }
+    [data-testid="stSidebar"] hr { margin: 0.4rem 0 !important; }
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
+    [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { padding: 0.3rem 0 0.2rem 0 !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child { display: none !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] { background-color: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 15px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; width: 100%; }
     div[role="radiogroup"] label[data-baseweb="radio"]:hover { background-color: var(--surface-hover); border-color: var(--accent); }
@@ -672,9 +675,10 @@ with st.sidebar.expander("🔐 Owner Tools"):
     elif admin_pin: st.error("Incorrect PIN")
 
 st.sidebar.divider()
-st.sidebar.header("Load Data Source")
-club_filter = st.sidebar.text_input("Club Keyword", placeholder="e.g. Warrington")
-input_method = st.sidebar.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
+# Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
+_load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington")
+input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
 
 # --- ROBUST FETCH FUNCTION ---
 def fetch_url_content(url):
@@ -976,8 +980,8 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
 
 parsed_entries = []
 if input_method == "Web Link (URL)":
-    url_input = st.sidebar.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
-    if url_input and st.sidebar.button("Process URL"):
+    url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
+    if url_input and _load_box.button("Process URL"):
         st.session_state["last_url"] = url_input
         with st.spinner("Processing..."):
             try:
@@ -1009,12 +1013,12 @@ if input_method == "Web Link (URL)":
                     st.session_state["room_pin"] = None
                     st.rerun()
                 else:
-                    st.sidebar.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
-            except Exception as e: st.sidebar.error(f"Error: {e}")
+                    _load_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
+            except Exception as e: _load_box.error(f"Error: {e}")
 
 elif input_method == "Upload PDF":
-    up = st.sidebar.file_uploader("Upload PDF", type=["pdf"])
-    if up and st.sidebar.button("Process PDF"):
+    up = _load_box.file_uploader("Upload PDF", type=["pdf"])
+    if up and _load_box.button("Process PDF"):
         with st.spinner("Processing..."):
             lines = []
             with pdfplumber.open(up) as pdf:
@@ -1027,11 +1031,11 @@ elif input_method == "Upload PDF":
                 st.session_state["room_pin"] = None
                 st.rerun()
             else:
-                st.sidebar.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
+                _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
 
 elif input_method == "Paste Text":
-    txt = st.sidebar.text_area("Paste Text", height=200)
-    if txt and st.sidebar.button("Process Text"):
+    txt = _load_box.text_area("Paste Text", height=200)
+    if txt and _load_box.button("Process Text"):
         with st.spinner("Processing..."):
             parsed_entries = parse_text_lines(txt.split("\n"), club_filter)
             
@@ -1040,7 +1044,7 @@ elif input_method == "Paste Text":
                 st.session_state["room_pin"] = None
                 st.rerun()
             else:
-                st.sidebar.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
+                _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
