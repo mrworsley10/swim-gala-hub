@@ -408,6 +408,45 @@ def get_unique_pin():
             return candidate
     return None
 
+def _evt_no(event):
+    m = re.search(r'Event\s+(\d+)', str(event), re.IGNORECASE)
+    return int(m.group(1)) if m else -1
+
+def clean_import(entries):
+    """Turn parsed rows into the gala table. The same swim can be read from more than one page of the meet site (e.g. a start
+    list and a heat sheet whose event titles differ slightly). A swim is identified by event number + heat + lane + swimmer;
+    only one row is kept, preferring the one that has an entry time, and each event keeps a single name."""
+    df = pd.DataFrame(entries)
+    if df.empty: return df
+    df["_en"] = df["Event"].map(_evt_no)
+    df["_has_time"] = (df["Entry Time"].astype(str).str.strip().str.upper() != "N/A")
+    df = df.sort_values("_has_time", ascending=False, kind="stable")
+    df = df.drop_duplicates(subset=["Session", "Swimmer", "_en", "Heat", "Lane"])
+    first_name = {}
+    for en, ev in zip(df["_en"], df["Event"]): first_name.setdefault(en, ev)
+    df["Event"] = [first_name.get(en, ev) if en != -1 else ev for en, ev in zip(df["_en"], df["Event"])]
+    return df.drop(columns=["_en", "_has_time"]).reset_index(drop=True)
+
+def import_report(df):
+    """Plain-language check of a freshly imported gala: (summary lines, warning lines)."""
+    summary, warns = [], []
+    summary.append(f"{len(df)} swims · {df['Swimmer'].nunique()} swimmers · {df['Event'].map(_evt_no).nunique()} events")
+    for sess, g in df.groupby("Session"):
+        summary.append(f"Session {sess}: {len(g)} swims in {g['Event'].map(_evt_no).nunique()} events")
+    age_missing = int((df["Age"].astype(str).str.strip() == "").sum())
+    if age_missing: warns.append(f"{age_missing} swims have no age.")
+    no_entry = int((df["Entry Time"].astype(str).str.strip().str.upper().isin(["N/A", "", "NAN"])).sum())
+    if no_entry: warns.append(f"{no_entry} swims have no entry time (NT is normal for a first swim).")
+    dup_swims = int(df.duplicated(subset=["Swimmer", "Event"], keep=False).sum())
+    if dup_swims: warns.append(f"{dup_swims} rows show the same swimmer twice in one event - the page may have been read twice.")
+    lane_clash = int(df.duplicated(subset=["Event", "Heat", "Lane"], keep=False).sum())
+    if lane_clash: warns.append(f"{lane_clash} rows share a lane in the same heat - check the heat numbers.")
+    if df["Event"].map(_evt_no).nunique() > 1 and df["Heat"].astype(str).nunique() == 1:
+        warns.append("Every swim is in the same heat - the heat headings may not have been read.")
+    no_evt = int((df["Event"].map(_evt_no) == -1).sum())
+    if no_evt: warns.append(f"{no_evt} swims have no recognisable event number, so their session was guessed.")
+    return summary, warns
+
 def create_room(df, gala_url=""):
     pin = get_unique_pin()
     if not pin:
@@ -571,6 +610,14 @@ else:
     st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
     
     if not st.session_state["gala_df"].empty and "id" not in st.session_state["gala_df"].columns:
+        with st.sidebar.expander("🔎 Check import before uploading", expanded=True):
+            _sum, _warn = import_report(st.session_state["gala_df"])
+            for _l in _sum: st.write(_l)
+            if _warn:
+                for _w in _warn: st.warning(_w)
+            else:
+                st.success("No problems spotted.")
+            st.caption("Compare these totals with the entry list before you upload.")
         if st.sidebar.button("🎲 Generate New PIN & Upload Gala"):
             with st.spinner("Securing unique room & uploading data..."):
                 original_df = st.session_state["gala_df"].copy()
@@ -958,7 +1005,7 @@ if input_method == "Web Link (URL)":
                     except: continue
                 
                 if parsed_entries:
-                    st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
+                    st.session_state["gala_df"] = clean_import(parsed_entries)
                     st.session_state["room_pin"] = None
                     st.rerun()
                 else:
@@ -976,7 +1023,7 @@ elif input_method == "Upload PDF":
             parsed_entries = parse_text_lines(lines, club_filter)
             
             if parsed_entries: 
-                st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
+                st.session_state["gala_df"] = clean_import(parsed_entries)
                 st.session_state["room_pin"] = None
                 st.rerun()
             else:
@@ -989,7 +1036,7 @@ elif input_method == "Paste Text":
             parsed_entries = parse_text_lines(txt.split("\n"), club_filter)
             
             if parsed_entries: 
-                st.session_state["gala_df"] = pd.DataFrame(parsed_entries).drop_duplicates()
+                st.session_state["gala_df"] = clean_import(parsed_entries)
                 st.session_state["room_pin"] = None
                 st.rerun()
             else:
