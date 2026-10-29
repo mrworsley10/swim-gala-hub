@@ -355,10 +355,12 @@ def short_name(name, max_first=10):
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
-sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
-sync_text = f"🟢 Room: {st.session_state['room_pin']}" if st.session_state["room_pin"] else "⚪ Offline"
-
-st.markdown(f"""
+_header_slot = st.empty()
+def draw_header():
+    """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
+    sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
+    sync_text = f"🟢 Room: {st.session_state['room_pin']}" if st.session_state["room_pin"] else "⚪ Offline"
+    _header_slot.markdown(f"""
 <div class="app-header">
     <div class="header-left"><div class="view-title">{icon_title}</div></div>
     <div class="header-right">
@@ -367,6 +369,7 @@ st.markdown(f"""
     </div>
 </div>
 """, unsafe_allow_html=True)
+draw_header()
 
 search_info_slot = search_row()
 
@@ -567,6 +570,7 @@ if _qp_room and not st.session_state.get("room_pin") and not st.session_state.ge
         st.session_state["gala_df"] = _link_df
         st.session_state["room_pin"] = _qp_room
         st.session_state["target_df"] = fetch_room_targets(_qp_room)
+        draw_header()
 
 st.sidebar.divider()
 st.sidebar.header("☁️ Live Cloud Sync")
