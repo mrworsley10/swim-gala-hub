@@ -593,6 +593,10 @@ if st.session_state.get("room_pin"):
         for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Wall Planner", "wall")]:
             st.caption(_label)
             st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+        st.caption("Parents - paste into the parents' WhatsApp group")
+        _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
+        if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
+        else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
 
     st.sidebar.markdown("---")
     with st.sidebar.expander("🎯 Room Target Times", expanded=False):
