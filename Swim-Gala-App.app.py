@@ -155,6 +155,7 @@ _CSS = """
     .kpi-val.green { color: var(--success) !important; }
     .kpi-val.red { color: var(--danger) !important; }
     .kpi-val.orange { color: var(--warn) !important; }
+    .kpi-sub { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
     .kpi-label { font-size: 0.75em; color: var(--muted) !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
     .kpi-h { margin: 18px 0 10px 0; color: var(--text-soft); font-size: 1.1rem; font-weight: 700; }
     .kpi-progress { margin: 14px 0 4px 0; }
@@ -1367,7 +1368,7 @@ elif page_selection == VIEW_SUMMARY:
         # Calculate Target Achievements & Brand New Qualifiers
         county_achieved = 0
         regional_achieved = 0
-        new_qualifiers = []
+        new_regional, new_county = [], []
         
         if not st.session_state["target_df"].empty:
             for _, r in df_final.iterrows():
@@ -1383,19 +1384,16 @@ elif page_selection == VIEW_SUMMARY:
                         swimmer_name = r.get("Swimmer", "Unknown")
                         event_name = extract_standard_event(r.get("Event", "")) or r.get("Event", "")
                         
-                        # County Checks
-                        if c_sec and ach_sec <= c_sec: 
-                            county_achieved += 1
-                            # Did they beat the target today for the first time?
-                            if ent_sec and ent_sec > c_sec:
-                                new_qualifiers.append(f"**{swimmer_name}** — {event_name} *(New County Time!)*")
-                                
-                        # Regional Checks
-                        if r_sec and ach_sec <= r_sec: 
-                            regional_achieved += 1
-                            # Did they beat the target today for the first time?
-                            if ent_sec and ent_sec > r_sec:
-                                new_qualifiers.append(f"**{swimmer_name}** — {event_name} *(New Regional Time!)*")
+                        got_county = bool(c_sec and ach_sec <= c_sec)
+                        got_regional = bool(r_sec and ach_sec <= r_sec)
+                        if got_county: county_achieved += 1
+                        if got_regional: regional_achieved += 1
+                        # "Brand new" = they beat the standard today for the first time (entry time was slower).
+                        # One line per swim: a regional time is also a county time, so only the higher one is listed.
+                        if got_regional and ent_sec and ent_sec > r_sec:
+                            new_regional.append(f"**{swimmer_name}** — {event_name} *(New Regional Time!)*")
+                        elif got_county and ent_sec and ent_sec > c_sec:
+                            new_county.append(f"**{swimmer_name}** — {event_name} *(New County Time!)*")
 
         total_swims = len(df_final)
         finished = min(total_swims, s_done + dq + dnc)
@@ -1418,15 +1416,15 @@ elif page_selection == VIEW_SUMMARY:
         <div class="kpi-container">
             <div class="kpi-card"><div class="kpi-val">{s_done}</div><div class="kpi-label">✅ SWIMS DONE</div></div>
             <div class="kpi-card"><div class="kpi-val green">{pb_count}</div><div class="kpi-label">⚡ FASTER THAN ENTRY</div></div>
-            <div class="kpi-card"><div class="kpi-val green">{pb_rate}%</div><div class="kpi-label">📈 PB RATE</div></div>
+            <div class="kpi-card"><div class="kpi-val green">{pb_rate}%</div><div class="kpi-label">📈 % FASTER THAN ENTRY</div></div>
             <div class="kpi-card"><div class="kpi-val red">{dq}</div><div class="kpi-label">🔴 DISQUALIFIED</div></div>
             <div class="kpi-card"><div class="kpi-val orange">{dnc}</div><div class="kpi-label">🚫 WITHDRAWN</div></div>
             <div class="kpi-card"><div class="kpi-val">{s_rem}</div><div class="kpi-label">⏳ SWIMS REMAINING</div></div>
         </div>
         <div class="kpi-h">🎯 Target Metrics</div>
         <div class="kpi-container">
-            <div class="kpi-card" style="border-top-color: var(--county);"><div class="kpi-val" style="color: var(--county) !important;">{county_achieved}</div><div class="kpi-label">COUNTY QUALIFIERS</div></div>
-            <div class="kpi-card" style="border-top-color: var(--regional);"><div class="kpi-val" style="color: var(--regional) !important;">{regional_achieved}</div><div class="kpi-label">REGIONAL QUALIFIERS</div></div>
+            <div class="kpi-card" style="border-top-color: var(--county);"><div class="kpi-val" style="color: var(--county) !important;">{county_achieved}</div><div class="kpi-label">COUNTY TIMES ACHIEVED</div><div class="kpi-sub">swims at or under the county time (includes regional)</div></div>
+            <div class="kpi-card" style="border-top-color: var(--regional);"><div class="kpi-val" style="color: var(--regional) !important;">{regional_achieved}</div><div class="kpi-label">REGIONAL TIMES ACHIEVED</div><div class="kpi-sub">swims at or under the regional time</div></div>
         </div>
         {medals_html}
         """, unsafe_allow_html=True)
@@ -1434,12 +1432,17 @@ elif page_selection == VIEW_SUMMARY:
         # --- BRAND NEW QUALIFIERS FEED ---
         st.markdown("---")
         st.markdown("### 🎉 Brand New Qualifiers")
+        # Regional times first, then county; each swim appears once. Same order every refresh.
+        new_qualifiers = list(dict.fromkeys(new_regional + new_county))
         if not new_qualifiers:
             st.info("No brand new qualifiers yet... keep pushing!")
         else:
-            # Display unique achievements so we don't spam the list if they edit the time
-            for nq in list(set(new_qualifiers)):
+            for nq in new_qualifiers[:5]:
                 st.success(f"🚀 {nq}")
+            if len(new_qualifiers) > 5:
+                with st.expander(f"Show all {len(new_qualifiers)} qualifiers"):
+                    for nq in new_qualifiers[5:]:
+                        st.success(f"🚀 {nq}")
     else: 
         render_empty_state()
 
