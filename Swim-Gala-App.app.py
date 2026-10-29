@@ -303,6 +303,14 @@ def time_check(achieved, entry, limit=0.25):
 # One-tap coaching comments in the Logger notes drawer (edit these to suit your squad)
 QUICK_NOTES = ["Great swim", "Good turns", "Strong finish", "Went out too fast"]
 
+# One-tap messages for the TM "Broadcast to Parents" box (button label -> text put in the box). Edit to suit.
+QUICK_BROADCASTS = {
+    "⏱ Running late": "We are running about 15 minutes behind schedule.",
+    "🏊 Warm-up now": "Warm-up is starting now.",
+    "📋 To marshalling": "Swimmers, please make your way to marshalling when your event is called.",
+    "🏆 Presentations": "Presentations are about to start.",
+}
+
 def target_seconds(row, target_df):
     """(county_seconds, regional_seconds) for this swimmer's event, or (None, None) when there is no matching target."""
     if target_df is None or target_df.empty: return None, None
@@ -1445,43 +1453,60 @@ elif page_selection == VIEW_TM:
         elif _live_msg == "":
             st.caption("No announcement is live for parents right now.")
 
-        announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
+        def _use_quick_broadcast(msg):
+            st.session_state["broadcast_text"] = msg
 
-        col1, col2 = st.columns(2)
-        with col1:
-            if st.button("Push Announcement", type="primary", use_container_width=True):
-                if st.session_state.get("room_pin"):
-                    try:
-                        supabase.table("gala_settings").upsert({
-                            "room_pin": str(st.session_state["room_pin"]),
-                            "announcement": announcement_text
-                        }).execute()
-                        st.session_state["live_broadcast"] = announcement_text
-                        st.session_state["live_broadcast_time"] = datetime.now()
-                        st.success("Announcement pushed to all parent devices!")
-                    except Exception as e:
-                        st.error(f"Failed to push announcement: {e}")
-                else:
-                    st.warning("You must be connected to a live room (PIN) to broadcast.")
+        if st.session_state.pop("_clear_broadcast_box", False):
+            st.session_state["broadcast_text"] = ""
+
+        with st.expander("✏️ Write an announcement"):
+            st.caption("Tap a message to fill the box, change it if you like, then push it.")
+            with keyed_container("notes_grid"):
+                _bcols = st.columns(2)
+                for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
+                    with _bcols[_bi % 2]:
+                        st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
+            announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
+
+            _pushed_ok = False
+            col1, col2 = st.columns(2)
+            with col1:
+                if st.button("Push Announcement", type="primary", use_container_width=True):
+                    if st.session_state.get("room_pin"):
+                        try:
+                            supabase.table("gala_settings").upsert({
+                                "room_pin": str(st.session_state["room_pin"]),
+                                "announcement": announcement_text
+                            }).execute()
+                            st.session_state["live_broadcast"] = announcement_text
+                            st.session_state["live_broadcast_time"] = datetime.now()
+                            _pushed_ok = True
+                        except Exception as e:
+                            st.error(f"Failed to push announcement: {e}")
+                    else:
+                        st.warning("You must be connected to a live room (PIN) to broadcast.")
                     
-        with col2:
-            if st.button("Remove Broadcast", use_container_width=True):
-                if st.session_state.get("room_pin"):
-                    try:
-                        supabase.table("gala_settings").upsert({
-                            "room_pin": str(st.session_state["room_pin"]),
-                            "announcement": ""
-                        }).execute()
-                        st.session_state["broadcast_text"] = "" # Empties the text box
-                        st.session_state["live_broadcast"] = ""
-                        st.session_state["live_broadcast_time"] = None
-                        st.success("Broadcast removed from parent screens!")
-                        st.rerun() # Refreshes the UI instantly
-                    except Exception as e:
-                        st.error(f"Failed to clear announcement: {e}")
-                else:
-                    st.warning("You must be connected to a live room (PIN) to broadcast.")
-                
+            with col2:
+                if st.button("Remove Broadcast", use_container_width=True):
+                    if st.session_state.get("room_pin"):
+                        try:
+                            supabase.table("gala_settings").upsert({
+                                "room_pin": str(st.session_state["room_pin"]),
+                                "announcement": ""
+                            }).execute()
+                            st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
+                            st.session_state["live_broadcast"] = ""
+                            st.session_state["live_broadcast_time"] = None
+                            st.success("Broadcast removed from parent screens!")
+                            st.rerun() # Refreshes the UI instantly
+                        except Exception as e:
+                            st.error(f"Failed to clear announcement: {e}")
+                    else:
+                        st.warning("You must be connected to a live room (PIN) to broadcast.")
+            if _pushed_ok:
+                st.toast("Announcement pushed to all parent devices ✓")
+                st.rerun()
+
         st.divider()
 
         st.markdown("### 📋 Active Swimmers Hub")
@@ -1548,7 +1573,40 @@ elif page_selection == VIEW_TM:
         # ---------------------------------------------------------
         # 2. ACTION REQUIRED HUB (UNIFIED LIST)
         # ---------------------------------------------------------
+        # --- UNDO LIST for mistaken ticks (marshalling ticks and "All seen coach") ---
+        def push_undo(item):
+            st.session_state["undo_uid"] = st.session_state.get("undo_uid", 0) + 1
+            item["uid"] = st.session_state["undo_uid"]
+            st.session_state.setdefault("undo_stack", []).insert(0, item)
+            del st.session_state["undo_stack"][6:]
+
+        def run_undo(uid):
+            stack = st.session_state.get("undo_stack", [])
+            item = next((x for x in stack if x["uid"] == uid), None)
+            if item is None: return
+            g = st.session_state["gala_df"]
+            if item["kind"] == "marsh":
+                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"] == item["swimmer"]) & (g["Heat"].astype(str) == str(item["heat"]))
+                g.loc[mask, "In Marshalling"] = False
+                if has_id_col and item.get("db_id") is not None and pd.notna(item["db_id"]):
+                    safe_update_db(item["db_id"], "in_marshalling", False)
+            else:  # "coach": put back only the swimmers that the button changed
+                mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
+                g.loc[mask, "Seen Coach"] = False
+                if has_id_col and item["ids"] and st.session_state.get("room_pin"):
+                    try: supabase.table("live_gala_data").update({"seen_coach": False}).in_("id", item["ids"]).execute()
+                    except Exception: st.toast("Couldn't save the undo to the cloud - check your connection.", icon="⚠️")
+            stack.remove(item)
+            st.session_state['redraw_counter'] += 1
+            st.toast("Undone ✓")
+
         st.markdown("### ⏰ Action Required")
+
+        _undo_stack = st.session_state.get("undo_stack", [])
+        if _undo_stack:
+            with st.expander(f"↩ Undo a tick · last: {_undo_stack[0]['label']}"):
+                for _u in _undo_stack:
+                    st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
         
         # Group data by event
         events_in_session = sorted(sess_df["Event"].unique(), key=get_event_num)
@@ -1576,6 +1634,7 @@ elif page_selection == VIEW_TM:
                 e_num = e_match.group(1) if e_match else ""
                 short_evt = extract_standard_event(evt_raw) or str(evt_raw)
                 evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
+                _evt_tag = f"E{e_num}" if e_num else short_evt
                 
                 # --- VISUAL EVENT BAR & TIGHTENED COLUMNS ---
                 st.markdown("<hr style='margin-top: 20px; margin-bottom: 10px; border-top: 2px solid var(--border);'>", unsafe_allow_html=True)
@@ -1588,9 +1647,13 @@ elif page_selection == VIEW_TM:
                     
                 with col_coach:
                     if needs_coach:
-                        def mark_event_coach(s=active_session, e=evt_raw):
-                            mask = (st.session_state["gala_df"]["Session"] == s) & (st.session_state["gala_df"]["Event"] == e)
-                            st.session_state["gala_df"].loc[mask, "Seen Coach"] = True
+                        def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
+                            g = st.session_state["gala_df"]
+                            mask = (g["Session"] == s) & (g["Event"] == e)
+                            changed = mask & ~g["Seen Coach"].fillna(False).astype(bool)
+                            changed_swimmers = g.loc[changed, "Swimmer"].tolist()
+                            changed_ids = g.loc[changed, "id"].dropna().astype(int).tolist() if has_id_col else []
+                            g.loc[mask, "Seen Coach"] = True
                             
                             # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
                             if has_id_col:
@@ -1601,6 +1664,8 @@ elif page_selection == VIEW_TM:
                                     except Exception as ex:
                                         print(f"Bulk update failed: {ex}")
                                         
+                            if changed_swimmers:
+                                push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
                             st.session_state['redraw_counter'] += 1
 
                         st.button("✅ All seen coach", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", use_container_width=True, on_click=mark_event_coach)
@@ -1609,24 +1674,27 @@ elif page_selection == VIEW_TM:
                 
                 st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
                 
-                # Individual Marshalling Checkboxes
+                # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
                 if not unmarshalled_df.empty:
-                    cols = st.columns(3)
-                    for i, (_, sw) in enumerate(unmarshalled_df.iterrows()):
-                        with cols[i % 3]:
-                            def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id')):
-                                mask = (st.session_state["gala_df"]["Session"] == s) & \
-                                       (st.session_state["gala_df"]["Event"] == e) & \
-                                       (st.session_state["gala_df"]["Swimmer"] == n) & \
-                                       (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
-                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
-                                if has_id_col and pd.notna(db_id):
-                                    safe_update_db(db_id, "in_marshalling", True)
-                                st.session_state['redraw_counter'] += 1
-                                
-                            st.checkbox(f"{sw['Swimmer']} (H{sw['Heat']}/L{sw['Lane']})", 
-                                        key=f"m_{sw['Session']}_{sw['Event']}_{sw['Swimmer']}_{st.session_state['redraw_counter']}", 
-                                        on_change=mark_marsh)
+                    for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
+                        st.markdown(f"<div style='font-size: 0.85rem; font-weight: 700; color: var(--muted); margin: 6px 0 0 2px;'>Heat {heat_df.iloc[0]['Heat']}</div>", unsafe_allow_html=True)
+                        cols = st.columns(3)
+                        for i, (_, sw) in enumerate(heat_df.iterrows()):
+                            with cols[i % 3]:
+                                def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
+                                    mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                           (st.session_state["gala_df"]["Event"] == e) & \
+                                           (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                           (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                    st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
+                                    if has_id_col and pd.notna(db_id):
+                                        safe_update_db(db_id, "in_marshalling", True)
+                                    push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
+                                    st.session_state['redraw_counter'] += 1
+
+                                st.checkbox(f"{sw['Swimmer']} (L{sw['Lane']})",
+                                            key=f"m_{sw['Session']}_{sw['Event']}_{sw['Swimmer']}_{st.session_state['redraw_counter']}",
+                                            on_change=mark_marsh)
                 st.write("") 
                 
         if not action_items_exist:
