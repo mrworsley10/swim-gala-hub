@@ -552,6 +552,20 @@ def safe_bulk_update(ids, field, value):
         st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
         return False
 
+def gala_csv(df):
+    """Whole gala as CSV text (every session, ignoring any search filter): a keep-safe copy of the times before a room is wiped.
+    Opens cleanly in Excel (UTF-8 with a byte-order mark so accents and medal symbols survive)."""
+    cols = ["Session", "Event", "Heat", "Lane", "Swimmer", "Age", "Entry Time", "Achieved Time", "Placement", "Coach Notes",
+            "Checked In", "Checked Out", "Seen Coach", "In Marshalling"]
+    out = df.copy()
+    for c in cols:
+        if c not in out.columns: out[c] = ""
+    out["_en"] = out["Event"].map(lambda e: (lambda m: int(m.group(1)) if m else 9999)(re.search(r'Event\s+(\d+)', str(e), re.IGNORECASE)))
+    out["_h"] = pd.to_numeric(out["Heat"], errors="coerce").fillna(9999)
+    out["_l"] = pd.to_numeric(out["Lane"], errors="coerce").fillna(9999)
+    out = out.sort_values(["Session", "_en", "_h", "_l"])[cols]
+    return "\ufeff" + out.to_csv(index=False)
+
 def tm_event_label(event):
     """Tidy one-line name for an event: '101 · 200m IM · Open/Male 9+'."""
     raw = str(event)
@@ -1345,6 +1359,8 @@ if page_selection == VIEW_LOGGER:
 elif page_selection == VIEW_OVERVIEW:
     if not df_final.empty:
         st.markdown("### 📊 Full Heat Sheet Overview")
+        _csv_room = str(st.session_state.get("room_pin") or "local")
+        st.download_button("⬇️ Download all times (CSV)", gala_csv(st.session_state["gala_df"]), file_name=f"gala_{_csv_room}_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv", mime="text/csv", use_container_width=True, key="dl_csv")
         st.info("💡 **Bulk Data Entry:** You can type times and notes directly into this table. Changes will save automatically when you click off the box or press enter.")
 
         def _set_exp_mode(mode_key, mode):
