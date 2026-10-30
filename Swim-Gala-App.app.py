@@ -566,6 +566,53 @@ def gala_csv(df):
     out = out.sort_values(["Session", "_en", "_h", "_l"])[cols]
     return "\ufeff" + out.to_csv(index=False)
 
+def gala_highlights(df, target_df, meet="", full_names=False):
+    """Plain-text post-gala summary for WhatsApp / Facebook: medals, new county/regional times, and who beat their entry time.
+    Uses the whole gala (not the search filter). Times more than 25% away from the entry time are treated as probable typos and
+    left out of the lists (their number is reported so they can be checked). Names are 'First S.' unless full_names is on."""
+    nm = (lambda n: str(n)) if full_names else short_name
+    has_t = target_df is not None and not target_df.empty
+    medals = {"🥇 1st": [], "🥈 2nd": [], "🥉 3rd": []}
+    faster, reg, cou, swimmers, done, odd = [], [], [], set(), 0, 0
+    for _, r in df.iterrows():
+        ach, ent = time_to_seconds(r.get("Achieved Time")), time_to_seconds(r.get("Entry Time"))
+        if ach is None: continue
+        done += 1; swimmers.add(r.get("Swimmer"))
+        who, evt = nm(r.get("Swimmer")), (extract_standard_event(r.get("Event", "")) or str(r.get("Event", "")))
+        placed = str(r.get("Placement") or "").strip()
+        if placed in medals: medals[placed].append(f"{who} – {evt}")
+        if ent and time_check(r.get("Achieved Time"), r.get("Entry Time")):
+            odd += 1
+            continue
+        shown = str(r.get("Achieved Time")).strip()
+        if ent and ach < ent: faster.append((ent - ach, f"{who} – {evt}: {shown} (-{seconds_to_time(ent - ach)})"))
+        if has_t and ent:
+            match = target_df[(target_df['Gender'] == extract_gender(r.get('Event', ''))) & (target_df['Age'] == safe_int(r.get('Age'), -1)) & (target_df['Event'].str.lower() == (extract_standard_event(r.get('Event', '')) or '').lower())]
+            if not match.empty:
+                c_sec, r_sec = time_to_seconds(match.iloc[0].get('County_Time', "")), time_to_seconds(match.iloc[0].get('Regional_Time', ""))
+                if r_sec and ach <= r_sec and ent > r_sec: reg.append(f"{who} – {evt} ({shown})")
+                elif c_sec and ach <= c_sec and ent > c_sec: cou.append(f"{who} – {evt} ({shown})")
+    if not done: return ""
+    lines = [f"🏊 {meet or 'Gala'} - our highlights", f"{done} swims from {len(swimmers)} swimmers", ""]
+    if any(medals.values()):
+        lines.append("🏅 MEDALS")
+        for badge, label in (("🥇 1st", "🥇 Gold"), ("🥈 2nd", "🥈 Silver"), ("🥉 3rd", "🥉 Bronze")):
+            if medals[badge]: lines.append(f"{label}: " + "; ".join(medals[badge]))
+        lines.append("")
+    if reg or cou:
+        lines.append("🎯 NEW QUALIFYING TIMES")
+        for x in reg: lines.append(f"🚀 Regional: {x}")
+        for x in cou: lines.append(f"🚀 County: {x}")
+        lines.append("")
+    if faster:
+        faster.sort(key=lambda x: -x[0])
+        lines.append(f"⚡ FASTER THAN THEIR ENTRY TIME ({len(faster)})")
+        for _, txt in faster[:8]: lines.append(f"• {txt}")
+        if len(faster) > 8: lines.append(f"...and {len(faster) - 8} more!")
+        lines.append("")
+    lines.append("Well done everyone! 👏")
+    return "\n".join(lines), odd
+
 def tm_event_label(event):
     """Tidy one-line name for an event: '101 · 200m IM · Open/Male 9+'."""
     raw = str(event)
@@ -1564,6 +1611,23 @@ elif page_selection == VIEW_SUMMARY:
                 with st.expander(f"Show all {len(new_qualifiers)} qualifiers"):
                     for nq in new_qualifiers[5:]:
                         st.success(f"🚀 {nq}")
+        # --- POST-GALA HIGHLIGHTS (ready to paste into WhatsApp / Facebook) ---
+        st.markdown("---")
+        st.markdown("### 📣 Post-gala highlights")
+        hl_full = st.toggle("Show full names (otherwise first name + initial)", value=False, key="hl_full")
+        _meet = st.session_state.get("meet_name")
+        _meet = club_filter if (not _meet or _meet == "Swim Gala Live") else _meet
+        _hl = gala_highlights(st.session_state["gala_df"], st.session_state["target_df"], _meet, hl_full)
+        if not _hl:
+            st.info("Highlights appear once some times have been logged.")
+        else:
+            _hl_text, _hl_odd = _hl
+            st.code(_hl_text, language=None)
+            st.caption("Tap the copy icon at the top right of the box, then paste it into WhatsApp or Facebook. Read it through first, and check you have parents' permission to name children.")
+            if _hl_odd:
+                st.warning(f"{_hl_odd} time{'s' if _hl_odd != 1 else ''} more than 25% away from the entry time {'were' if _hl_odd != 1 else 'was'} left out - check {'them' if _hl_odd != 1 else 'it'} in Coach Overview.")
+            if not any(str(x).strip() for x in st.session_state["gala_df"].get("Placement", [])):
+                st.caption("No medals yet: press 'Fetch & Publish Official Placements' in the TM tab once results are up.")
     else: 
         render_empty_state()
 
