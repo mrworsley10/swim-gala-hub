@@ -24,7 +24,7 @@ VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
-st.set_page_config(page_title="Swim Gala Hub", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+st.set_page_config(page_title="Swim Gala Hub", page_icon="⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
 
 # --- CENTRAL COLOUR PALETTE (dark / light) ---
 try:
