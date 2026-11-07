@@ -850,6 +850,57 @@ def parse_text_lines(lines, club_keyword):
                     entries.append({"Session": infer_session_number(current_event, current_session), "Swimmer": name.title(), "Age": age, "Event": current_event, "Heat": int(current_heat) if current_heat.isdigit() else current_heat, "Lane": int(lane), "Entry Time": entry_time, "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     return entries
 
+# --- MEET CENTRE (Swim England) START LIST FORMAT ---
+# Rows look like "H1 L3 (2) Lucy Shore S14 19 Crewe Flyers 5:11.11" and the PDF page has two columns of heats.
+MC_ROW = re.compile(r"^(?:H(\d+)\s+)?L(\d+)\s+\((\d+)\)\s+(.+?)(?:\s*(S[BM]?\d{1,2}))?\s+(\d{1,2})\s+(.+?)\s+(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}|NT|S/T)?\s*$")
+MC_START = re.compile(r"^(?:H\d+\s+)?L\d+\s+\(\d+\)\s")
+
+def pdf_to_lines(pdf):
+    """Text lines from a PDF. Meet Centre start lists put two columns of heats on each page, so those pages are read
+    left column then right column (plain extraction would mix the two). Any other PDF is read the normal way."""
+    lines = []
+    for page in pdf.pages:
+        words = page.extract_words()
+        half = page.width / 2
+        lanes = [w for w in words if re.fullmatch(r"L\d", w["text"])]
+        if any(w["x0"] < half for w in lanes) and any(w["x0"] > half for w in lanes):
+            tops = [w["top"] for w in words if re.fullmatch(r"Event|H\d+", w["text"])]
+            y = max(min(tops) - 1, 1) if tops else 1
+            for box in ((0, 0, page.width, y), (0, y, half, page.height), (half, y, page.width, page.height)):
+                t = page.crop(box).extract_text()
+                if t: lines.extend(t.split("\n"))
+        else:
+            t = page.extract_text()
+            if t: lines.extend(t.split("\n"))
+    return lines
+
+def parse_meet_centre_lines(lines, club_keyword):
+    entries = []
+    current_event, current_heat, current_session = None, "1", 1
+    kw = club_keyword.strip().lower() if club_keyword else ""
+    for line in lines:
+        line_str = line.strip()
+        if not line_str: continue
+        sm = re.search(r"Session\s+(\d+)", line_str, re.IGNORECASE)
+        if sm: current_session = int(sm.group(1))
+        if re.match(r"Event\s+\d+", line_str, re.IGNORECASE):
+            current_event = line_str
+            continue
+        m = MC_ROW.match(line_str)
+        if not m or current_event is None: continue
+        heat, lane, _seed, name, _cls, age, club, entry = m.groups()
+        if heat: current_heat = heat
+        if kw and kw not in club.lower(): continue
+        if not is_valid_swimmer_name(name): continue
+        entries.append({"Session": infer_session_number(current_event, current_session), "Swimmer": name.strip().title(), "Age": age, "Event": current_event, "Heat": int(current_heat), "Lane": int(lane), "Entry Time": entry if entry else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    return entries
+
+def parse_any_lines(lines, club_keyword):
+    """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
+    if any(MC_START.match(l.strip()) for l in lines):
+        return parse_meet_centre_lines(lines, club_keyword)
+    return parse_text_lines(lines, club_keyword)
+
 def time_to_seconds(t_str):
     if not t_str or str(t_str).strip().upper() in ["N/A", "S/T", "NT", "", "-", "—", "NONE", "DQ", "DNC", "WD", "WITHDRAWN"]: return None
     t_str = re.sub(r'[^\d:\.]', '', str(t_str).strip())
@@ -1092,11 +1143,9 @@ elif input_method == "Upload PDF":
     up = _load_box.file_uploader("Upload PDF", type=["pdf"])
     if up and _load_box.button("Process PDF"):
         with st.spinner("Processing..."):
-            lines = []
             with pdfplumber.open(up) as pdf:
-                for page in pdf.pages:
-                    if page.extract_text(): lines.extend(page.extract_text().split("\n"))
-            parsed_entries = parse_text_lines(lines, club_filter)
+                lines = pdf_to_lines(pdf)
+            parsed_entries = parse_any_lines(lines, club_filter)
             
             if parsed_entries: 
                 st.session_state["gala_df"] = clean_import(parsed_entries)
@@ -1109,7 +1158,7 @@ elif input_method == "Paste Text":
     txt = _load_box.text_area("Paste Text", height=200)
     if txt and _load_box.button("Process Text"):
         with st.spinner("Processing..."):
-            parsed_entries = parse_text_lines(txt.split("\n"), club_filter)
+            parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
             
             if parsed_entries: 
                 st.session_state["gala_df"] = clean_import(parsed_entries)
