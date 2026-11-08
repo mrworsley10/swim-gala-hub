@@ -1738,6 +1738,196 @@ else:
     def open_summary_detail(title, note, table):  # older Streamlit: show it in an open panel instead of a pop-up window
         with st.expander("Details", expanded=True): _render_summary_detail(title, note, table)
 
+def build_gala_report(df, target_df, meet="", full_names=False):
+    """One-click PDF of how the team did (A4): headline numbers, charts, medals, new qualifying times, DQs and every swim.
+    Uses the whole gala (not the search filter). Same rules as the Team Summary tiles. Needs the 'reportlab' package."""
+    import unicodedata
+    from io import BytesIO
+    from datetime import datetime
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak
+    from reportlab.graphics.shapes import Drawing, Rect, String, Circle
+
+    def T(x):  # the built-in PDF fonts only know Latin-1: keep é, ö... and drop anything else; escape for Paragraph
+        s = "" if x is None else str(x)
+        try: s.encode("latin-1")
+        except UnicodeEncodeError: s = unicodedata.normalize("NFKD", s).encode("latin-1", "ignore").decode("latin-1")
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    def raw(x): return T(x).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+
+    NAVY, GOLD, SILVER, BRONZE = colors.HexColor("#0f172a"), colors.HexColor("#d4a017"), colors.HexColor("#94a3b8"), colors.HexColor("#b45309")
+    GREEN, RED, AMBER, SLATE, LIGHT, BLUE, PURPLE = (colors.HexColor(c) for c in ("#16a34a", "#dc2626", "#d97706", "#64748b", "#f1f5f9", "#2563eb", "#7c3aed"))
+    nm = (lambda n: str(n)) if full_names else short_name
+    meet = meet or "Gala"
+
+    d = df.copy()
+    for c in ("Swimmer", "Event", "Entry Time", "Achieved Time", "Coach Notes", "Placement", "Heat", "Lane", "Session"):
+        if c not in d.columns: d[c] = ""
+        d[c] = d[c].fillna("").astype(str)
+    ach_u, not_u = d["Achieved Time"].str.upper(), d["Coach Notes"].str.upper()
+    is_dq = ach_u.str.contains("DQ") | not_u.str.contains("DQ")
+    is_out = ach_u.str.contains("DNC|WD|WITHDRAWN|DNS") | not_u.str.contains("DNC|WD|WITHDRAWN|DNS")
+    is_done = (d["Achieved Time"].str.strip() != "") & ~ach_u.str.contains("DNC|WD|WITHDRAWN|DNS|DQ") & ~not_u.str.contains("DNC|WD|WITHDRAWN|DNS|DQ")
+    has_t = target_df is not None and not target_df.empty
+
+    faster, notfaster, odd, by_event = [], 0, 0, {}
+    medals = {"1st": [], "2nd": [], "3rd": []}
+    reg, cou, n_reg, n_cou = [], [], 0, 0
+    for i, r in d.iterrows():
+        evt = extract_standard_event(r["Event"]) or r["Event"]
+        pl = r["Placement"].strip()
+        for k in medals:
+            if pl.endswith(k) and not is_dq[i]: medals[k].append((nm(r["Swimmer"]), evt, r["Achieved Time"]))
+        if not is_done[i]: continue
+        ach, ent = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
+        bucket = by_event.setdefault(evt, [0, 0])
+        if ent and ach is not None and time_check(r["Achieved Time"], r["Entry Time"]): odd += 1
+        if ent and ach is not None and ach < ent and not time_check(r["Achieved Time"], r["Entry Time"]):
+            faster.append((ent - ach, nm(r["Swimmer"]), evt, r["Entry Time"], r["Achieved Time"])); bucket[0] += 1
+        else: notfaster += 1; bucket[1] += 1
+        if has_t and ach is not None:
+            m = target_df[(target_df["Gender"] == extract_gender(r["Event"])) & (target_df["Age"] == safe_int(r["Age"] if "Age" in d.columns else None, -1)) & (target_df["Event"].str.lower() == (extract_standard_event(r["Event"]) or "").lower())]
+            if not m.empty:
+                c_sec, r_sec = time_to_seconds(m.iloc[0].get("County_Time", "")), time_to_seconds(m.iloc[0].get("Regional_Time", ""))
+                if c_sec and ach <= c_sec: n_cou += 1
+                if r_sec and ach <= r_sec: n_reg += 1
+                if r_sec and ach <= r_sec and ent and ent > r_sec: reg.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("Regional_Time", "")))
+                elif c_sec and ach <= c_sec and ent and ent > c_sec: cou.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("County_Time", "")))
+    faster.sort(key=lambda x: -x[0])
+    total, n_done, n_dq, n_out = len(d), int(is_done.sum()), int(is_dq.sum()), int(is_out.sum())
+    n_rem = max(0, total - n_done - n_dq - n_out)
+    finished = min(total, n_done + n_dq + n_out)
+    n_fast = len(faster)
+
+    W = A4[0] - 2 * 18 * mm
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12, textColor=NAVY)
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=13, leading=16, spaceBefore=10, spaceAfter=5, keepWithNext=1)
+    small = ParagraphStyle("s", parent=base, fontSize=7.5, leading=10, textColor=SLATE)
+    cell = ParagraphStyle("c", parent=base, fontSize=8, leading=10)
+
+    story = []
+    band = Table([[Paragraph(f'<font color="white" size="20"><b>{T(meet)}</b></font><br/><font color="#cbd5e1" size="10">Team report &nbsp;|&nbsp; {datetime.now().strftime("%d %B %Y")}</font>', base)]], colWidths=[W], hAlign="LEFT")
+    band.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("LEFTPADDING", (0, 0), (-1, -1), 14), ("TOPPADDING", (0, 0), (-1, -1), 14), ("BOTTOMPADDING", (0, 0), (-1, -1), 14), ("LINEBELOW", (0, 0), (-1, -1), 4, GOLD)]))
+    story += [band, Spacer(1, 10)]
+
+    # headline tiles
+    tile_style = ParagraphStyle("t", parent=base, leading=15)
+    def tile(big, label, colour):
+        return Paragraph(f'<font size="22" color="{colour.hexval().replace("0x", "#")}"><b>{T(big)}</b></font><br/><font size="7" color="#64748b">{T(label)}</font>', ParagraphStyle("t2", parent=base, leading=25))
+    pct = lambda a, b: f"{int(a / b * 100)}%" if b else "-"
+    tiles = [tile(f"{finished}/{total}", "SWIMS FINISHED", NAVY), tile(f"{n_fast}", f"FASTER THAN ENTRY ({pct(n_fast, n_done)})", GREEN),
+             tile(f"{len(medals['1st'])}-{len(medals['2nd'])}-{len(medals['3rd'])}", "GOLD - SILVER - BRONZE", GOLD)]
+    if has_t: tiles.append(tile(f"{n_cou} / {n_reg}", "COUNTY / REGIONAL TIMES", PURPLE))
+    else: tiles.append(tile(f"{n_dq}", "DISQUALIFIED", RED))
+    tt = Table([tiles], colWidths=[W / 4] * 4, hAlign="LEFT")
+    tt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LIGHT), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")), ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.white),
+                            ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    story += [tt]
+
+    # chart 1: how the swims went (one stacked bar)
+    story.append(Paragraph("How the swims went", h2))
+    segs = [("Faster than entry", n_fast, GREEN), ("Not faster", notfaster, SLATE), ("Disqualified", n_dq, RED), ("Withdrawn / DNS", n_out, AMBER), ("Still to swim", n_rem, colors.HexColor("#cbd5e1"))]
+    dr = Drawing(W, 62)
+    x = 0
+    for label, n, col in segs:
+        if total and n:
+            w = W * n / total
+            dr.add(Rect(x, 30, w, 24, fillColor=col, strokeColor=colors.white, strokeWidth=1))
+            if w > 22: dr.add(String(x + w / 2, 38, str(n), fontName="Helvetica-Bold", fontSize=10, fillColor=colors.white if col != colors.HexColor("#cbd5e1") else NAVY, textAnchor="middle"))
+            x += w
+    lx = 0
+    for label, n, col in segs:
+        txt = f"{label} ({n})"
+        dr.add(Rect(lx, 8, 8, 8, fillColor=col, strokeColor=None)); dr.add(String(lx + 11, 9, txt, fontName="Helvetica", fontSize=7.5, fillColor=NAVY)); lx += 11 + 4.0 * len(txt) + 12
+    dr.hAlign = "LEFT"; story.append(dr)
+
+    # chart 2: medals
+    if any(medals.values()):
+        story.append(Paragraph("Medals", h2))
+        dm = Drawing(W, 70)
+        for k, (lab, col) in enumerate((("1st", GOLD), ("2nd", SILVER), ("3rd", BRONZE))):
+            cx = W / 6 + k * W / 3
+            dm.add(Circle(cx, 40, 26, fillColor=col, strokeColor=colors.white, strokeWidth=2))
+            dm.add(String(cx, 34, str(len(medals[lab])), fontName="Helvetica-Bold", fontSize=22, fillColor=colors.white, textAnchor="middle"))
+            dm.add(String(cx, 4, {"1st": "Gold", "2nd": "Silver", "3rd": "Bronze"}[lab], fontName="Helvetica-Bold", fontSize=9, fillColor=NAVY, textAnchor="middle"))
+        dm.hAlign = "LEFT"; story.append(dm)
+
+    # chart 3: biggest improvements
+    if faster:
+        top = faster[:8]
+        story.append(Paragraph("Biggest improvements on entry time (seconds faster)", h2))
+        dh = Drawing(W, 17 * len(top) + 4)
+        mx = max(g for g, *_ in top) or 1
+        lab_w, bar_max = 215, W - 215 - 50
+        for k, (g, who, evt, ent, ach) in enumerate(top):
+            y = 17 * (len(top) - 1 - k) + 4
+            dh.add(String(lab_w - 6, y + 3, T(f"{who} - {evt}")[:42], fontName="Helvetica", fontSize=8, fillColor=NAVY, textAnchor="end"))
+            dh.add(Rect(lab_w, y, max(2, bar_max * g / mx), 11, fillColor=GREEN, strokeColor=None))
+            dh.add(String(lab_w + max(2, bar_max * g / mx) + 4, y + 2.5, f"-{g:.2f}s", fontName="Helvetica-Bold", fontSize=8, fillColor=NAVY))
+        dh.hAlign = "LEFT"; story.append(dh)
+
+    # chart 4: by event type
+    ev = sorted(by_event.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:10]
+    if ev:
+        story.append(Paragraph("Faster than entry, by event", h2))
+        de = Drawing(W, 17 * len(ev) + 4)
+        mx = max(a + b for _, (a, b) in ev) or 1
+        lab_w, bar_max = 110, W - 110 - 60
+        for k, (evt, (a, b)) in enumerate(ev):
+            y = 17 * (len(ev) - 1 - k) + 4
+            de.add(String(lab_w - 6, y + 3, T(evt)[:24], fontName="Helvetica", fontSize=8, fillColor=NAVY, textAnchor="end"))
+            wa, wb = bar_max * a / mx, bar_max * b / mx
+            if a: de.add(Rect(lab_w, y, wa, 11, fillColor=GREEN, strokeColor=None))
+            if b: de.add(Rect(lab_w + wa, y, wb, 11, fillColor=colors.HexColor("#cbd5e1"), strokeColor=None))
+            de.add(String(lab_w + wa + wb + 4, y + 2.5, f"{a} of {a + b}", fontName="Helvetica", fontSize=8, fillColor=NAVY))
+        lg = Drawing(W, 14)
+        lg.add(Rect(lab_w, 3, 8, 8, fillColor=GREEN, strokeColor=None)); lg.add(String(lab_w + 12, 4, "faster than entry", fontName="Helvetica", fontSize=7.5, fillColor=NAVY))
+        lg.add(Rect(lab_w + 95, 3, 8, 8, fillColor=colors.HexColor("#cbd5e1"), strokeColor=None)); lg.add(String(lab_w + 107, 4, "not faster", fontName="Helvetica", fontSize=7.5, fillColor=NAVY))
+        de.hAlign = "LEFT"; lg.hAlign = "LEFT"; story += [de, lg]
+    if odd: story.append(Paragraph(f"{odd} logged time{'s are' if odd != 1 else ' is'} more than 25% away from the entry time and left out of the 'faster' figures: please check {'them' if odd != 1 else 'it'}.", small))
+
+    def table(head, rows, widths, hdr_colour=NAVY):
+        data = [[Paragraph(f'<font color="white"><b>{T(h)}</b></font>', cell) for h in head]] + [[Paragraph(T(c), cell) for c in row] for row in rows]
+        t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), hdr_colour), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT]), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                               ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LINEBELOW", (0, -1), (-1, -1), 0.5, colors.HexColor("#e2e8f0"))]))
+        return t
+
+    # page 2: the lists
+    story.append(PageBreak())
+    story.append(Paragraph("Medal winners", h2))
+    mrows = [(lab, who, evt, tm) for lab, key in (("Gold", "1st"), ("Silver", "2nd"), ("Bronze", "3rd")) for (who, evt, tm) in medals[key]]
+    story.append(table(["Medal", "Swimmer", "Event", "Time"], mrows, [55, 150, 200, W - 405]) if mrows else Paragraph("No official placements yet.", base))
+    story.append(Paragraph("New qualifying times (beat the standard today for the first time)", h2))
+    qrows = [("Regional", w, e, t, s) for (w, e, t, s) in reg] + [("County", w, e, t, s) for (w, e, t, s) in cou]
+    story.append(table(["Standard", "Swimmer", "Event", "Time", "Target"], qrows, [60, 130, 150, 90, W - 430]) if qrows else Paragraph("None yet." if has_t else "No target times loaded for this room.", base))
+    story.append(Paragraph("Disqualified and withdrawn", h2))
+    orows = [("DQ" if is_dq[i] else "Withdrawn / DNS", nm(r["Swimmer"]), extract_standard_event(r["Event"]) or r["Event"], f"Heat {r['Heat']} Lane {r['Lane']}") for i, r in d.iterrows() if is_dq[i] or is_out[i]]
+    story.append(table(["Result", "Swimmer", "Event", "Where"], orows, [80, 150, 175, W - 405], RED) if orows else Paragraph("None.", base))
+
+    # every swim
+    story.append(Paragraph("Every swim", h2))
+    d["_n"] = d["Swimmer"].str.lower(); d["_e"] = d["Event"].map(get_event_num)
+    rows = []
+    for i, r in d.sort_values(["_n", "_e"]).iterrows():
+        a, e = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
+        shown = "DQ" if is_dq[i] else ("DNS/WD" if is_out[i] else r["Achieved Time"])
+        diff = f"{'-' if a < e else '+'}{abs(a - e):.2f}" if (is_done[i] and a is not None and e) else ""
+        rows.append((nm(r["Swimmer"]), f"{get_event_num(r['Event']) if get_event_num(r['Event']) != 9999 else ''} {extract_standard_event(r['Event']) or r['Event']}".strip(), r["Entry Time"], shown, diff, r["Placement"].strip()[-3:] if (r["Placement"].strip()[-2:] in ("st", "nd", "rd") and not is_dq[i]) else ""))
+    story.append(table(["Swimmer", "Event", "Entry", "Time", "+/- s", "Place"], rows, [120, 150, 60, 65, 55, W - 450]))
+
+    def footer(canvas, doc):
+        canvas.saveState(); canvas.setFont("Helvetica", 7.5); canvas.setFillColor(SLATE)
+        canvas.drawString(18 * mm, 10 * mm, T(f"{meet} - team report"))
+        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
+        canvas.restoreState()
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm, title=f"{raw(meet)} - team report", author="Swim Gala Hub").build(story, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
+
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
@@ -2226,6 +2416,25 @@ elif page_selection == VIEW_SUMMARY:
                 st.warning(f"{_hl_odd} time{'s' if _hl_odd != 1 else ''} more than 25% away from the entry time {'were' if _hl_odd != 1 else 'was'} left out - check {'them' if _hl_odd != 1 else 'it'} in Coach Overview.")
             if not any(str(x).strip() for x in st.session_state["gala_df"].get("Placement", [])):
                 st.caption("No medals yet: open 'Official Results' in the sidebar and press 'Fetch & Publish Official Placements' once results are up.")
+
+        # --- PDF REPORT (print / share) ---
+        st.markdown("---")
+        st.markdown("### 📄 PDF report")
+        rp_full = st.toggle("Show full names (otherwise first name + initial)", value=False, key="report_full")
+        if st.button("📄 Create PDF report", key="make_report", use_container_width=True):
+            try:
+                st.session_state["report_pdf"] = (build_gala_report(st.session_state["gala_df"], st.session_state["target_df"], _meet, rp_full), rp_full)
+            except ImportError:
+                st.error("The PDF tool (reportlab) isn't installed on this app yet. Add 'reportlab' to requirements.txt and reboot the app.")
+            except Exception as _re:
+                st.error(f"Couldn't make the report: {_re}")
+        _rp = st.session_state.get("report_pdf")
+        if _rp:
+            if _rp[1] != rp_full:
+                st.info("You changed the names setting: tap Create PDF report again.")
+            else:
+                st.download_button("⬇️ Download PDF report", data=_rp[0], file_name=re.sub(r"[^A-Za-z0-9]+", "-", str(_meet or "gala")).strip("-").lower() + "-team-report.pdf", mime="application/pdf", use_container_width=True, key="dl_report")
+        st.caption("A printable team report: headline numbers, charts, medals, new qualifying times, DQs and every swim. Covers the whole gala (not the search filter) and opens in your phone's PDF viewer, where you can print or share it.")
     else: 
         render_empty_state()
 
