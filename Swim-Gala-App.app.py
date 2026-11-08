@@ -845,6 +845,28 @@ with st.sidebar.expander("🔐 Owner Tools"):
     admin_pin = st.text_input("Enter Owner PIN", type="password")
     if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
         st.success("Owner Access Granted")
+        if st.session_state.get("room_pin"):
+            _wpin = str(st.session_state["room_pin"])
+            _wn = len(st.session_state["gala_df"]) if not st.session_state["gala_df"].empty else 0
+            st.caption(f"Connected to room {_wpin} ({_wn} swims). Only this room is affected; other rooms are not touched.")
+            _wok = st.checkbox(f"Yes, delete room {_wpin}: all its swims, times and targets", key="wipe_room_confirm")
+            if st.button("🧹 Wipe current room", disabled=not _wok):
+                _wdone = False
+                try:
+                    _res = supabase.table("live_gala_data").delete().eq("room_pin", _wpin).execute()
+                    _gone = len(_res.data or [])
+                    supabase.table("target_times").delete().eq("room_pin", _wpin).execute()
+                    supabase.table("gala_settings").delete().eq("room_pin", _wpin).execute()
+                    if _gone == 0 and _wn > 0:
+                        st.error("Nothing was deleted. The database refused it or the room had already gone, so nothing has been changed here.")
+                    else:
+                        for _k in ("room_pin", "room_club", "pending_add", "_pending_club"): st.session_state.pop(_k, None)
+                        st.session_state["room_pin"] = None
+                        st.session_state["gala_df"] = pd.DataFrame()
+                        st.session_state["target_df"] = pd.DataFrame()
+                        _wdone = True
+                except Exception as e: st.error(f"Failed to wipe the room: {e}")
+                if _wdone: st.rerun()
         if st.button("🚨 Wipe All Cloud Rooms"):
             with st.spinner("Clearing database..."):
                 try:
