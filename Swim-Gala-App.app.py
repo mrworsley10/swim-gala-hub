@@ -687,6 +687,7 @@ else:
     if not st.session_state["gala_df"].empty and "id" not in st.session_state["gala_df"].columns:
         with st.sidebar.expander("🔎 Check import before uploading", expanded=True):
             _sum, _warn = import_report(st.session_state["gala_df"])
+            _warn = _warn + ([f"No swimmers found in: {', '.join(st.session_state['_pdf_empty_files'])}"] if st.session_state.get("_pdf_empty_files") else [])
             for _l in _sum: st.write(_l)
             if _warn:
                 for _w in _warn: st.warning(_w)
@@ -1234,16 +1235,26 @@ if input_method == "Web Link (URL)":
             except Exception as e: _load_box.error(f"Error: {e}")
 
 elif input_method == "Upload PDF":
-    up = _load_box.file_uploader("Upload PDF", type=["pdf"])
-    if up and _load_box.button("Process PDF"):
+    up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True)
+    if up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
+    if up and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with st.spinner("Processing..."):
-            with pdfplumber.open(up) as pdf:
-                lines = pdf_to_lines(pdf)
-            parsed_entries = parse_any_lines(lines, club_filter)
-            
+            empty_files = []
+            st.session_state.pop("_pdf_empty_files", None)
+            for _f in up:
+                try:
+                    with pdfplumber.open(_f) as pdf:
+                        lines = pdf_to_lines(pdf)
+                    got = parse_any_lines(lines, club_filter)
+                except Exception:
+                    got = []
+                if not got: empty_files.append(getattr(_f, "name", "file"))
+                parsed_entries.extend(got)
+
             if parsed_entries: 
                 st.session_state["gala_df"] = clean_import(parsed_entries)
                 st.session_state["room_pin"] = None
+                if empty_files: st.session_state["_pdf_empty_files"] = empty_files
                 st.rerun()
             else:
                 _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
