@@ -161,6 +161,13 @@ _CSS = """
     .kpi-sub { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
     .kpi-label { font-size: 0.75em; color: var(--muted) !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
     .kpi-h { margin: 18px 0 10px 0; color: var(--text-soft); font-size: 1.1rem; font-weight: 700; }
+    /* Tappable Team Summary tiles: the card is drawn as before and an invisible button is laid exactly over it */
+    [class*="st-key-tile_"] { position: relative; }
+    [class*="st-key-tile_"] .kpi-card { margin: 0; height: 100%; cursor: pointer; transition: transform 0.08s; }
+    [class*="st-key-tile_"]:active .kpi-card { transform: scale(0.97); }
+    [class*="st-key-tilebtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
+    [class*="st-key-tilebtn_"] > div, [class*="st-key-tilebtn_"] .stButton { height: 100%; }
+    [class*="st-key-tilebtn_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
     .kpi-progress { margin: 14px 0 4px 0; }
     .kpi-progress-text { color: var(--text-soft); font-size: 0.95rem; margin-bottom: 6px; }
 
@@ -233,6 +240,9 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
+        /* Summary tiles: two per row on a phone */
+        [class*="st-key-tilegrid_"] div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: wrap !important; gap: 8px !important; }
+        [class*="st-key-tilegrid_"] div[data-testid="stHorizontalBlock"] > div { flex: 0 0 calc(50% - 4px) !important; width: calc(50% - 4px) !important; min-width: 0 !important; }
         /* Slimmer header on phones so the Logger fits without scrolling */
         .app-header { padding: 8px 14px; margin-top: 0; margin-bottom: 8px; border-radius: 10px; border-bottom-width: 3px; }
         .app-header .view-title { font-size: 0.95rem; }
@@ -1637,6 +1647,97 @@ else:
     df_final = df
 
 
+# --- Team Summary: tappable tiles + the list behind each number ---
+def kpi_card_html(val, label, val_class="", colour=None, sub=""):
+    """The same card the Summary has always drawn (colour = a CSS variable name such as 'gold')."""
+    top = f' style="border-top-color: var(--{colour});"' if colour else ""
+    vcol = f' style="color: var(--{colour}) !important;"' if colour else ""
+    subh = f'<div class="kpi-sub">{sub}</div>' if sub else ""
+    return f'<div class="kpi-card"{top}><div class="kpi-val {val_class}"{vcol}>{val}</div><div class="kpi-label">{label}</div>{subh}</div>'
+
+def pick_summary_detail(name):
+    st.session_state["summary_detail"] = name
+
+def kpi_grid(group, tiles):
+    """A row of cards; tapping a card asks for its detail list (tiles = [(name, card html), ...])."""
+    with keyed_container(f"tilegrid_{group}"):
+        for col, (name, card) in zip(st.columns(len(tiles)), tiles):
+            with col:
+                with keyed_container(f"tile_{name}"):
+                    st.markdown(card, unsafe_allow_html=True)
+                    st.button("Details ›", key=f"tilebtn_{name}", on_click=pick_summary_detail, args=(name,), use_container_width=True)
+
+def _event_label(e):
+    n, std = get_event_num(e), extract_standard_event(e)
+    return f"{n} · {std}" if (n != 9999 and std) else (str(n) if n != 9999 else str(e))
+
+def summary_detail_table(key, df, county_list=(), regional_list=()):
+    """The swims behind one Team Summary tile -> (heading, note, DataFrame). Uses the same rules as the tile numbers."""
+    ach_u, not_u = df["Achieved Time"].astype(str).str.upper(), df["Coach Notes"].astype(str).str.upper()
+    is_dq = ach_u.str.contains("DQ") | not_u.str.contains("DQ")
+    is_out = ach_u.str.contains("DNC|WD|WITHDRAWN|DNS") | not_u.str.contains("DNC|WD|WITHDRAWN|DNS")
+    is_done = (df["Achieved Time"] != "") & (~ach_u.str.contains("DNC|WD|WITHDRAWN|DNS|DQ")) & (~not_u.str.contains("DNC|WD|WITHDRAWN|DNS|DQ"))
+    faster = df["Var vs Entry"].astype(str).str.startswith("✅")
+    plc = df["Placement"].fillna("") if "Placement" in df.columns else pd.Series("", index=df.index)
+
+    def frame(d, cols):
+        d = d.copy()
+        d["_s"] = pd.to_numeric(d["Session"], errors="coerce").fillna(0) if "Session" in d.columns else 0
+        d["_e"] = d["Event"].map(get_event_num)
+        d["_h"] = pd.to_numeric(d["Heat"], errors="coerce").fillna(0) if "Heat" in d.columns else 0
+        d["_l"] = pd.to_numeric(d["Lane"], errors="coerce").fillna(0) if "Lane" in d.columns else 0
+        d = d.sort_values(["_s", "_e", "_h", "_l"])
+        out = pd.DataFrame({"Swimmer": d["Swimmer"], "Event": d["Event"].map(_event_label)})
+        for c in cols:
+            if c == "Time": out["Time"] = d["Achieved Time"]
+            elif c == "Entry": out["Entry"] = d["Entry Time"]
+            elif c == "vs Entry": out["vs Entry"] = d["Var vs Entry"]
+            elif c in d.columns: out[c] = d[c]
+        return out.reset_index(drop=True)
+
+    if key == "done":
+        return "✅ Swims done", "", frame(df[is_done], ["Entry", "Time", "vs Entry"])
+    if key in ("faster", "pct"):
+        d = df[faster].copy()
+        d["_gain"] = d.apply(lambda r: (time_to_seconds(r.get("Achieved Time")) or 0) - (time_to_seconds(r.get("Entry Time")) or 0), axis=1)
+        d = d.sort_values("_gain")
+        out = pd.DataFrame({"Swimmer": d["Swimmer"], "Event": d["Event"].map(_event_label), "Entry": d["Entry Time"], "Time": d["Achieved Time"], "Faster by": d["Var vs Entry"].astype(str).str.replace("✅ -", "", regex=False)}).reset_index(drop=True)
+        done_n = int(is_done.sum())
+        note = f"{len(out)} of {done_n} finished swims were faster than their entry time ({int(len(out) / done_n * 100) if done_n else 0}%). Biggest gains first."
+        return ("⚡ Faster than entry" if key == "faster" else "📈 % faster than entry"), note, out
+    if key == "dq":
+        return "🔴 Disqualified", "", frame(df[is_dq], ["Session", "Heat", "Lane"])
+    if key == "out":
+        return "🚫 Withdrawn / did not start", "", frame(df[is_out], ["Session", "Heat", "Lane"])
+    if key == "rem":
+        return "⏳ Swims remaining", "In race order.", frame(df[~(is_done | is_dq | is_out)], ["Session", "Heat", "Lane", "Entry"])
+    if key in ("county", "regional"):
+        rows = county_list if key == "county" else regional_list
+        out = pd.DataFrame(rows, columns=["Swimmer", "Event", "Time", "Standard"]) if rows else pd.DataFrame(columns=["Swimmer", "Event", "Time", "Standard"])
+        out["Event"] = out["Event"].map(_event_label)
+        note = "Swims at or under the county time (includes regional)." if key == "county" else "Swims at or under the regional time."
+        return ("County times achieved" if key == "county" else "Regional times achieved"), note, out
+    if key in ("gold", "silver", "bronze"):
+        badge = {"gold": "🥇 1st", "silver": "🥈 2nd", "bronze": "🥉 3rd"}[key]
+        return f"{badge[:1]} {key.title()} medals", "", frame(df[plc == badge], ["Time"])
+    return "Details", "", pd.DataFrame()
+
+def _render_summary_detail(title, note, table):
+    st.subheader(title)
+    if note: st.caption(note)
+    if table.empty: st.info("Nothing here yet.")
+    else:
+        st.caption(f"{len(table)} swim{'s' if len(table) != 1 else ''}")
+        st.dataframe(table, hide_index=True, use_container_width=True)
+
+_st_dialog = getattr(st, "dialog", None)
+if _st_dialog:
+    @_st_dialog("Details")
+    def open_summary_detail(title, note, table): _render_summary_detail(title, note, table)
+else:
+    def open_summary_detail(title, note, table):  # older Streamlit: show it in an open panel instead of a pop-up window
+        with st.expander("Details", expanded=True): _render_summary_detail(title, note, table)
+
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
@@ -2026,6 +2127,7 @@ elif page_selection == VIEW_SUMMARY:
         county_achieved = 0
         regional_achieved = 0
         new_regional, new_county = [], []
+        county_list, regional_list = [], []
         
         if not st.session_state["target_df"].empty:
             for _, r in df_final.iterrows():
@@ -2043,8 +2145,12 @@ elif page_selection == VIEW_SUMMARY:
                         
                         got_county = bool(c_sec and ach_sec <= c_sec)
                         got_regional = bool(r_sec and ach_sec <= r_sec)
-                        if got_county: county_achieved += 1
-                        if got_regional: regional_achieved += 1
+                        if got_county:
+                            county_achieved += 1
+                            county_list.append((swimmer_name, r.get("Event", ""), r.get("Achieved Time"), match.iloc[0].get("County_Time", "")))
+                        if got_regional:
+                            regional_achieved += 1
+                            regional_list.append((swimmer_name, r.get("Event", ""), r.get("Achieved Time"), match.iloc[0].get("Regional_Time", "")))
                         # "Brand new" = they beat the standard today for the first time (entry time was slower).
                         # One line per swim: a regional time is also a county time, so only the higher one is listed.
                         if got_regional and ent_sec and ent_sec > r_sec:
@@ -2058,33 +2164,36 @@ elif page_selection == VIEW_SUMMARY:
         now_str = datetime.now().strftime("%H:%M")
         has_placements = bool((placements.astype(str).str.strip() != "").any())
 
-        # Medals only appear once official placements exist (a row of zeros reads as bad news)
-        medals_html = f"""<div class="kpi-h">🏅 Official Hardware</div>
-        <div class="kpi-container">
-            <div class="kpi-card" style="border-top-color: var(--gold);"><div class="kpi-val" style="color: var(--gold) !important;">{gold}</div><div class="kpi-label">🥇 GOLD MEDALS</div></div>
-            <div class="kpi-card" style="border-top-color: var(--silver);"><div class="kpi-val" style="color: var(--silver) !important;">{silver}</div><div class="kpi-label">🥈 SILVER MEDALS</div></div>
-            <div class="kpi-card" style="border-top-color: var(--bronze);"><div class="kpi-val" style="color: var(--bronze) !important;">{bronze}</div><div class="kpi-label">🥉 BRONZE MEDALS</div></div>
-        </div>""" if has_placements else ""
-
         st.markdown(f"""
         <div class="status-pill"><span class="status-dot">●</span> Live tracking active · {now_str}</div>
         <div class="kpi-progress"><div class="kpi-progress-text"><b>{finished}</b> of {total_swims} swims finished · {pct_finished}%</div><div class="prog"><div class="prog-fill" style="width: {pct_finished}%;"></div></div></div>
-        <div class="kpi-h">📊 General Metrics</div>
-        <div class="kpi-container">
-            <div class="kpi-card"><div class="kpi-val">{s_done}</div><div class="kpi-label">✅ SWIMS DONE</div></div>
-            <div class="kpi-card"><div class="kpi-val green">{pb_count}</div><div class="kpi-label">⚡ FASTER THAN ENTRY</div></div>
-            <div class="kpi-card"><div class="kpi-val green">{pb_rate}%</div><div class="kpi-label">📈 % FASTER THAN ENTRY</div></div>
-            <div class="kpi-card"><div class="kpi-val red">{dq}</div><div class="kpi-label">🔴 DISQUALIFIED</div></div>
-            <div class="kpi-card"><div class="kpi-val orange">{dnc}</div><div class="kpi-label">🚫 WITHDRAWN</div></div>
-            <div class="kpi-card"><div class="kpi-val">{s_rem}</div><div class="kpi-label">⏳ SWIMS REMAINING</div></div>
-        </div>
-        <div class="kpi-h">🎯 Target Metrics</div>
-        <div class="kpi-container">
-            <div class="kpi-card" style="border-top-color: var(--county);"><div class="kpi-val" style="color: var(--county) !important;">{county_achieved}</div><div class="kpi-label">COUNTY TIMES ACHIEVED</div><div class="kpi-sub">swims at or under the county time (includes regional)</div></div>
-            <div class="kpi-card" style="border-top-color: var(--regional);"><div class="kpi-val" style="color: var(--regional) !important;">{regional_achieved}</div><div class="kpi-label">REGIONAL TIMES ACHIEVED</div><div class="kpi-sub">swims at or under the regional time</div></div>
-        </div>
-        {medals_html}
+        <div class="kpi-h">📊 General Metrics <span style="font-weight:400;font-size:0.8rem;color:var(--muted);">· tap a tile for the list</span></div>
         """, unsafe_allow_html=True)
+        kpi_grid("general", [
+            ("done", kpi_card_html(s_done, "✅ SWIMS DONE")),
+            ("faster", kpi_card_html(pb_count, "⚡ FASTER THAN ENTRY", "green")),
+            ("pct", kpi_card_html(f"{pb_rate}%", "📈 % FASTER THAN ENTRY", "green")),
+            ("dq", kpi_card_html(dq, "🔴 DISQUALIFIED", "red")),
+            ("out", kpi_card_html(dnc, "🚫 WITHDRAWN", "orange")),
+            ("rem", kpi_card_html(s_rem, "⏳ SWIMS REMAINING")),
+        ])
+        st.markdown('<div class="kpi-h">🎯 Target Metrics</div>', unsafe_allow_html=True)
+        kpi_grid("target", [
+            ("county", kpi_card_html(county_achieved, "COUNTY TIMES ACHIEVED", colour="county", sub="swims at or under the county time (includes regional)")),
+            ("regional", kpi_card_html(regional_achieved, "REGIONAL TIMES ACHIEVED", colour="regional", sub="swims at or under the regional time")),
+        ])
+        # Medals only appear once official placements exist (a row of zeros reads as bad news)
+        if has_placements:
+            st.markdown('<div class="kpi-h">🏅 Official Hardware</div>', unsafe_allow_html=True)
+            kpi_grid("medals", [
+                ("gold", kpi_card_html(gold, "🥇 GOLD MEDALS", colour="gold")),
+                ("silver", kpi_card_html(silver, "🥈 SILVER MEDALS", colour="silver")),
+                ("bronze", kpi_card_html(bronze, "🥉 BRONZE MEDALS", colour="bronze")),
+            ])
+        _picked = st.session_state.pop("summary_detail", None)
+        if _picked:
+            _t, _n, _tbl = summary_detail_table(_picked, df_final, county_list, regional_list)
+            open_summary_detail(_t, _n, _tbl)
         
         # --- BRAND NEW QUALIFIERS FEED ---
         st.markdown("---")
