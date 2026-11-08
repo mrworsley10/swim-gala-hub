@@ -457,7 +457,10 @@ def save_room_club(pin, club):
     """Remember the club keyword with the room so later sessions and results default to it. Needs the optional
     gala_settings.club_keyword column; without it this quietly does nothing (the club is then only remembered while the page stays open)."""
     if not club or not str(club).strip(): return
-    try: supabase.table("gala_settings").upsert({"room_pin": str(pin), "announcement": "", "club_keyword": str(club).strip()}).execute()
+    try:
+        _ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
+        if _ex.data: supabase.table("gala_settings").update({"club_keyword": str(club).strip()}).eq("room_pin", str(pin)).execute()
+        else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "club_keyword": str(club).strip()}).execute()
     except Exception: pass
 
 def load_room_club(pin):
@@ -1392,6 +1395,9 @@ def finish_import(entries):
             return
         st.session_state["pending_add"] = new_df
         st.session_state["_pending_club"] = club_filter.strip()
+        if not st.session_state.get("room_club"):
+            st.session_state["room_club"] = club_filter.strip()
+            save_room_club(st.session_state["room_pin"], club_filter.strip())
     else:
         st.session_state["gala_df"] = new_df
         st.session_state["room_pin"] = None
