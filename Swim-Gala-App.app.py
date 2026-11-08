@@ -453,10 +453,8 @@ def import_report(df):
     if no_evt: warns.append(f"{no_evt} swims have no recognisable event number, so their session was guessed.")
     return summary, warns
 
-def create_room(df, gala_url=""):
-    pin = get_unique_pin()
-    if not pin:
-        return None, "Couldn't confirm that a free room PIN is available (connection problem?). Nothing was uploaded - please try again."
+def room_records(df, pin, gala_url=""):
+    """Database rows for a table of swims (used when creating a room and when adding to one)."""
     records = []
     for _, row in df.iterrows():
         records.append({
@@ -477,6 +475,13 @@ def create_room(df, gala_url=""):
             "in_marshalling": safe_bool(row.get("In Marshalling")),
             "official_placement": ""
         })
+    return records
+
+def create_room(df, gala_url=""):
+    pin = get_unique_pin()
+    if not pin:
+        return None, "Couldn't confirm that a free room PIN is available (connection problem?). Nothing was uploaded - please try again."
+    records = room_records(df, pin, gala_url)
     try:
         batch_size = 100
         for i in range(0, len(records), batch_size):
@@ -484,6 +489,35 @@ def create_room(df, gala_url=""):
         return pin, None
     except Exception as e:
         return None, str(e)
+
+def plan_add(room_df, new_df):
+    """Which swims from a new import are not in the room yet. A swimmer swims an event once, so a swim already in the room
+    (same swimmer + event number) is skipped even if its heat or lane differs; existing rows are never touched.
+    New rows take the room's own name for an event number. Returns (rows to add, number skipped)."""
+    if new_df is None or new_df.empty: return pd.DataFrame(), 0
+    key = lambda sw, ev: (str(sw).strip().lower(), _evt_no(ev) if _evt_no(ev) != -1 else str(ev).strip().lower())
+    have, names = set(), {}
+    if room_df is not None and not room_df.empty:
+        for sw, ev in zip(room_df["Swimmer"], room_df["Event"]):
+            have.add(key(sw, ev))
+            if _evt_no(ev) != -1: names.setdefault(_evt_no(ev), ev)
+    keep, skipped = [], 0
+    for _, r in new_df.iterrows():
+        if key(r["Swimmer"], r["Event"]) in have: skipped += 1; continue
+        r = r.copy()
+        if _evt_no(r["Event"]) != -1: r["Event"] = names.get(_evt_no(r["Event"]), r["Event"])
+        keep.append(r)
+    return (pd.DataFrame(keep).reset_index(drop=True) if keep else pd.DataFrame()), skipped
+
+def add_rows_to_room(pin, df, gala_url=""):
+    """Insert new swims into an existing room. Only inserts: nothing already in the room is changed. Returns an error text or None."""
+    try:
+        records = room_records(df, str(pin), gala_url)
+        for i in range(0, len(records), 100):
+            supabase.table("live_gala_data").insert(records[i:i+100]).execute()
+        return None
+    except Exception as e:
+        return str(e)
 
 def fetch_room(pin):
     try:
@@ -641,6 +675,8 @@ st.sidebar.header("☁️ Live Cloud Sync")
 
 if st.session_state.get("room_pin"):
     st.sidebar.success(f"🟢 Connected to Room: **{st.session_state['room_pin']}**")
+    _am = st.session_state.pop("_add_msg", None)
+    if _am: st.sidebar.success(_am)
     if st.sidebar.button("🔄 Refresh Live Data"):
         with st.spinner("Syncing latest data..."):
             st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
@@ -665,6 +701,37 @@ if st.session_state.get("room_pin"):
         _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
         else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
+
+    if st.session_state.get("pending_add") is not None:
+        with st.sidebar.expander("➕ Add to this room", expanded=True):
+            _pa = st.session_state["pending_add"]
+            _room_now = fetch_room(st.session_state["room_pin"])
+            _to_add, _skipped = plan_add(_room_now, _pa)
+            if _to_add.empty:
+                st.info(f"Nothing new to add: all {len(_pa)} swims read are already in the room." if len(_pa) else "No swims were read.")
+            else:
+                _evts = sorted({_evt_no(e) for e in _to_add["Event"] if _evt_no(e) != -1})
+                st.write(f"**{len(_to_add)} new swims** · {_to_add['Swimmer'].nunique()} swimmers" + (f" · events {_evts[0]}–{_evts[-1]}" if _evts else ""))
+                st.caption("Sessions: " + ", ".join(f"{int(k)} ({v})" for k, v in _to_add.groupby("Session").size().items()))
+            if _skipped: st.caption(f"{_skipped} swims already in the room were skipped (nothing there is changed).")
+            for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
+            _c1, _c2 = st.columns(2)
+            if not _to_add.empty and _c1.button(f"✅ Add {len(_to_add)}", key="confirm_add"):
+                _url = ""
+                if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
+                _err = add_rows_to_room(st.session_state["room_pin"], _to_add, _url)
+                if _err:
+                    st.error(f"Nothing was confirmed as added: {_err}")
+                else:
+                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                    st.session_state.pop("pending_add", None)
+                    st.session_state["_add_msg"] = f"Added {len(_to_add)} swims to the room. Other devices see them after 'Refresh Live Data'."
+                    st.session_state.pop("_pdf_empty_files", None)
+                    st.rerun()
+            if _c2.button("Cancel", key="cancel_add"):
+                st.session_state.pop("pending_add", None)
+                st.session_state.pop("_pdf_empty_files", None)
+                st.rerun()
 
     st.sidebar.markdown("---")
     with st.sidebar.expander("🎯 Room Target Times", expanded=False):
@@ -752,6 +819,8 @@ st.sidebar.divider()
 _load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
 club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington")
 input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
+if st.session_state.get("room_pin"):
+    _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
 # --- ROBUST FETCH FUNCTION ---
 def fetch_url_content(url):
@@ -1196,6 +1265,17 @@ if st.session_state.get("room_pin"):
         _pm = st.session_state.pop("_placement_msg", None)
         if _pm: getattr(st, _pm[0])(_pm[1])
 
+def finish_import(entries):
+    """End of every import. Normally the new gala replaces the one on screen; with 'Add to the connected room' ticked it is held
+    for a preview instead and the room is left alone."""
+    new_df = clean_import(entries)
+    if st.session_state.get("room_pin") and st.session_state.get("add_mode"):
+        st.session_state["pending_add"] = new_df
+    else:
+        st.session_state["gala_df"] = new_df
+        st.session_state["room_pin"] = None
+    st.rerun()
+
 parsed_entries = []
 if input_method == "Web Link (URL)":
     url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
@@ -1227,9 +1307,7 @@ if input_method == "Web Link (URL)":
                     except: continue
                 
                 if parsed_entries:
-                    st.session_state["gala_df"] = clean_import(parsed_entries)
-                    st.session_state["room_pin"] = None
-                    st.rerun()
+                    finish_import(parsed_entries)
                 else:
                     _load_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
             except Exception as e: _load_box.error(f"Error: {e}")
@@ -1252,10 +1330,8 @@ elif input_method == "Upload PDF":
                 parsed_entries.extend(got)
 
             if parsed_entries: 
-                st.session_state["gala_df"] = clean_import(parsed_entries)
-                st.session_state["room_pin"] = None
                 if empty_files: st.session_state["_pdf_empty_files"] = empty_files
-                st.rerun()
+                finish_import(parsed_entries)
             else:
                 _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
 
@@ -1266,9 +1342,7 @@ elif input_method == "Paste Text":
             parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
             
             if parsed_entries: 
-                st.session_state["gala_df"] = clean_import(parsed_entries)
-                st.session_state["room_pin"] = None
-                st.rerun()
+                finish_import(parsed_entries)
             else:
                 _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
