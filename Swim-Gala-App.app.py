@@ -1175,7 +1175,7 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                     links.extend([urljoin(gala_url, a['href']) for a in fsoup.find_all('a', href=True)])
                 except: continue
 
-        found = []
+        found, official = [], []
         target_club = club_keyword.strip().lower() if club_keyword else ""
 
         for link in set(links):
@@ -1231,6 +1231,11 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                                     else: badge = f"🏅 {place}th"
 
                                 found.append((evt_num, raw_stroke, swimmer_name, badge))
+                                m_t = re.search(r"\b(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})\b", row_text[m.end():])
+                                if m_t: official.append((evt_num, raw_stroke, swimmer_name, m_t.group(1)))
+                            else:
+                                m_dq = re.match(r"^\s*([A-Za-z\-'\s]+?)\s+\d{1,2}\s+.+?\s+(DQ|DNS|DNC|WD)\s*$", row_text)
+                                if m_dq: official.append((evt_num, raw_stroke, m_dq.group(1).strip(), m_dq.group(2)))
             except Exception as scrape_err: 
                 print(f"Scraper sub-link error: {scrape_err}")
                 continue
@@ -1240,6 +1245,8 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
         matched, to_update = match_placements(res.data or [], found)
         for badge, ids in to_update.items():
             safe_bulk_update(ids, "official_placement", badge)
+        try: st.session_state["_scrape_times"] = publish_official_times(room_pin, official) if official else None
+        except Exception as _te: st.session_state["_scrape_times"] = {"error": str(_te)}
         return matched, None
     except Exception as e: return 0, str(e)
 
@@ -1429,7 +1436,14 @@ if st.session_state.get("room_pin"):
             elif count == 0:
                 st.session_state["_placement_msg"] = ("warning", "No official medals were found yet. Check back when the club uploads results!")
             else:
-                st.session_state["_placement_msg"] = ("success", f"Successfully published placements for {count} races!")
+                _msg = f"Successfully published placements for {count} races!"
+                _ts = st.session_state.pop("_scrape_times", None)
+                if _ts and _ts.get("error"): _msg += f"\n\nOfficial times could not be updated: {_ts['error']}"
+                elif _ts:
+                    _msg += f"\n\nOfficial times: {_ts['filled']} filled in, {len(_ts['replaced'])} replaced a different logged result, {_ts['same']} already matched."
+                    if _ts["status"]: _msg += f" {_ts['status']} DQ/DNS/DNC set."
+                    if _ts["replaced"]: _msg += "\n\nReplaced (coach's result kept in Coach Notes): " + "; ".join(f"{n} (event {_get_ev(e)}): {o} → {w}" for n, e, o, w in _ts["replaced"][:12]) + (" ..." if len(_ts["replaced"]) > 12 else "")
+                st.session_state["_placement_msg"] = ("success", _msg)
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.rerun()
         st.markdown("**Or upload results PDFs**")
