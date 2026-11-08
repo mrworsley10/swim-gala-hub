@@ -433,6 +433,26 @@ def clean_import(entries):
     df["Event"] = [first_name.get(en, ev) if en != -1 else ev for en, ev in zip(df["_en"], df["Event"])]
     return df.drop(columns=["_en", "_has_time"]).reset_index(drop=True)
 
+def merge_same_swim_events(df):
+    """Some meets list the same race under two event numbers (e.g. the fastest eight of event 101 are repeated as event 111, with
+    the same entry times). The swimmer swims once, so keep only the lowest event number. A swim is treated as the same only when
+    session, swimmer, gender, distance + stroke AND the entry time are identical (swims with no entry time are never merged).
+    Returns (table, [(kept event, left-out event, number of swims)])."""
+    if df is None or df.empty: return df, []
+    d = df.copy()
+    d["_en"] = d["Event"].map(_evt_no)
+    d["_std"] = d["Event"].map(lambda e: (extract_standard_event(e) or "").lower())
+    d["_g"] = d["Event"].map(extract_gender)
+    et = d["Entry Time"].astype(str).str.strip().str.upper()
+    elig = (d["_en"] != -1) & (d["_std"] != "") & (~et.isin(["N/A", "", "NT", "S/T", "NONE", "NAN"]))
+    d["_k"] = list(zip(d["Session"], d["Swimmer"].astype(str).str.lower(), d["_std"], d["_g"], et))
+    d["_min"] = d[elig].groupby("_k")["_en"].transform("min")
+    drop = elig & (d["_en"] > d["_min"])
+    pairs = {}
+    for kept, gone in zip(d.loc[drop, "_min"], d.loc[drop, "_en"]): pairs[(int(kept), int(gone))] = pairs.get((int(kept), int(gone)), 0) + 1
+    out = d.loc[~drop].drop(columns=["_en", "_std", "_g", "_k", "_min"]).reset_index(drop=True)
+    return out, [(k, g, n) for (k, g), n in sorted(pairs.items(), key=lambda x: (x[0][1], x[0][0]))]
+
 def import_report(df):
     """Plain-language check of a freshly imported gala: (summary lines, warning lines)."""
     summary, warns = [], []
@@ -714,6 +734,8 @@ if st.session_state.get("room_pin"):
                 st.write(f"**{len(_to_add)} new swims** · {_to_add['Swimmer'].nunique()} swimmers" + (f" · events {_evts[0]}–{_evts[-1]}" if _evts else ""))
                 st.caption("Sessions: " + ", ".join(f"{int(k)} ({v})" for k, v in _to_add.groupby("Session").size().items()))
             if _skipped: st.caption(f"{_skipped} swims already in the room were skipped (nothing there is changed).")
+            for _k, _g, _n in (st.session_state.get("_import_merged") or []):
+                st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
             for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
             _c1, _c2 = st.columns(2)
             if not _to_add.empty and _c1.button(f"✅ Add {len(_to_add)}", key="confirm_add"):
@@ -755,6 +777,8 @@ else:
         with st.sidebar.expander("🔎 Check import before uploading", expanded=True):
             _sum, _warn = import_report(st.session_state["gala_df"])
             _warn = _warn + ([f"No swimmers found in: {', '.join(st.session_state['_pdf_empty_files'])}"] if st.session_state.get("_pdf_empty_files") else [])
+            for _k, _g, _n in (st.session_state.get("_import_merged") or []):
+                st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
             for _l in _sum: st.write(_l)
             if _warn:
                 for _w in _warn: st.warning(_w)
@@ -1315,7 +1339,8 @@ if st.session_state.get("room_pin"):
 def finish_import(entries):
     """End of every import. Normally the new gala replaces the one on screen; with 'Add to the connected room' ticked it is held
     for a preview instead and the room is left alone."""
-    new_df = clean_import(entries)
+    new_df, merged = merge_same_swim_events(clean_import(entries))
+    st.session_state["_import_merged"] = merged
     if st.session_state.get("room_pin") and st.session_state.get("add_mode"):
         st.session_state["pending_add"] = new_df
     else:
