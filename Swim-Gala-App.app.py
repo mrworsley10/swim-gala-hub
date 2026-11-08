@@ -1101,6 +1101,29 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
         return matched, None
     except Exception as e: return 0, str(e)
 
+if st.session_state.get("room_pin"):
+    with st.sidebar.expander("🏅 Official Results", expanded=False):
+        st.caption("Once results are published, fetch the official placements so medals show for your swimmers.")
+        if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
+            _gdf = st.session_state["gala_df"]
+            room_url = ""
+            if "gala_url" in _gdf.columns and not _gdf.empty and pd.notna(_gdf["gala_url"].iloc[0]):
+                room_url = str(_gdf["gala_url"].iloc[0]).strip()
+            if not room_url:
+                room_url = st.session_state.get("last_url", "")
+            with st.spinner("Scraping official placements from Sportsystems..."):
+                count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
+            if err:
+                st.session_state["_placement_msg"] = ("error", f"Sync error: {err}")
+            elif count == 0:
+                st.session_state["_placement_msg"] = ("warning", "No official medals were found yet. Check back when the club uploads results!")
+            else:
+                st.session_state["_placement_msg"] = ("success", f"Successfully published placements for {count} races!")
+                st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+            st.rerun()
+        _pm = st.session_state.pop("_placement_msg", None)
+        if _pm: getattr(st, _pm[0])(_pm[1])
+
 parsed_entries = []
 if input_method == "Web Link (URL)":
     url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
@@ -1676,7 +1699,7 @@ elif page_selection == VIEW_SUMMARY:
             if _hl_odd:
                 st.warning(f"{_hl_odd} time{'s' if _hl_odd != 1 else ''} more than 25% away from the entry time {'were' if _hl_odd != 1 else 'was'} left out - check {'them' if _hl_odd != 1 else 'it'} in Coach Overview.")
             if not any(str(x).strip() for x in st.session_state["gala_df"].get("Placement", [])):
-                st.caption("No medals yet: press 'Fetch & Publish Official Placements' in the TM tab once results are up.")
+                st.caption("No medals yet: open 'Official Results' in the sidebar and press 'Fetch & Publish Official Placements' once results are up.")
     else: 
         render_empty_state()
 
@@ -2101,33 +2124,6 @@ elif page_selection == VIEW_TM:
         if not action_items_exist:
             st.success("🎉 All active swimmers for this session have seen the coach and are in marshalling!")
 
-        st.divider()
-
-        # ---------------------------------------------------------
-        # 3. OFFICIAL RESULTS SYNC
-        # ---------------------------------------------------------
-        st.markdown("### 🏅 Official Results Sync")
-        if st.button("🔄 Fetch & Publish Official Placements"):
-            if st.session_state.get("room_pin"):
-                room_url = ""
-                if "gala_url" in df_final.columns and pd.notna(df_final["gala_url"].iloc[0]):
-                    room_url = str(df_final["gala_url"].iloc[0]).strip()
-                if not room_url:
-                    room_url = st.session_state.get("last_url", "")
-
-                with st.spinner("Scraping official placements from Sportsystems..."):
-                    count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
-                    if err:
-                        st.error(f"Sync error: {err}")
-                    elif count == 0:
-                        st.warning("No official medals were found yet. Check back when the club uploads results!")
-                    else:
-                        st.success(f"Successfully published placements for {count} races!")
-                        st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                        st.rerun()
-            else:
-                st.warning("Please connect to a live room first.")
-        
         st.divider()
 
         # ---------------------------------------------------------
