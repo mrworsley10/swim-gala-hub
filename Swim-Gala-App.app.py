@@ -1411,7 +1411,9 @@ def plan_official_times(room_rows, official):
             same += 1; continue
         notes = None
         if cur:
-            old_note = f"Coach logged {cur.upper()}" if cur.upper() in RES_STATUSES else f"Coach time {cur}"
+            # Worded without DQ / DNS / DNC / WD / WITHDRAWN: the Summary counts any note containing those as a DQ or withdrawal
+            _words = {"DQ": "disqualified", "DNS": "did not start", "DNC": "did not compete", "WD": "pulled out"}
+            old_note = f"Coach logged {_words[cur.upper()]}" if cur.upper() in RES_STATUSES else f"Coach time {cur}"
             existing = str(r.get("coach_notes") or "").strip()
             if existing.upper() in ("NAN", "NONE"): existing = ""
             notes = existing if old_note in existing else ((existing + "; " if existing else "") + old_note)
