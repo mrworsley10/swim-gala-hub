@@ -1172,7 +1172,8 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
     except Exception as e: return 0, str(e)
 
 # --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
-RES_ROW = re.compile(r"^(\d+)\s+(.+?)\s+(\d{1,2})\s+(.+?)\s+(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})(?:\s+\d+)?\s*$")
+RES_TIME = r"(?:\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})"
+RES_ROW = re.compile(r"^(\d+)\s+(.+?)\s+(\d{1,2})\s+(.+?)\s+(" + RES_TIME + r")(?:\s+\d+)?(?:\s+[\d:\.\|\s]*)?$")
 
 def placement_badge(place):
     if place == 1: return "🥇 1st"
@@ -1182,31 +1183,75 @@ def placement_badge(place):
     return f"🏅 {place}" + {1: "st", 2: "nd", 3: "rd"}.get(place % 10, "th")
 
 def parse_results_pdf_lines(lines, club_keyword=""):
-    """Rows like '16 Isla Perry 13 Warrington W 5:16.50 525' under a header with 'EVENT 223' and '400m IM'.
-    Returns [(event number, stroke text, swimmer name, badge, place)] in the form match_placements expects (plus the place).
-    Split-time lines and DQ rows (no place) are ignored."""
-    found, evt_num, stroke = [], "", ""
-    kw = club_keyword.strip().lower() if club_keyword else ""
+    """Official results PDFs from the Meet Centre: one event (header 'EVENT 400m IM' then the event number on its own line)
+    or a whole session. Returns [(event number, stroke text, swimmer name, badge, place)] for match_placements (plus the place).
+    - Normal events: the place in the results table.
+    - Events with A/B finals: the PDF's 'Combined A/B Final Classification' is what medals are given by, so that is used and the
+      separate A Final / B Final tables are ignored (a B-final '1st' is not a medal). A swimmer in both the Junior (16/Under) and
+      Open tables gets the better of the two places, so a junior medal is never missed.
+    - Swimmers who swam the heats of such an event but did not reach a final keep their heats place.
+    - Para 'Multi-Classification' tables, split times and rows with no place (DQ, DNC) are ignored."""
+    sections, cur = [], None
     for line in lines:
         t = line.strip()
         if not t: continue
-        m = re.search(r"EVENT\s+(\d+)\b", t, re.IGNORECASE)
-        if m and not RES_ROW.match(t): evt_num = m.group(1)
-        m = re.search(r"EVENT\s+(\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?)\s*$", t, re.IGNORECASE)
-        if m and not RES_ROW.match(t): stroke = m.group(1)
-        m = RES_ROW.match(t)
-        if not m or not evt_num: continue
-        place, name, _age, club = int(m.group(1)), m.group(2).strip(), m.group(3), m.group(4)
-        if kw and kw not in club.lower(): continue
-        found.append((evt_num, stroke, name, placement_badge(place), place))
+        if t.upper().startswith("COMBINED A/B FINAL CLASSIFICATION"):
+            cur = {"kind": "combined", "stroke": "", "evt": "", "final": "", "gender": "", "cls": "", "rows": []}; sections.append(cur); continue
+        m = re.match(r"^EVENT\s+(\d+m\s+.+)$", t, re.IGNORECASE)
+        if m:
+            cur = {"kind": "table", "stroke": m.group(1).strip(), "evt": "", "final": "", "gender": "", "cls": "", "rows": []}; sections.append(cur); continue
+        if cur is None: continue
+        if t.lower().startswith("multi-classification"):
+            cur = {"kind": "para", "stroke": "", "evt": "", "final": "", "gender": "", "cls": "", "rows": []}; sections.append(cur); continue
+        row = RES_ROW.match(t)
+        if row:
+            if cur["kind"] in ("table", "combined"): cur["rows"].append((int(row.group(1)), row.group(2).strip(), row.group(4), cur["cls"]))
+            continue
+        if cur["kind"] == "combined":
+            if re.match(r"^\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?$", t) and not cur["stroke"]: cur["stroke"] = t
+            elif re.match(r"^Junior\b", t, re.IGNORECASE): cur["cls"] = "Junior"
+            elif re.match(r"^Open\s*\(", t, re.IGNORECASE): cur["cls"] = "Open"
+            elif not cur["gender"] and re.match(r"^(Female|Male|Open/Male|Open/Female|Mixed)\b", t, re.IGNORECASE): cur["gender"] = t
+        elif cur["kind"] == "table":
+            mm = re.match(r"^(\d+)(?:\s+(A FINAL|B FINAL))?$", t, re.IGNORECASE)
+            if mm and not cur["evt"]: cur["evt"], cur["final"] = mm.group(1), (mm.group(2) or "").upper()
+            elif not cur["gender"] and re.match(r"^(Female|Male|Open/Male|Open/Female|Mixed|Open)$", t, re.IGNORECASE): cur["gender"] = t
+    kw = club_keyword.strip().lower() if club_keyword else ""
+    keep = lambda club: (not kw) or kw in club.lower()
+    std = lambda stroke: (extract_standard_event(stroke) or stroke).lower()
+    gen = lambda g: "F" if "female" in g.lower() else "M"
+    covered = {(std(c["stroke"]), gen(c["gender"])) for c in sections if c["kind"] == "combined"}
+    heat_evt, heat_rows, found = {}, {}, []
+    for sec in sections:
+        if sec["kind"] != "table" or sec["final"]: continue
+        key = (std(sec["stroke"]), gen(sec["gender"]))
+        if key in covered:
+            heat_evt.setdefault(key, sec["evt"]); heat_rows.setdefault(key, []).extend(sec["rows"])
+            continue
+        for place, name, club, _c in sec["rows"]:
+            if keep(club): found.append((sec["evt"], sec["stroke"], name, placement_badge(place), place))
+    for sec in sections:
+        if sec["kind"] != "combined": continue
+        best, club_of = {}, {}
+        for place, name, club, cls in sec["rows"]:
+            k = name.lower()
+            best[k] = min(best.get(k, 10**6), place); club_of[k] = (name, club)
+        ckey = (std(sec["stroke"]), gen(sec["gender"]))
+        evt = heat_evt.get(ckey, "")
+        for k, place in best.items():
+            name, club = club_of[k]
+            if keep(club): found.append((evt, sec["stroke"], name, placement_badge(place), place))
+        # swimmers who swam the heats but did not reach a final are not in the classification: use their heats place
+        for place, name, club, _c in heat_rows.get(ckey, []):
+            if name.lower() not in best and keep(club): found.append((evt, sec["stroke"], name, placement_badge(place), place))
     return found
 
-def publish_results_found(room_pin, found):
+def publish_results_found(room_pin, found, list_unmatched=True):
     """Match results to this room's swimmers and save the placements. Returns (matched count, unmatched [(name, event, place)])."""
     res = supabase.table("live_gala_data").select("id,swimmer,event,official_placement").eq("room_pin", str(room_pin)).execute()
     rows = res.data or []
     matched, to_update = match_placements(rows, [f[:4] for f in found])
-    unmatched = [(f[2], f[0], f[4]) for f in found if match_placements(rows, [f[:4]])[0] == 0]
+    unmatched = [(f[2], f[0], f[4]) for f in found if match_placements(rows, [f[:4]])[0] == 0] if list_unmatched else []
     for badge, ids in to_update.items():
         safe_bulk_update(ids, "official_placement", badge)
     return matched, unmatched
@@ -1254,9 +1299,11 @@ if st.session_state.get("room_pin"):
                 if not _found:
                     _kind = "warning"; _msgs.append("No placings found" + (f" for club '{club_filter}'." if club_filter else "."))
                 else:
-                    _matched, _unmatched = publish_results_found(st.session_state["room_pin"], _found)
+                    _matched, _unmatched = publish_results_found(st.session_state["room_pin"], _found, bool(club_filter and club_filter.strip()))
                     st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                     _msgs.insert(0, f"Published {_matched} placings from {len(_res_files)} PDF(s).")
+                    if not (club_filter and club_filter.strip()):
+                        _msgs.append("Tip: type your Club Keyword (e.g. Warrington) in Load Data Source first, and I will also list any of your swimmers who could not be matched.")
                     if _unmatched:
                         _kind = "warning"
                         _msgs.append(f"{len(_unmatched)} result(s) not matched to a swimmer in this gala: " + "; ".join(f"{n} (event {e}, place {p})" for n, e, p in _unmatched[:15]) + (" ..." if len(_unmatched) > 15 else ""))
