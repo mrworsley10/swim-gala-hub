@@ -1101,6 +1101,46 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
         return matched, None
     except Exception as e: return 0, str(e)
 
+# --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
+RES_ROW = re.compile(r"^(\d+)\s+(.+?)\s+(\d{1,2})\s+(.+?)\s+(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})(?:\s+\d+)?\s*$")
+
+def placement_badge(place):
+    if place == 1: return "🥇 1st"
+    if place == 2: return "🥈 2nd"
+    if place == 3: return "🥉 3rd"
+    if place % 100 in (11, 12, 13): return f"🏅 {place}th"
+    return f"🏅 {place}" + {1: "st", 2: "nd", 3: "rd"}.get(place % 10, "th")
+
+def parse_results_pdf_lines(lines, club_keyword=""):
+    """Rows like '16 Isla Perry 13 Warrington W 5:16.50 525' under a header with 'EVENT 223' and '400m IM'.
+    Returns [(event number, stroke text, swimmer name, badge, place)] in the form match_placements expects (plus the place).
+    Split-time lines and DQ rows (no place) are ignored."""
+    found, evt_num, stroke = [], "", ""
+    kw = club_keyword.strip().lower() if club_keyword else ""
+    for line in lines:
+        t = line.strip()
+        if not t: continue
+        m = re.search(r"EVENT\s+(\d+)\b", t, re.IGNORECASE)
+        if m and not RES_ROW.match(t): evt_num = m.group(1)
+        m = re.search(r"EVENT\s+(\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?)\s*$", t, re.IGNORECASE)
+        if m and not RES_ROW.match(t): stroke = m.group(1)
+        m = RES_ROW.match(t)
+        if not m or not evt_num: continue
+        place, name, _age, club = int(m.group(1)), m.group(2).strip(), m.group(3), m.group(4)
+        if kw and kw not in club.lower(): continue
+        found.append((evt_num, stroke, name, placement_badge(place), place))
+    return found
+
+def publish_results_found(room_pin, found):
+    """Match results to this room's swimmers and save the placements. Returns (matched count, unmatched [(name, event, place)])."""
+    res = supabase.table("live_gala_data").select("id,swimmer,event,official_placement").eq("room_pin", str(room_pin)).execute()
+    rows = res.data or []
+    matched, to_update = match_placements(rows, [f[:4] for f in found])
+    unmatched = [(f[2], f[0], f[4]) for f in found if match_placements(rows, [f[:4]])[0] == 0]
+    for badge, ids in to_update.items():
+        safe_bulk_update(ids, "official_placement", badge)
+    return matched, unmatched
+
 if st.session_state.get("room_pin"):
     with st.sidebar.expander("🏅 Official Results", expanded=False):
         st.caption("Once results are published, fetch the official placements so medals show for your swimmers.")
@@ -1120,6 +1160,37 @@ if st.session_state.get("room_pin"):
             else:
                 st.session_state["_placement_msg"] = ("success", f"Successfully published placements for {count} races!")
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+            st.rerun()
+        st.markdown("**Or upload results PDFs**")
+        st.caption("For meets where results are PDFs (one per event). Pick them all at once, or come back and add more later: placings add up, they don't replace each other. Uses the Club Keyword from Load Data Source.")
+        _res_files = st.file_uploader("Results PDFs", type=["pdf"], accept_multiple_files=True, key="results_pdfs")
+        if _res_files and st.button("🏅 Publish placements from PDFs", key="publish_results_pdfs"):
+            with st.spinner("Reading results..."):
+                _found, _bad = [], []
+                for _f in _res_files:
+                    try:
+                        with pdfplumber.open(_f) as _pdf:
+                            _lines = []
+                            for _pg in _pdf.pages:
+                                _t = _pg.extract_text()
+                                if _t: _lines.extend(_t.split("\n"))
+                        _got = parse_results_pdf_lines(_lines, club_filter)
+                        if not _got and not any(re.search(r"EVENT\s+\d+", _l, re.IGNORECASE) for _l in _lines): _bad.append(_f.name)
+                        _found.extend(_got)
+                    except Exception: _bad.append(_f.name)
+                _msgs, _kind = [], "success"
+                if _bad:
+                    _kind = "warning"; _msgs.append("Could not read as a results PDF: " + ", ".join(_bad))
+                if not _found:
+                    _kind = "warning"; _msgs.append("No placings found" + (f" for club '{club_filter}'." if club_filter else "."))
+                else:
+                    _matched, _unmatched = publish_results_found(st.session_state["room_pin"], _found)
+                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                    _msgs.insert(0, f"Published {_matched} placings from {len(_res_files)} PDF(s).")
+                    if _unmatched:
+                        _kind = "warning"
+                        _msgs.append(f"{len(_unmatched)} result(s) not matched to a swimmer in this gala: " + "; ".join(f"{n} (event {e}, place {p})" for n, e, p in _unmatched[:15]) + (" ..." if len(_unmatched) > 15 else ""))
+                st.session_state["_placement_msg"] = (_kind, "\n\n".join(_msgs))
             st.rerun()
         _pm = st.session_state.pop("_placement_msg", None)
         if _pm: getattr(st, _pm[0])(_pm[1])
