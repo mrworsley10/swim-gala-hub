@@ -1245,6 +1245,7 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
 
 # --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
 RES_TIME = r"(?:\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})"
+RES_STATUS = re.compile(r"^(.+?)\s+(\d{1,2})\s+(.+?)\s+(DQ|DNS|DNC|WD)$")
 RES_ROW = re.compile(r"^(\d+)\s+(.+?)\s+(\d{1,2})\s+(.+?)\s+(" + RES_TIME + r")(?:\s+\d+)?(?:\s+[\d:\.\|\s]*)?$")
 
 def placement_badge(place):
@@ -1254,7 +1255,7 @@ def placement_badge(place):
     if place % 100 in (11, 12, 13): return f"🏅 {place}th"
     return f"🏅 {place}" + {1: "st", 2: "nd", 3: "rd"}.get(place % 10, "th")
 
-def parse_results_pdf_lines(lines, club_keyword=""):
+def parse_results_pdf_lines(lines, club_keyword="", official=None):
     """Official results PDFs from the Meet Centre: one event (header 'EVENT 400m IM' then the event number on its own line)
     or a whole session. Returns [(event number, stroke text, swimmer name, badge, place)] for match_placements (plus the place).
     - Normal events: the place in the results table.
@@ -1262,7 +1263,10 @@ def parse_results_pdf_lines(lines, club_keyword=""):
       separate A Final / B Final tables are ignored (a B-final '1st' is not a medal). A swimmer in both the Junior (16/Under) and
       Open tables gets the better of the two places, so a junior medal is never missed.
     - Swimmers who swam the heats of such an event but did not reach a final keep their heats place.
-    - Para 'Multi-Classification' tables, split times and rows with no place (DQ, DNC) are ignored."""
+    - Para 'Multi-Classification' tables and split times are ignored.
+    If a list is passed as `official`, the official result of each club swimmer is also added to it as
+    (event number, stroke text, swimmer name, value) where value is the time ('5:16.50') or DQ / DNS / DNC / WD. A swimmer
+    who swam heats and a final gets the heat time (the heat swim is the one kept in the room); final-table rows are ignored."""
     sections, cur = [], None
     for line in lines:
         t = line.strip()
@@ -1277,7 +1281,11 @@ def parse_results_pdf_lines(lines, club_keyword=""):
             cur = {"kind": "para", "stroke": "", "evt": "", "final": "", "gender": "", "cls": "", "rows": []}; sections.append(cur); continue
         row = RES_ROW.match(t)
         if row:
-            if cur["kind"] in ("table", "combined"): cur["rows"].append((int(row.group(1)), row.group(2).strip(), row.group(4), cur["cls"]))
+            if cur["kind"] in ("table", "combined"): cur["rows"].append((int(row.group(1)), row.group(2).strip(), row.group(4), cur["cls"], row.group(5)))
+            continue
+        st_row = RES_STATUS.match(t)
+        if st_row and cur["kind"] == "table":
+            cur.setdefault("status", []).append((st_row.group(1).strip(), st_row.group(3), st_row.group(4)))
             continue
         if cur["kind"] == "combined":
             if re.match(r"^\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?$", t) and not cur["stroke"]: cur["stroke"] = t
@@ -1300,23 +1308,99 @@ def parse_results_pdf_lines(lines, club_keyword=""):
         if key in covered:
             heat_evt.setdefault(key, sec["evt"]); heat_rows.setdefault(key, []).extend(sec["rows"])
             continue
-        for place, name, club, _c in sec["rows"]:
-            if keep(club): found.append((sec["evt"], sec["stroke"], name, placement_badge(place), place))
+        for place, name, club, _c, _t in sec["rows"]:
+            if keep(club):
+                found.append((sec["evt"], sec["stroke"], name, placement_badge(place), place))
+                if official is not None: official.append((sec["evt"], sec["stroke"], name, _t))
     for sec in sections:
         if sec["kind"] != "combined": continue
-        best, club_of = {}, {}
-        for place, name, club, cls in sec["rows"]:
+        best, club_of, ctime = {}, {}, {}
+        for place, name, club, cls, _t in sec["rows"]:
             k = name.lower()
+            if place < best.get(k, 10**6): ctime[k] = _t
             best[k] = min(best.get(k, 10**6), place); club_of[k] = (name, club)
         ckey = (std(sec["stroke"]), gen(sec["gender"]))
         evt = heat_evt.get(ckey, "")
+        heat_time = {name.lower(): _t for _p, name, _club, _c, _t in heat_rows.get(ckey, [])}
         for k, place in best.items():
             name, club = club_of[k]
-            if keep(club): found.append((evt, sec["stroke"], name, placement_badge(place), place))
+            if keep(club):
+                found.append((evt, sec["stroke"], name, placement_badge(place), place))
+                if official is not None: official.append((evt, sec["stroke"], name, heat_time.get(k, ctime.get(k, ""))))
         # swimmers who swam the heats but did not reach a final are not in the classification: use their heats place
-        for place, name, club, _c in heat_rows.get(ckey, []):
-            if name.lower() not in best and keep(club): found.append((evt, sec["stroke"], name, placement_badge(place), place))
+        for place, name, club, _c, _t in heat_rows.get(ckey, []):
+            if name.lower() not in best and keep(club):
+                found.append((evt, sec["stroke"], name, placement_badge(place), place))
+                if official is not None: official.append((evt, sec["stroke"], name, _t))
+    if official is not None:
+        for sec in sections:
+            if sec["kind"] != "table" or sec["final"]: continue
+            for name, club, status in sec.get("status", []):
+                if keep(club): official.append((sec["evt"], sec["stroke"], name, status))
     return found
+
+RES_STATUSES = ("DQ", "DNS", "DNC", "WD")
+
+def match_results_rows(room_rows, found):
+    """Same matching rule as match_placements (exact first + last name and event number; the stroke is used only if the results line has no event number), but returns
+    [(room row, value)] for found = [(event number, stroke text, swimmer name, value)]. Each room row is used once."""
+    prepared = []
+    for r in room_rows:
+        t = _name_tokens(r.get("swimmer", ""))
+        if len(t) >= 2: prepared.append((r, t[0], t[-1], get_event_num(r.get("event", "")), (extract_standard_event(r.get("event", "")) or "").lower()))
+    out, seen = [], set()
+    for evt_num, raw_stroke, swimmer_name, value in found:
+        t = _name_tokens(swimmer_name)
+        if len(t) < 2 or not value: continue
+        first, last = t[0], t[-1]
+        stroke = (extract_standard_event(raw_stroke) or "").lower()
+        hits = [r for (r, f, l, en, es) in prepared if f == first and l == last and evt_num and str(en) == str(evt_num)]
+        if not hits and stroke and not evt_num: hits = [r for (r, f, l, en, es) in prepared if f == first and l == last and es == stroke]  # stroke only when the results line has no event number: a time must never land on another session's swim
+        for r in hits:
+            if r["id"] in seen: continue
+            seen.add(r["id"]); out.append((r, value))
+    return out
+
+def plan_official_times(room_rows, official):
+    """Decide what the official results change. Returns (updates, summary). updates = [(id, new achieved time, new coach notes or None)].
+    - nothing logged yet: the official time (or DQ/DNS) is filled in
+    - a different result already logged: the official one replaces it and the coach's is kept in the Coach Notes
+    - the same result: nothing changes (so re-uploading the same PDF is harmless)"""
+    updates, filled, replaced, dqs, same = [], 0, [], 0, 0
+    for r, v in match_results_rows(room_rows, official):
+        v = str(v).strip()
+        new = v.upper() if v.upper() in RES_STATUSES else format_time_input(v)
+        cur = str(r.get("achieved_time") or "").strip()
+        if cur.upper() in ("NAN", "NONE"): cur = ""
+        a, b = time_to_seconds(cur), time_to_seconds(new)
+        if cur.upper() == new.upper() or (a is not None and b is not None and abs(a - b) < 0.005):
+            same += 1; continue
+        notes = None
+        if cur:
+            old_note = f"Coach logged {cur.upper()}" if cur.upper() in RES_STATUSES else f"Coach time {cur}"
+            existing = str(r.get("coach_notes") or "").strip()
+            if existing.upper() in ("NAN", "NONE"): existing = ""
+            notes = existing if old_note in existing else ((existing + "; " if existing else "") + old_note)
+            replaced.append((r.get("swimmer", ""), r.get("event", ""), cur, new))
+        else: filled += 1
+        if new in RES_STATUSES: dqs += 1
+        updates.append((r["id"], new, notes))
+    return updates, {"filled": filled, "replaced": replaced, "status": dqs, "same": same}
+
+def publish_official_times(room_pin, official):
+    """Save official times / DQs from results PDFs to the room's swims (see plan_official_times). Returns the summary."""
+    res = supabase.table("live_gala_data").select("id,swimmer,event,achieved_time,coach_notes").eq("room_pin", str(room_pin)).execute()
+    updates, summary = plan_official_times(res.data or [], official)
+    by_value = {}
+    for _id, new, _n in updates: by_value.setdefault(new, []).append(_id)
+    for new, ids in by_value.items(): safe_bulk_update(ids, "achieved_time", new)
+    for _id, _new, notes in updates:
+        if notes is not None: safe_update_db(_id, "coach_notes", notes, quiet=True)
+    return summary
+
+def _get_ev(e):
+    n = get_event_num(e)
+    return n if n != 9999 else e
 
 def publish_results_found(room_pin, found, list_unmatched=True):
     """Match results to this room's swimmers and save the placements. Returns (matched count, unmatched [(name, event, place)])."""
@@ -1349,11 +1433,11 @@ if st.session_state.get("room_pin"):
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.rerun()
         st.markdown("**Or upload results PDFs**")
-        st.caption("For meets where results are PDFs (one per event). Pick them all at once, or come back and add more later: placings add up, they don't replace each other. Uses the Club Keyword from Load Data Source.")
+        st.caption("For meets where results are PDFs (one per event or one per session). Pick them all at once, or come back and add more later: placings add up, they don't replace each other. Official times and DQs are filled in too; if a coach logged something different, the official result replaces it and the coach's is kept in the Coach Notes. Uses the Club Keyword from Load Data Source.")
         _res_files = st.file_uploader("Results PDFs", type=["pdf"], accept_multiple_files=True, key="results_pdfs")
-        if _res_files and st.button("🏅 Publish placements from PDFs", key="publish_results_pdfs"):
+        if _res_files and st.button("🏅 Publish placements & times from PDFs", key="publish_results_pdfs"):
             with st.spinner("Reading results..."):
-                _found, _bad = [], []
+                _found, _bad, _official = [], [], []
                 for _f in _res_files:
                     try:
                         with pdfplumber.open(_f) as _pdf:
@@ -1361,19 +1445,29 @@ if st.session_state.get("room_pin"):
                             for _pg in _pdf.pages:
                                 _t = _pg.extract_text()
                                 if _t: _lines.extend(_t.split("\n"))
-                        _got = parse_results_pdf_lines(_lines, club_filter)
+                        _got = parse_results_pdf_lines(_lines, club_filter, _official)
                         if not _got and not any(re.search(r"EVENT\s+\d+", _l, re.IGNORECASE) for _l in _lines): _bad.append(_f.name)
                         _found.extend(_got)
                     except Exception: _bad.append(_f.name)
                 _msgs, _kind = [], "success"
                 if _bad:
                     _kind = "warning"; _msgs.append("Could not read as a results PDF: " + ", ".join(_bad))
-                if not _found:
+                if not _found and not _official:
                     _kind = "warning"; _msgs.append("No placings found" + (f" for club '{club_filter}'." if club_filter else "."))
                 else:
                     _matched, _unmatched = publish_results_found(st.session_state["room_pin"], _found, bool(club_filter and club_filter.strip()))
                     st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                     _msgs.insert(0, f"Published {_matched} placings from {len(_res_files)} PDF(s).")
+                    try:
+                        _ts = publish_official_times(st.session_state["room_pin"], _official)
+                        st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                        _line = f"Official times: {_ts['filled']} filled in, {len(_ts['replaced'])} replaced a different logged result, {_ts['same']} already matched."
+                        if _ts["status"]: _line += f" {_ts['status']} DQ/DNS/DNC set."
+                        _msgs.insert(1, _line)
+                        if _ts["replaced"]:
+                            _msgs.insert(2, "Replaced (coach's result kept in Coach Notes): " + "; ".join(f"{n} (event {_get_ev(e)}): {o} → {w}" for n, e, o, w in _ts["replaced"][:12]) + (" ..." if len(_ts["replaced"]) > 12 else ""))
+                    except Exception as _e:
+                        _kind = "warning"; _msgs.insert(1, f"Placings saved, but official times could not be updated: {_e}")
                     if not (club_filter and club_filter.strip()):
                         _msgs.append("Tip: type your Club Keyword (e.g. Warrington) in Load Data Source first, and I will also list any of your swimmers who could not be matched.")
                     if _unmatched:
