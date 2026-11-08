@@ -1234,8 +1234,10 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                                 m_t = re.search(r"\b(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})\b", row_text[m.end():])
                                 if m_t: official.append((evt_num, raw_stroke, swimmer_name, m_t.group(1)))
                             else:
-                                m_dq = re.match(r"^\s*([A-Za-z\-'\s]+?)\s+\d{1,2}\s+.+?\s+(DQ|DNS|DNC|WD)\s*$", row_text)
-                                if m_dq: official.append((evt_num, raw_stroke, m_dq.group(1).strip(), m_dq.group(2)))
+                                # a row with no place: the DQ / DNS / DNC / WD word can be in the time cell (or before the name)
+                                m_tok = re.search(r"\b(DQ|DNS|DNC|WD)\b", row_text)
+                                m_nm = re.match(r"^\s*(?:(?:DQ|DNS|DNC|WD)\s+)?([^\d]+?)\s+\d{1,2}\b", row_text) if m_tok else None
+                                if m_nm: official.append((evt_num, raw_stroke, m_nm.group(1).strip(), m_tok.group(1)))
             except Exception as scrape_err: 
                 print(f"Scraper sub-link error: {scrape_err}")
                 continue
@@ -1245,7 +1247,10 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
         matched, to_update = match_placements(res.data or [], found)
         for badge, ids in to_update.items():
             safe_bulk_update(ids, "official_placement", badge)
-        try: st.session_state["_scrape_times"] = publish_official_times(room_pin, official) if official else None
+        try:
+            _sum = publish_official_times(room_pin, official) if official else None
+            if _sum is not None: _sum["status_seen"] = sum(1 for _o in official if _o[3] in RES_STATUSES)
+            st.session_state["_scrape_times"] = _sum
         except Exception as _te: st.session_state["_scrape_times"] = {"error": str(_te)}
         return matched, None
     except Exception as e: return 0, str(e)
@@ -1441,7 +1446,7 @@ if st.session_state.get("room_pin"):
                 if _ts and _ts.get("error"): _msg += f"\n\nOfficial times could not be updated: {_ts['error']}"
                 elif _ts:
                     _msg += f"\n\nOfficial times: {_ts['filled']} filled in, {len(_ts['replaced'])} replaced a different logged result, {_ts['same']} already matched."
-                    if _ts["status"]: _msg += f" {_ts['status']} DQ/DNS/DNC set."
+                    _msg += f" DQ/DNS rows read from the pages: {_ts.get('status_seen', 0)}" + (f" ({_ts['status']} set)." if _ts["status"] else ".")
                     if _ts["replaced"]: _msg += "\n\nReplaced (coach's result kept in Coach Notes): " + "; ".join(f"{n} (event {_get_ev(e)}): {o} → {w}" for n, e, o, w in _ts["replaced"][:12]) + (" ..." if len(_ts["replaced"]) > 12 else "")
                 st.session_state["_placement_msg"] = ("success", _msg)
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
@@ -1799,7 +1804,6 @@ if page_selection == VIEW_LOGGER:
                         st.session_state[notes_key] = new_notes
                         
                     st.session_state[time_key] = formatted_time
-                    st.toast("Saved ✓")
 
             def on_time_change():
                 update_race_time(original_id, st.session_state[time_key])
@@ -1849,7 +1853,6 @@ if page_selection == VIEW_LOGGER:
                 st.session_state["gala_df"].loc[mask, "Coach Notes"] = new
                 safe_update_db(original_id, "coach_notes", new)
                 st.session_state[notes_key] = new
-                st.toast("Saved ✓")
 
             with st.expander("📝 Add Coach Notes"):
                 with keyed_container("notes_grid"):
@@ -1965,7 +1968,6 @@ elif page_selection == VIEW_OVERVIEW:
                     # Force the PB math to recalculate and display instantly
                     if grid_changes:
                         st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
-                        st.toast("Saved ✓")
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
     else:
@@ -2564,7 +2566,6 @@ elif page_selection == VIEW_TM:
                             tm_changes = True
                 if tm_changes:
                     st.session_state["last_edit_evt"] = f"tm_{active_session}_{event}"
-                    st.toast("Saved ✓")
                     st.session_state['redraw_counter'] += 1
                     st.rerun()
 
