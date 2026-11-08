@@ -1779,8 +1779,8 @@ def build_gala_report(df, target_df, meet="", full_names=False):
     for i, r in d.iterrows():
         evt = extract_standard_event(r["Event"]) or r["Event"]
         pl = r["Placement"].strip()
-        for k in medals:
-            if pl.endswith(k) and not is_dq[i]: medals[k].append((nm(r["Swimmer"]), evt, r["Achieved Time"]))
+        _medal = {"🥇 1st": "1st", "🥈 2nd": "2nd", "🥉 3rd": "3rd"}.get(pl)  # exactly 1st / 2nd / 3rd: 21st, 22nd, 23rd... are not medals
+        if _medal and not is_dq[i]: medals[_medal].append((nm(r["Swimmer"]), evt, r["Achieved Time"]))
         if not is_done[i]: continue
         ach, ent = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
         bucket = by_event.setdefault(evt, [0, 0])
@@ -1916,7 +1916,7 @@ def build_gala_report(df, target_df, meet="", full_names=False):
         a, e = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
         shown = "DQ" if is_dq[i] else ("DNS/WD" if is_out[i] else r["Achieved Time"])
         diff = f"{'-' if a < e else '+'}{abs(a - e):.2f}" if (is_done[i] and a is not None and e) else ""
-        rows.append((nm(r["Swimmer"]), f"{get_event_num(r['Event']) if get_event_num(r['Event']) != 9999 else ''} {extract_standard_event(r['Event']) or r['Event']}".strip(), r["Entry Time"], shown, diff, r["Placement"].strip()[-3:] if (r["Placement"].strip()[-2:] in ("st", "nd", "rd") and not is_dq[i]) else ""))
+        rows.append((nm(r["Swimmer"]), f"{get_event_num(r['Event']) if get_event_num(r['Event']) != 9999 else ''} {extract_standard_event(r['Event']) or r['Event']}".strip(), r["Entry Time"], shown, diff, "" if is_dq[i] else re.sub(r"^[^0-9]+", "", r["Placement"].strip())))
     story.append(table(["Swimmer", "Event", "Entry", "Time", "+/- s", "Place"], rows, [120, 150, 60, 65, 55, W - 450]))
 
     def footer(canvas, doc):
