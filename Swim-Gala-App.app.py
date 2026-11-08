@@ -160,6 +160,8 @@ _CSS = """
     .kpi-val.orange { color: var(--warn) !important; }
     .kpi-sub { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
     .kpi-label { font-size: 0.75em; color: var(--muted) !important; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+    /* a button that cannot be pressed (first / last race) must look switched off */
+    .st-key-nav_row button:disabled { background: var(--surface, #1e293b) !important; color: var(--muted, #94a3b8) !important; border: 1px solid var(--border, #475569) !important; opacity: 0.7; }
     .kpi-h { margin: 18px 0 10px 0; color: var(--text-soft); font-size: 1.1rem; font-weight: 700; }
     /* Tappable Team Summary tiles: the card is drawn as before and an invisible button is laid exactly over it */
     [class*="st-key-tile_"] { position: relative; }
@@ -2025,11 +2027,11 @@ if page_selection == VIEW_LOGGER:
             search_info_slot.markdown(f"""<div class="race-count">{count_text}{filter_tag}{unsaved_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
 
             _nxt_i = st.session_state.race_idx + 1
-            next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ➡️" if _nxt_i < len(live_races) else "Next Swimmer ➡️"
+            next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ➡️" if _nxt_i < len(live_races) else "🏁 Last race"
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
                 with nav1:
-                    if st.button("⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
+                    if st.button("🏁 First race" if st.session_state.race_idx == 0 else "⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
                         st.session_state.race_idx -= 1
                         st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
                         st.rerun()
