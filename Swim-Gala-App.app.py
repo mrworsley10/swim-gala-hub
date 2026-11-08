@@ -737,40 +737,6 @@ if st.session_state.get("room_pin"):
         if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
         else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
 
-    if st.session_state.get("pending_add") is not None:
-        with st.sidebar.expander("➕ Add to this room", expanded=True):
-            _pa = st.session_state["pending_add"]
-            _room_now = fetch_room(st.session_state["room_pin"])
-            _to_add, _skipped = plan_add(_room_now, _pa)
-            if _to_add.empty:
-                st.info(f"Nothing new to add: all {len(_pa)} swims read are already in the room." if len(_pa) else "No swims were read.")
-            else:
-                _evts = sorted({_evt_no(e) for e in _to_add["Event"] if _evt_no(e) != -1})
-                st.write(f"**{len(_to_add)} new swims** · {_to_add['Swimmer'].nunique()} swimmers" + (f" · events {_evts[0]}–{_evts[-1]}" if _evts else ""))
-                st.caption("Sessions: " + ", ".join(f"{int(k)} ({v})" for k, v in _to_add.groupby("Session").size().items()))
-            if st.session_state.get("_pending_club"): st.caption(f"Club keyword used: {st.session_state['_pending_club']}")
-            if _skipped: st.caption(f"{_skipped} swims already in the room were skipped (nothing there is changed).")
-            for _k, _g, _n in (st.session_state.get("_import_merged") or []):
-                st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
-            for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
-            _c1, _c2 = st.columns(2)
-            if not _to_add.empty and _c1.button(f"✅ Add {len(_to_add)}", key="confirm_add"):
-                _url = ""
-                if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
-                _err = add_rows_to_room(st.session_state["room_pin"], _to_add, _url)
-                if _err:
-                    st.error(f"Nothing was confirmed as added: {_err}")
-                else:
-                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                    st.session_state.pop("pending_add", None)
-                    st.session_state["_add_msg"] = f"Added {len(_to_add)} swims to the room. Other devices see them after 'Refresh Live Data'."
-                    st.session_state.pop("_pdf_empty_files", None)
-                    st.rerun()
-            if _c2.button("Cancel", key="cancel_add"):
-                st.session_state.pop("pending_add", None)
-                st.session_state.pop("_pdf_empty_files", None)
-                st.rerun()
-
     st.sidebar.markdown("---")
     with st.sidebar.expander("🎯 Room Target Times", expanded=False):
         if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
@@ -882,6 +848,41 @@ with st.sidebar.expander("🔐 Owner Tools"):
 st.sidebar.divider()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+# Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
+if st.session_state.get("room_pin"):
+    if st.session_state.get("pending_add") is not None:
+        with st.sidebar.expander("➕ Add to this room", expanded=True):
+            _pa = st.session_state["pending_add"]
+            _room_now = fetch_room(st.session_state["room_pin"])
+            _to_add, _skipped = plan_add(_room_now, _pa)
+            if _to_add.empty:
+                st.info(f"Nothing new to add: all {len(_pa)} swims read are already in the room." if len(_pa) else "No swims were read.")
+            else:
+                _evts = sorted({_evt_no(e) for e in _to_add["Event"] if _evt_no(e) != -1})
+                st.write(f"**{len(_to_add)} new swims** · {_to_add['Swimmer'].nunique()} swimmers" + (f" · events {_evts[0]}–{_evts[-1]}" if _evts else ""))
+                st.caption("Sessions: " + ", ".join(f"{int(k)} ({v})" for k, v in _to_add.groupby("Session").size().items()))
+            if st.session_state.get("_pending_club"): st.caption(f"Club keyword used: {st.session_state['_pending_club']}")
+            if _skipped: st.caption(f"{_skipped} swims already in the room were skipped (nothing there is changed).")
+            for _k, _g, _n in (st.session_state.get("_import_merged") or []):
+                st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
+            for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
+            _c1, _c2 = st.columns(2)
+            if not _to_add.empty and _c1.button(f"✅ Add {len(_to_add)}", key="confirm_add"):
+                _url = ""
+                if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
+                _err = add_rows_to_room(st.session_state["room_pin"], _to_add, _url)
+                if _err:
+                    st.error(f"Nothing was confirmed as added: {_err}")
+                else:
+                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                    st.session_state.pop("pending_add", None)
+                    st.session_state["_add_msg"] = f"Added {len(_to_add)} swims to the room. Other devices see them after 'Refresh Live Data'."
+                    st.session_state.pop("_pdf_empty_files", None)
+                    st.rerun()
+            if _c2.button("Cancel", key="cancel_add"):
+                st.session_state.pop("pending_add", None)
+                st.session_state.pop("_pdf_empty_files", None)
+                st.rerun()
 club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
