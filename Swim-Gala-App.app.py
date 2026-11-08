@@ -1980,6 +1980,7 @@ if page_selection == VIEW_LOGGER:
             if st.session_state.race_idx < 0: st.session_state.race_idx = 0
 
             current_race = live_races.iloc[st.session_state.race_idx]
+            st.session_state["_race_keys"] = live_races["_stable_key"].tolist()  # lets Prev / Next move before the page is drawn (one pass, no flash)
             
             # Lock this current key into memory for the next screen redraw
             st.session_state.active_race_key = current_race["_stable_key"]
@@ -2028,18 +2029,18 @@ if page_selection == VIEW_LOGGER:
 
             _nxt_i = st.session_state.race_idx + 1
             next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ➡️" if _nxt_i < len(live_races) else "🏁 Last race"
+            def _step_race(delta):
+                keys = st.session_state.get("_race_keys") or []
+                cur = st.session_state.get("active_race_key")
+                if cur in keys:
+                    i = keys.index(cur) + delta
+                    if 0 <= i < len(keys): st.session_state["active_race_key"] = keys[i]
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
                 with nav1:
-                    if st.button("🏁 First race" if st.session_state.race_idx == 0 else "⬅️ Prev Swimmer", use_container_width=True, disabled=(st.session_state.race_idx == 0)):
-                        st.session_state.race_idx -= 1
-                        st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
-                        st.rerun()
+                    st.button("🏁 First race" if st.session_state.race_idx == 0 else "⬅️ Prev Swimmer", key="nav_prev", use_container_width=True, disabled=(st.session_state.race_idx == 0), on_click=_step_race, args=(-1,))
                 with nav2:
-                    if st.button(next_label, type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1)):
-                        st.session_state.race_idx += 1
-                        st.session_state.active_race_key = live_races.iloc[st.session_state.race_idx]["_stable_key"]
-                        st.rerun()
+                    st.button(next_label, key="nav_next", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1), on_click=_step_race, args=(1,))
             
             # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
