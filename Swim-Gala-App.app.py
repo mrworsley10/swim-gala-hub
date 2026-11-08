@@ -453,6 +453,20 @@ def merge_same_swim_events(df):
     out = d.loc[~drop].drop(columns=["_en", "_std", "_g", "_k", "_min"]).reset_index(drop=True)
     return out, [(k, g, n) for (k, g), n in sorted(pairs.items(), key=lambda x: (x[0][1], x[0][0]))]
 
+def save_room_club(pin, club):
+    """Remember the club keyword with the room so later sessions and results default to it. Needs the optional
+    gala_settings.club_keyword column; without it this quietly does nothing (the club is then only remembered while the page stays open)."""
+    if not club or not str(club).strip(): return
+    try: supabase.table("gala_settings").upsert({"room_pin": str(pin), "announcement": "", "club_keyword": str(club).strip()}).execute()
+    except Exception: pass
+
+def load_room_club(pin):
+    try:
+        r = supabase.table("gala_settings").select("club_keyword").eq("room_pin", str(pin)).execute()
+        if r.data and r.data[0].get("club_keyword"): return str(r.data[0]["club_keyword"]).strip()
+    except Exception: pass
+    return ""
+
 def import_report(df):
     """Plain-language check of a freshly imported gala: (summary lines, warning lines)."""
     summary, warns = [], []
@@ -688,6 +702,7 @@ if _qp_room and not st.session_state.get("room_pin") and not st.session_state.ge
         st.session_state["gala_df"] = _link_df
         st.session_state["room_pin"] = _qp_room
         st.session_state["target_df"] = fetch_room_targets(_qp_room)
+        st.session_state["room_club"] = load_room_club(_qp_room)
         draw_header()
 
 st.sidebar.divider()
@@ -733,6 +748,7 @@ if st.session_state.get("room_pin"):
                 _evts = sorted({_evt_no(e) for e in _to_add["Event"] if _evt_no(e) != -1})
                 st.write(f"**{len(_to_add)} new swims** · {_to_add['Swimmer'].nunique()} swimmers" + (f" · events {_evts[0]}–{_evts[-1]}" if _evts else ""))
                 st.caption("Sessions: " + ", ".join(f"{int(k)} ({v})" for k, v in _to_add.groupby("Session").size().items()))
+            if st.session_state.get("_pending_club"): st.caption(f"Club keyword used: {st.session_state['_pending_club']}")
             if _skipped: st.caption(f"{_skipped} swims already in the room were skipped (nothing there is changed).")
             for _k, _g, _n in (st.session_state.get("_import_merged") or []):
                 st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
@@ -795,6 +811,8 @@ else:
                         st.session_state["room_pin"] = pin
                         st.session_state["gala_df"] = new_df
                         st.session_state["target_df"] = pd.DataFrame()
+                        st.session_state["room_club"] = str(st.session_state.get("club_kw", "") or "").strip()
+                        save_room_club(pin, st.session_state["room_club"])
                         st.rerun()
                     else:
                         st.sidebar.error("Upload succeeded, but could not read data back.")
@@ -812,6 +830,7 @@ else:
                 st.session_state["gala_df"] = new_df
                 st.session_state["room_pin"] = join_pin
                 st.session_state["target_df"] = fetch_room_targets(join_pin)
+                st.session_state["room_club"] = load_room_club(join_pin)
                 st.rerun()
             else: st.sidebar.error("Invalid PIN.")
 
@@ -841,7 +860,10 @@ with st.sidebar.expander("🔐 Owner Tools"):
 st.sidebar.divider()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
-club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington")
+club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
+if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
+    club_filter = st.session_state["room_club"]
+    _load_box.caption(f"Using this room's club: {club_filter}")
 input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
 if st.session_state.get("room_pin"):
     _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
@@ -1342,7 +1364,11 @@ def finish_import(entries):
     new_df, merged = merge_same_swim_events(clean_import(entries))
     st.session_state["_import_merged"] = merged
     if st.session_state.get("room_pin") and st.session_state.get("add_mode"):
+        if not (club_filter or "").strip():
+            _load_box.warning("Type your Club Keyword (e.g. Warrington) above first. Without it every swimmer from every club would be added to your room. Nothing was added.")
+            return
         st.session_state["pending_add"] = new_df
+        st.session_state["_pending_club"] = club_filter.strip()
     else:
         st.session_state["gala_df"] = new_df
         st.session_state["room_pin"] = None
