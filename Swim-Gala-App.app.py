@@ -218,12 +218,14 @@ _CSS = """
     @media (max-width: 768px) {
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
+        .st-key-search_panel div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
+        .st-key-search_panel div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
@@ -247,7 +249,7 @@ _CSS = """
     /* Printing the Wall Planner: hide the app chrome, keep each swimmer card on one page */
     @media print {
         section[data-testid="stSidebar"], header[data-testid="stHeader"], div[data-testid="stToolbar"], .app-header,
-        .st-key-search_row { display: none !important; }
+        .st-key-search_row, .st-key-search_panel { display: none !important; }
         div[data-testid="stVerticalBlockBorderWrapper"] { break-inside: avoid; page-break-inside: avoid; }
         .block-container { padding: 0 !important; }
     }
@@ -282,6 +284,21 @@ if "search_query" not in st.session_state:
 def clear_search():
     st.session_state["search_query"] = ""
 
+# The search bar opens under the header (not a pop-up that can cover the screen). "search_box" is only the text being typed;
+# "search_query" is the active filter that every view reads, so closing the bar never loses it.
+def toggle_search():
+    st.session_state["search_open"] = not st.session_state.get("search_open", False)
+    st.session_state["search_box"] = st.session_state.get("search_query", "")
+
+def apply_search():
+    st.session_state["search_query"] = str(st.session_state.get("search_box", "") or "").strip()
+    st.session_state["search_open"] = False
+
+def clear_and_close_search():
+    st.session_state["search_query"] = ""
+    st.session_state["search_box"] = ""
+    st.session_state["search_open"] = False
+
 def keyed_container(name):
     """A container that gets a CSS class (.st-key-<name>) so the mobile row rules can target it.
     On older Streamlit versions without container keys it simply falls back to a plain container."""
@@ -294,10 +311,15 @@ def search_row():
         c_left, c_right = st.columns([5, 1])
         with c_right:
             active = bool(st.session_state.get("search_query", ""))
-            with st.popover("🔍•" if active else "🔍", use_container_width=True):
-                st.text_input("Search swimmer", key="search_query", placeholder="Type a name...")
-                st.button("✖ Clear search", on_click=clear_search, use_container_width=True)
-        return c_left.empty()
+            st.button("🔍•" if active else "🔍", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
+        slot = c_left.empty()
+    if st.session_state.get("search_open"):
+        with keyed_container("search_panel"):
+            st.text_input("Search swimmer", key="search_box", placeholder="Type a name, then Enter or Search", on_change=apply_search)
+            _s1, _s2 = st.columns(2)
+            _s1.button("🔍 Search", key="search_go", on_click=apply_search, use_container_width=True)
+            _s2.button("✖ Clear", key="search_clear", on_click=clear_and_close_search, use_container_width=True)
+    return slot
 
 def render_empty_state():
     q = st.session_state.get("search_query", "")
