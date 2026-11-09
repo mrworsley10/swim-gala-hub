@@ -2464,19 +2464,20 @@ elif page_selection == VIEW_SUMMARY:
         st.markdown("---")
         st.markdown("### 📄 PDF report")
         rp_full = st.toggle("Show full names (otherwise first name + initial)", value=False, key="report_full")
+        rp_title = (st.text_input("Report title (shown at the top of the PDF)", key="report_title", placeholder=str(_meet or "Gala")) or "").strip() or _meet
         if st.button("📄 Create PDF report", key="make_report", use_container_width=True):
             try:
-                st.session_state["report_pdf"] = (build_gala_report(st.session_state["gala_df"], st.session_state["target_df"], _meet, rp_full), rp_full)
+                st.session_state["report_pdf"] = (build_gala_report(st.session_state["gala_df"], st.session_state["target_df"], rp_title, rp_full), rp_full, rp_title)
             except ImportError:
                 st.error("The PDF tool (reportlab) isn't installed on this app yet. Add 'reportlab' to requirements.txt and reboot the app.")
             except Exception as _re:
                 st.error(f"Couldn't make the report: {_re}")
         _rp = st.session_state.get("report_pdf")
         if _rp:
-            if _rp[1] != rp_full:
-                st.info("You changed the names setting: tap Create PDF report again.")
+            if _rp[1] != rp_full or _rp[2] != rp_title:
+                st.info("You changed the names or title: tap Create PDF report again.")
             else:
-                st.download_button("⬇️ Download PDF report", data=_rp[0], file_name=re.sub(r"[^A-Za-z0-9]+", "-", str(_meet or "gala")).strip("-").lower() + "-team-report.pdf", mime="application/pdf", use_container_width=True, key="dl_report")
+                st.download_button("⬇️ Download PDF report", data=_rp[0], file_name=re.sub(r"[^A-Za-z0-9]+", "-", str(rp_title or "gala")).strip("-").lower() + "-team-report.pdf", mime="application/pdf", use_container_width=True, key="dl_report")
         st.caption("A printable team report: headline numbers, charts, medals, new qualifying times, DQs and every swim. Covers the whole gala (not the search filter) and opens in your phone's PDF viewer, where you can print or share it.")
     else: 
         render_empty_state()
