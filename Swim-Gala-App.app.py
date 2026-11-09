@@ -691,6 +691,67 @@ def help_popover(text):
     except Exception:
         st.caption(text)
 
+GUIDE_TABS = [
+    ("🛠 Set up", """**Team manager - do this once, before the gala**
+
+1. Open **Load Data Source** (left menu) and type your club's name in **Club Keyword**.
+2. Bring in the entries: paste the **Sportsystems link**, upload the **PDF**, or paste the text. Then tap **Process**.
+3. Check the totals in the *Check import* box against your entry list.
+4. Tap **Generate New PIN & Upload Gala**. This makes your room.
+5. Open **Role links** and send each person their link. Parents get the parents' link in the WhatsApp group.
+6. Optional: open **Room Target Times** to add county / regional qualifying times.
+
+**Coming back later?** Type the 5-digit room PIN under *Enter 5-Digit Room PIN to Rejoin*."""),
+    ("🚩 Team manager", """**On the day**
+
+1. Open **TM Marshalling Info** and choose the session.
+2. In **Roll Call**, tap swimmers in as they arrive. **Check All In** does everyone at once. The *Not here yet* line shows who is missing.
+3. When a swimmer is finished for the session, tap their name under **Ready to check out**.
+4. **Action Required** lists each event by heat. Tick each swimmer as they are marshalled. **✅ All seen coach** marks a whole event as briefed by the coach.
+5. **Broadcast to Parents**: tap a ready-made message (or write your own) and push it.
+6. Ticked the wrong swimmer? Use **Undo a tick**, or open the *Full register* to fix it."""),
+    ("⏱ Coaches", """**Race Logger**
+1. Use the 🔍 search to find your swimmers.
+2. Type the time with no punctuation, for example **2851** becomes 28.51, then tap away or press Enter.
+3. **⚠️ DQ** and **🚫 DNS** are one tap, and each has an Undo.
+4. **Next / Prev** move between races. *Go to first unlogged race* jumps to the next blank one.
+5. Notes: tap a quick note or type your own.
+
+**Coach Overview**
+The full heat sheet: every event with its swimmers, heats, lanes and times as they come in. Use **Expand all / Collapse all**. A ⚠️ means a time looks more than 25% away from the entry time, so it is worth a check."""),
+    ("👪 Parents", """Open the parents' link from the WhatsApp group to follow your swimmer's races and times, and to read announcements from the team manager.
+
+**Swimmer Wall Planner** (in the left menu): type a name to see that swimmer's races, and print or download the full schedule."""),
+    ("🏅 Results posted", """**When the official results are published**
+
+Open **Official Results** (left menu).
+
+- **Results on a web link:** tap **Fetch & Publish Official Placements**. That is all you need to do.
+- **Results as PDFs:** upload them, then tap **Publish placements & times from PDFs**. Add more PDFs later: they add up and never overwrite each other.
+
+Official times and DQs are filled in for you. If a coach logged something different, the official result replaces it and the coach's is kept in the Coach Notes.
+
+Then open **Team Summary** to see medals, new qualifying times and DQs. Tap any tile for the detail, and **Create PDF report** to print or share."""),
+]
+
+def _guide_body():
+    _tabs = st.tabs([t for t, _ in GUIDE_TABS])
+    for _tb, (_, _txt) in zip(_tabs, GUIDE_TABS):
+        with _tb: st.markdown(_txt)
+
+if hasattr(st, "dialog"):
+    @st.dialog("📖 Quick start guide", width="large")
+    def quick_guide_dialog(): _guide_body()
+else:
+    quick_guide_dialog = None
+
+def quick_guide_button():
+    """Sidebar button that opens the step-by-step guide (a pop-up window; a pop-over on very old Streamlit)."""
+    if quick_guide_dialog:
+        if st.sidebar.button("📖 Quick start guide", key="open_guide", use_container_width=True): quick_guide_dialog()
+    else:
+        with st.sidebar.popover("📖 Quick start guide"): _guide_body()
+
 # --- AUTO-JOIN FROM A ROLE LINK (?room=12345) ---
 _qp_room = str(st.query_params.get("room", "")).strip()
 if _qp_room and not st.session_state.get("room_pin") and not st.session_state.get("_room_qp_tried"):
@@ -703,6 +764,7 @@ if _qp_room and not st.session_state.get("room_pin") and not st.session_state.ge
         st.session_state["room_club"] = load_room_club(_qp_room)
         draw_header()
 
+quick_guide_button()
 st.sidebar.divider()
 st.sidebar.header("☁️ Live Cloud Sync")
 
@@ -739,6 +801,18 @@ if st.session_state.get("room_pin"):
     with st.sidebar.expander("🎯 Room Target Times", expanded=False):
         if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
         else: st.info("No targets loaded.")
+        help_popover("""Targets are the county / regional qualifying times. With them loaded, the app can flag swimmers who beat a qualifying time.
+
+Upload a **CSV file** (made in Excel or Google Sheets, saved as CSV) with these five columns, one row per age and event:
+
+- **Gender**: M or F
+- **Age**: a number, e.g. 13
+- **Event**: e.g. 100m Free, 200m IM, 400m Back
+- **County_Time**: e.g. 1:05.20
+- **Regional_Time**: e.g. 1:01.50 (leave blank if there isn't one)
+
+Tap **Download example file** to get a ready-made template to fill in, then upload it and tap **Link Targets**. Uploading again replaces the old targets.""")
+        st.download_button("⬇️ Download example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="dl_targets_example", use_container_width=True)
         target_file = st.file_uploader("Upload Targets (CSV)", type=["csv"])
         if target_file and st.button("Link Targets"):
             with st.spinner("Uploading..."):
@@ -885,6 +959,17 @@ club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington"
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
     _load_box.caption(f"Using this room's club: {club_filter}")
+with _load_box:
+    help_popover("""**Club Keyword:** your club's name (e.g. Warrington). Only swimmers from that club are brought in. Leave it blank and every club's swimmers are loaded.
+
+**Input Method:**
+- **Web Link (URL):** paste the Sportsystems meet link and tap Process.
+- **Upload PDF:** use the entry / heat sheet PDFs.
+- **Paste Text:** copy the entries and paste them in.
+
+Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala** to make your room.
+
+**Add to the connected room:** tick this when you are already in a room and want to add another session. You see a preview first, and nothing already in the room is changed.""")
 input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
 if st.session_state.get("room_pin"):
     _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
