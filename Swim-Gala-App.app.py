@@ -27,10 +27,17 @@ _qp_view = str(st.query_params.get("view", "")).lower()
 st.set_page_config(page_title="Swim Gala Hub", page_icon="⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
 
 # --- CENTRAL COLOUR PALETTE (dark / light) ---
+# The theme is fixed in .streamlit/config.toml, so read it from there. Asking the browser (st.context.theme) is not
+# reliable on the first run after a refresh: it can briefly say "light" and draw white cards on a dark page.
 try:
-    _theme_type = st.context.theme.type
+    _theme_type = st.get_option("theme.base")
 except Exception:
     _theme_type = None
+if _theme_type not in ("light", "dark"):
+    try:
+        _theme_type = st.context.theme.type
+    except Exception:
+        _theme_type = None
 IS_LIGHT = (_theme_type == "light")
 
 PALETTES = {
