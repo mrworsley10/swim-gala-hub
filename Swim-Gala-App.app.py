@@ -2402,7 +2402,13 @@ elif page_selection == VIEW_WALL:
                 dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8}\n"
 
         # Search first: a swimmer's card only appears once a name is typed
-        wall_q = st.text_input("Find a swimmer", key="wall_q", placeholder="🔍 Type your name...", label_visibility="collapsed").strip()
+        def _clear_wall_search(): st.session_state["wall_q"] = ""
+        with st.form("wall_form", border=False):
+            st.text_input("Find a swimmer", key="wall_q", placeholder="🔍 Type your name...", label_visibility="collapsed")
+            _wf1, _wf2 = st.columns(2)
+            with _wf1: st.form_submit_button("🔍 Search", use_container_width=True)
+            with _wf2: st.form_submit_button("✖ Clear", use_container_width=True, on_click=_clear_wall_search)
+        wall_q = str(st.session_state.get("wall_q", "") or "").strip()
         all_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
         hits = [n for n in all_names if wall_q.lower() in str(n).lower()] if wall_q else []
 
