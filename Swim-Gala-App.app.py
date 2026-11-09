@@ -711,13 +711,16 @@ GUIDE_TABS = [
 5. **Broadcast to Parents**: tap a ready-made message (or write your own) and push it.
 6. Ticked the wrong swimmer? Use **Undo a tick**, or open the *Full register* to fix it."""),
     ("⏱ Coaches", """**Race Logger**
-1. Use the 🔍 search to find your swimmers.
-2. Type the time with no punctuation, for example **2851** becomes 28.51, then tap away or press Enter.
-3. **⚠️ DQ** and **🚫 DNS** are one tap, and each has an Undo.
-4. **Next / Prev** move between races. *Go to first unlogged race* jumps to the next blank one.
-5. Notes: tap a quick note or type your own.
+
+1. Open **Race Logger**. It always starts on the **first swimmer who has no time yet**.
+2. Type their time on the swim card with no punctuation: **2851** becomes 28.51. Press Enter or tap away and it saves.
+3. Tap **Next** for the next swimmer. Want it to move on by itself? Turn on **Auto-advance after saving a time**.
+4. Swimmer disqualified or didn't swim? Tap **⚠️ DQ** or **🚫 DNS**. Each one has an Undo.
+
+*Extras, only if you need them:* 🔍 search for a particular swimmer, **Go to first unlogged race** to jump back to the next blank one, and quick notes to add a comment on a swim.
 
 **Coach Overview**
+
 The full heat sheet: every event with its swimmers, heats, lanes and times as they come in. Use **Expand all / Collapse all**. A ⚠️ means a time looks more than 25% away from the entry time, so it is worth a check."""),
     ("👪 Parents", """Open the parents' link from the WhatsApp group to follow your swimmer's races and times, and to read announcements from the team manager.
 
