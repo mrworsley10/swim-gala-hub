@@ -1867,7 +1867,11 @@ def build_gala_report(df, target_df, meet="", full_names=False):
     cell = ParagraphStyle("c", parent=base, fontSize=8, leading=10)
 
     story = []
-    band = Table([[Paragraph(f'<font color="white" size="20"><b>{T(meet)}</b></font><br/><font color="#cbd5e1" size="10">Team report &nbsp;|&nbsp; {datetime.now().strftime("%d %B %Y")}</font>', base)]], colWidths=[W], hAlign="LEFT")
+    # Title gets its own paragraph with proper line spacing; long titles use a smaller size so they wrap neatly
+    _tsize = 20 if len(meet) <= 28 else (17 if len(meet) <= 45 else 14)
+    _ttl = ParagraphStyle("ttl", parent=base, fontName="Helvetica-Bold", fontSize=_tsize, leading=_tsize * 1.25, textColor=colors.white, spaceAfter=4)
+    _sub = ParagraphStyle("sub", parent=base, fontSize=10, leading=13, textColor=colors.HexColor("#cbd5e1"))
+    band = Table([[[Paragraph(T(meet), _ttl), Paragraph(f'Team report &nbsp;|&nbsp; {datetime.now().strftime("%d %B %Y")}', _sub)]]], colWidths=[W], hAlign="LEFT")
     band.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("LEFTPADDING", (0, 0), (-1, -1), 14), ("TOPPADDING", (0, 0), (-1, -1), 14), ("BOTTOMPADDING", (0, 0), (-1, -1), 14), ("LINEBELOW", (0, 0), (-1, -1), 4, GOLD)]))
     story += [band, Spacer(1, 10)]
 
