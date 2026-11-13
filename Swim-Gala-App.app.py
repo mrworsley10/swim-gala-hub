@@ -3149,18 +3149,19 @@ elif page_selection == VIEW_TM:
             evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
             _evt_tag = f"E{e_num}" if e_num else short_evt
             _plural = "s" if _n_act != 1 else ""
+            _sent_txt = "Swimmer sent to marshalling" if _n_act == 1 else f"All {_n_act} swimmers sent to marshalling"
 
             # Finished events stay on screen as a slim green strip instead of vanishing
             if _all_in and not needs_coach:
                 st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span><span class='evt-chip ok'>Done</span></div>"
-                            f"<div class='evt-strip'><span>✓</span><b>All {_n_act} swimmer{_plural} sent to marshalling</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
+                            f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
                 continue
 
             action_items_exist = True
-            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{'All sent to marshalling' if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
+            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{('Sent to marshalling' if _n_act == 1 else 'All sent to marshalling') if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
             st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span>{_chip}</div>", unsafe_allow_html=True)
             if _all_in:
-                st.markdown(f"<div class='evt-strip'><span>✓</span><b>All {_n_act} sent to marshalling</b></div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b></div>", unsafe_allow_html=True)
 
             if needs_coach:
                 def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
