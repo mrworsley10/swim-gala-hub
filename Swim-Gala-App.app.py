@@ -259,6 +259,7 @@ _CSS = """
     .evt-chip.ok { background: rgba(74,222,128,0.14); color: var(--success); border-color: rgba(74,222,128,0.45); }
     .evt-strip { display: flex; align-items: center; gap: 10px; background: rgba(74,222,128,0.10); border: 1px solid rgba(74,222,128,0.35); border-left: 5px solid var(--success); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 0.9rem; color: var(--text-strong); }
     .evt-strip b { color: var(--success); }
+    .evt-strip.compact { padding: 6px 12px; margin: 6px 0; font-size: 0.85rem; opacity: 0.85; }
     .evt-strip .r { margin-left: auto; color: var(--muted); font-size: 0.75rem; text-align: right; }
     .sess-done { margin-top: 10px; text-align: center; border-radius: 16px; padding: 22px 16px; background: linear-gradient(180deg, rgba(74,222,128,0.18), rgba(74,222,128,0.06)); border: 1px solid rgba(74,222,128,0.45); }
     .sess-done .b { font-size: 2rem; }
@@ -3129,6 +3130,11 @@ elif page_selection == VIEW_TM:
 
             active_evt_df = evt_df[active_mask]
             if active_evt_df.empty:
+                # Everyone in this event has a result (or has left): keep it on the list as a slim "Completed" line
+                _cm = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
+                _cs = extract_standard_event(evt_raw) or str(evt_raw)
+                _cn = f"Event {_cm.group(1)} - {_cs}" if _cm else _cs
+                st.markdown(f"<div class='evt-strip compact'><span>✓</span><b>{html_escape(_cn)}</b><span class='r'>Completed · {len(evt_df)} swim{'s' if len(evt_df) != 1 else ''}</span></div>", unsafe_allow_html=True)
                 continue
 
             needs_coach = not active_evt_df["Seen Coach"].all()
