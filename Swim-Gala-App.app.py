@@ -133,6 +133,8 @@ st.markdown("<style>:root{" + "".join(f"--{k}:{v};" for k, v in PAL.items()) + "
 _CSS = """
 <style>
     .block-container { padding-top: 1rem !important; padding-bottom: 1rem !important; }
+    /* On a laptop or big screen keep the content in a neat centred column instead of stretching edge to edge */
+    @media (min-width: 1100px) { .block-container { max-width: 960px !important; margin-left: auto !important; margin-right: auto !important; } }
     [data-testid="stSidebar"] hr { margin: 0.4rem 0 !important; }
     [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
     [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { padding: 0.3rem 0 0.2rem 0 !important; }
