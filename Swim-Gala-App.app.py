@@ -223,6 +223,18 @@ _CSS = """
     .sess-done .b { font-size: 2rem; }
     .sess-done .h { font-weight: 800; font-size: 1.15rem; margin-top: 4px; color: var(--text-strong); }
     .sess-done .t { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    /* Race Logger: the time box is the main job on this screen, so it is big and outlined; DQ / DNS are quieter */
+    .st-key-time_box [data-baseweb="input"], .st-key-time_box [data-baseweb="base-input"] { border: 2px solid var(--accent) !important; border-radius: 14px !important; box-shadow: 0 0 0 4px rgba(250,204,21,0.14); background: var(--chip-bg) !important; }
+    .st-key-time_box input { font-size: 1.6rem !important; font-weight: 800 !important; text-align: center !important; padding-top: 0.8rem !important; padding-bottom: 0.8rem !important; color: var(--text-strong) !important; }
+    [class*="st-key-dq_"] button { border-color: var(--danger) !important; background: transparent !important; min-height: 2.4rem; }
+    [class*="st-key-dq_"] button p { color: var(--danger) !important; font-weight: 700; }
+    [class*="st-key-dns_"] button { border-color: var(--border) !important; background: transparent !important; min-height: 2.4rem; }
+    [class*="st-key-dns_"] button p { color: var(--muted) !important; font-weight: 700; }
+    .lg-chips { display: flex; justify-content: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+    .lg-chip { background: var(--chip-bg); border-radius: 10px; padding: 7px 13px; text-align: center; min-width: 64px; }
+    .lg-chip small { display: block; font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
+    .lg-chip b { font-size: 1.1rem; color: var(--text-strong); }
+    .lg-tgt { margin-top: 10px; display: inline-block; color: var(--success); font-size: 0.9rem; font-weight: 800; background: var(--chip-bg); border: 1px solid var(--border); padding: 5px 14px; border-radius: 999px; }
     [class*="st-key-rccard_"] { position: relative; }
     [class*="st-key-rccard_"]:active .rc-card { transform: scale(0.97); }
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
@@ -233,7 +245,7 @@ _CSS = """
 
     /* Thin progress bar (Logger + Summary) */
     .race-count { text-align: center; color: var(--muted); font-size: 1rem; line-height: 1.3; }
-    .prog { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 4px; }
+    .prog { height: 10px; border-radius: 999px; background: var(--chip-bg); border: 1px solid var(--border); overflow: hidden; margin-top: 6px; }
     .prog-fill { height: 100%; border-radius: 999px; background: var(--success); transition: width 0.3s ease; }
 
     /* Heat strip (other lanes in the same heat) */
@@ -303,7 +315,6 @@ _CSS = """
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
-        .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
         .rc-act { display: none; }
         .rc-av { flex: 0 0 34px; width: 34px; height: 34px; font-size: 0.85rem; }
         .rc-card { padding: 8px 10px; gap: 8px; }
@@ -2172,13 +2183,13 @@ if page_selection == VIEW_LOGGER:
                 st.session_state["active_race_key"] = key
             if _blank_all.any():
                 with jump_slot:
-                    st.button("⏩ Go to first unlogged race", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(all_races.loc[_blank_all, "_stable_key"].iloc[0],))
+                    st.button("Go to first unlogged race ›", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(all_races.loc[_blank_all, "_stable_key"].iloc[0],))
 
             # --- 1. TOP CAROUSEL NAVIGATION ---
             n_logged = count_logged(all_races["Achieved Time"])
             n_total = len(all_races)
             pct_logged = int(n_logged / n_total * 100) if n_total else 0
-            filter_tag = " · 🔍 filtered" if st.session_state.get("search_query", "") else ""
+            filter_tag = " · filtered" if st.session_state.get("search_query", "") else ""
             n_unsaved = len(st.session_state.get("pending_writes", {}))
             unsaved_tag = f" · ⚠️ {n_unsaved} unsaved" if n_unsaved else ""
             if st.session_state.get("hide_logged"):
@@ -2188,7 +2199,7 @@ if page_selection == VIEW_LOGGER:
             search_info_slot.markdown(f"""<div class="race-count">{count_text}{filter_tag}{unsaved_tag}</div><div class="prog"><div class="prog-fill" style="width: {pct_logged}%;"></div></div>""", unsafe_allow_html=True)
 
             _nxt_i = st.session_state.race_idx + 1
-            next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ➡️" if _nxt_i < len(live_races) else "🏁 Last race"
+            next_label = f"Next: {short_name(live_races.iloc[_nxt_i].get('Swimmer', ''))} ›" if _nxt_i < len(live_races) else "Last race"
             def _step_race(delta):
                 keys = st.session_state.get("_race_keys") or []
                 cur = st.session_state.get("active_race_key")
@@ -2198,7 +2209,7 @@ if page_selection == VIEW_LOGGER:
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
                 with nav1:
-                    st.button("🏁 First race" if st.session_state.race_idx == 0 else "⬅️ Prev Swimmer", key="nav_prev", use_container_width=True, disabled=(st.session_state.race_idx == 0), on_click=_step_race, args=(-1,))
+                    st.button("First race" if st.session_state.race_idx == 0 else "‹ Prev swimmer", key="nav_prev", use_container_width=True, disabled=(st.session_state.race_idx == 0), on_click=_step_race, args=(-1,))
                 with nav2:
                     st.button(next_label, key="nav_next", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1), on_click=_step_race, args=(1,))
             
@@ -2207,13 +2218,13 @@ if page_selection == VIEW_LOGGER:
             is_dq = 'DQ' in ach_val
             is_dns = any(x in ach_val for x in ["DNS", "WD", "DNC", "WITHDRAWN"])
             if is_dq:
-                card_bg, badge, status_col = "var(--card-dq)", "🔴 DQ", "var(--danger)"
+                card_bg, badge, status_col = "var(--card-dq)", "DQ", "var(--danger)"
             elif is_dns:
-                card_bg, badge, status_col = "var(--card-dns)", "⚪ DNS / WD", "var(--muted)"
+                card_bg, badge, status_col = "var(--card-dns)", "DNS / WD", "var(--muted)"
             elif ach_val and ach_val not in ["NAN", "NONE"]:
-                card_bg, badge, status_col = "var(--card-raced)", "🟢 RACED", "var(--success)"
+                card_bg, badge, status_col = "var(--card-raced)", "RACED", "var(--success)"
             else:
-                card_bg, badge, status_col = "var(--card-upcoming)", "⏳ UPCOMING", "var(--info)"
+                card_bg, badge, status_col = "var(--card-upcoming)", "UPCOMING", "var(--info)"
 
             # Flag on the badge once a good time is logged: Regional! > County! > PB! (faster than entry time)
             if not is_dq and not is_dns and ach_val and ach_val not in ["NAN", "NONE"]:
@@ -2225,7 +2236,7 @@ if page_selection == VIEW_LOGGER:
                     elif _ent_s and _ach_s < _ent_s: badge += " · PB!"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
-            target_html = f"<div style='margin-top: 5px; color: var(--success); font-size: 1rem; font-weight: bold; background: var(--chip-bg); padding: 6px; border-radius: 6px; display: inline-block;'>{target_str}</div>" if target_str else ""
+            target_html = f"<div><div class='lg-tgt'>{target_str}</div></div>" if target_str else ""
             
             # Extract clean event number and stroke
             raw_event = str(current_race.get('Event', ''))
@@ -2235,20 +2246,19 @@ if page_selection == VIEW_LOGGER:
             
             # --- 3. COMPACT RACE CARD (status colour bar on the left + bold status badge) ---
             st.markdown(f"""
-            <div style="background-color: {card_bg}; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px var(--shadow); margin-bottom: 10px;">
-            <div style="height: 5px; background: var(--accent);"></div>
-            <div style="border-left: 10px solid {status_col}; padding: 12px 15px; text-align: center;">
-                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px;">
-                    <div style="color: var(--text-soft); font-size: 0.95rem; font-weight: bold;">Sess {current_race.get('Session', '')} | {event_num_str}</div>
-                    <div style="font-size: 1.05rem; font-weight: 800; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px; white-space: nowrap;">{badge}</div>
+            <div style="background-color: {card_bg}; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 14px var(--shadow); margin-bottom: 10px;">
+            <div style="border-left: 8px solid {status_col}; padding: 14px 16px 16px; text-align: center;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+                    <div style="color: var(--muted); font-size: 0.75rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; text-align: left;">Session {current_race.get('Session', '')} · {event_num_str}</div>
+                    <div style="font-size: 0.8rem; font-weight: 800; letter-spacing: 0.5px; color: var(--text-strong); background: var(--chip-bg); border: 2px solid {status_col}; padding: 3px 12px; border-radius: 999px; white-space: nowrap;">{badge}</div>
                 </div>
-                <div style="color: var(--accent-text); font-size: 1.1rem; font-weight: 700; margin-bottom: 2px;">{short_stroke}</div>
-                <div style="color: var(--text-strong); margin-top: 0px; margin-bottom: 5px; font-weight: 900; font-size: 1.8rem; width: 100%; text-align: center;">{current_race.get('Swimmer', '')}</div>
-                <div style="display: flex; justify-content: center; gap: 20px; color: var(--text-soft); font-size: 1.1rem; margin-bottom: 5px;">
-                    <div><b>H:</b> {current_race.get('Heat', '')}</div>
-                    <div><b>L:</b> {current_race.get('Lane', '')}</div>
+                <div style="color: var(--accent-text); font-size: 1.05rem; font-weight: 800; margin-bottom: 2px;">{short_stroke}</div>
+                <div style="color: var(--text-strong); margin: 0 0 10px 0; font-weight: 900; font-size: 1.9rem; line-height: 1.1; width: 100%; text-align: center;">{html_escape(str(current_race.get('Swimmer', '')))}</div>
+                <div class="lg-chips">
+                    <div class="lg-chip"><small>Heat</small><b>{html_escape(str(current_race.get('Heat', '')))}</b></div>
+                    <div class="lg-chip"><small>Lane</small><b>{html_escape(str(current_race.get('Lane', '')))}</b></div>
+                    <div class="lg-chip"><small>Entry</small><b>{html_escape(str(current_race.get('Entry Time', 'NT')))}</b></div>
                 </div>
-                <div style="color: var(--muted); font-size: 1rem;">Entry: <strong style="color: var(--text-strong);">{current_race.get('Entry Time', 'NT')}</strong></div>
                 {target_html}
             </div>
             </div>
@@ -2294,24 +2304,24 @@ if page_selection == VIEW_LOGGER:
             def on_note_change():
                 update_race_time(original_id, current_race.get('Achieved Time', ''), st.session_state[notes_key])
 
-            # --- 5. COMPACT ACTION ROW ---
+            # --- 5. TIME BOX (big, its own row) + DQ / DNS ---
+            with keyed_container("time_box"):
+                # By tying the value directly to session state fallback, it syncs instantly on Enter
+                st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time e.g. 2851", label_visibility="collapsed", key=time_key, on_change=on_time_change)
             with keyed_container("action_row"):
-                col_time, col_dq, col_dns = st.columns([2, 1, 1])
-                with col_time:
-                    # By tying the value directly to session state fallback, it syncs instantly on Enter
-                    st.text_input("Logged Time", value=st.session_state.get(time_key, current_race.get('Achieved Time', '')), placeholder="Time e.g. 2851", label_visibility="collapsed", key=time_key, on_change=on_time_change)
+                col_dq, col_dns = st.columns(2)
                 with col_dq:
                     # The DQ / DNS buttons turn into Undo once they've been used, in the same slot
                     if is_dq:
-                        st.button("↩ Undo", key=f"dq_{original_id}", use_container_width=True, help="Remove the DQ", on_click=update_race_time, args=(original_id, ""))
+                        st.button("↩ Undo DQ", key=f"dq_{original_id}", use_container_width=True, help="Remove the DQ", on_click=update_race_time, args=(original_id, ""))
                     else:
-                        st.button("⚠️ DQ", key=f"dq_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DQ"))
+                        st.button("DQ", key=f"dq_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DQ"))
                 with col_dns:
                     if is_dns:
-                        st.button("↩ Undo", key=f"dns_{original_id}", use_container_width=True, help="Remove the DNS / withdrawal", on_click=update_race_time, args=(original_id, ""))
+                        st.button("↩ Undo DNS", key=f"dns_{original_id}", use_container_width=True, help="Remove the DNS / withdrawal", on_click=update_race_time, args=(original_id, ""))
                     else:
-                        st.button("🚫 DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
-            
+                        st.button("DNS", key=f"dns_{original_id}", use_container_width=True, on_click=update_race_time, args=(original_id, "DNS"))
+
             # --- 5b. CHECKS UNDER THE TIME BOX (they only take up space when there is something to say) ---
             _off = time_check(current_race.get("Achieved Time"), current_race.get("Entry Time"))
             if _off:
@@ -2332,7 +2342,7 @@ if page_selection == VIEW_LOGGER:
                 safe_update_db(original_id, "coach_notes", new)
                 st.session_state[notes_key] = new
 
-            with st.expander("📝 Add Coach Notes"):
+            with st.expander("Add coach notes"):
                 with keyed_container("notes_grid"):
                     _qcols = st.columns(2)
                     for _i, _tag in enumerate(QUICK_NOTES):
