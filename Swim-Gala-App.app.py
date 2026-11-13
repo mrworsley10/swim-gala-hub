@@ -201,7 +201,20 @@ _CSS = """
     .sec-title::before { content: ""; width: 5px; height: 22px; background: var(--accent); border-radius: 3px; flex: 0 0 5px; }
     [data-testid="stDivider"] hr, hr { margin: 0.6rem 0 !important; }
     .st-key-tm_pills button { border-radius: 999px !important; font-weight: 700 !important; padding-left: 0.2rem !important; padding-right: 0.2rem !important; white-space: nowrap; }
-    .st-key-rc_list { background: var(--chip-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin: 4px 0 12px 0; }
+    /* every expander gets the same rounded card look */
+    [data-testid="stExpander"] details { background: var(--surface) !important; border: 1px solid var(--border) !important; border-radius: 14px !important; overflow: hidden; }
+    [data-testid="stExpander"] summary { font-weight: 700; padding-top: 0.65rem; padding-bottom: 0.65rem; }
+    [data-testid="stExpander"] summary:hover { background: var(--surface-hover); }
+    /* Search is a full-width rounded bar */
+    .st-key-search_row button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
+    .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-key-undo_more button { background: transparent !important; border: none !important; box-shadow: none !important; min-height: 1.8rem; justify-content: flex-start !important; padding-left: 0.2rem !important; }
+    .st-key-undo_more button p { color: var(--muted) !important; font-size: 0.82rem; font-weight: 600; }
+    .st-key-undo_list { background: var(--chip-bg); border: 1px solid var(--border); border-radius: 14px; padding: 8px; margin-bottom: 8px; }
+    .rc-banner.info { background: rgba(96,165,250,0.12); border: 1px solid rgba(96,165,250,0.45); border-left: 5px solid var(--info); }
+    .rc-banner.info .ico { background: var(--info); }
+    .rc-banner.info .go { color: var(--info); }
+    .st-key-rc_list, .st-key-bc_panel { background: var(--chip-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin: 4px 0 12px 0; }
     .st-key-undo_bar button { border: 1.5px dashed var(--accent) !important; background: transparent !important; border-radius: 12px !important; }
     .st-key-undo_bar button p { color: var(--accent-text) !important; font-weight: 700; }
     .rc-banner.slim { padding: 9px 12px; gap: 10px; margin-bottom: 8px; }
@@ -402,13 +415,11 @@ def keyed_container(name):
     except TypeError: return st.container()
 
 def search_row():
-    """Top row of every view: info text on the left (returned as a slot), search button on the right."""
+    """Top row of every view: a full-width search bar, with the view's info text (returned as a slot) underneath."""
     with keyed_container("search_row"):
-        c_left, c_right = st.columns([3, 1])
-        with c_right:
-            active = bool(st.session_state.get("search_query", ""))
-            st.button("🔍 Search •" if active else "🔍 Search", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
-        slot = c_left.empty()
+        _q = st.session_state.get("search_query", "")
+        st.button(f"🔍 {_q}  ·  tap to change" if _q else "🔍 Search for a swimmer", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
+        slot = st.empty()
     if st.session_state.get("search_open"):
         with keyed_container("search_panel"):
             st.text_input("Search swimmer", key="search_box", placeholder="Type a name, then Enter or Search", on_change=apply_search)
@@ -1817,8 +1828,8 @@ def heat_card_html(name, lane, age):
             f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub">{sub}</div></div>'
             f'<div class="rc-act">→</div></div>')
 
-def rc_banner_html(kind, big, small, go):
-    return (f'<div class="rc-banner {kind}"><div class="ico">{"!" if kind.split()[0] == "warn" else "✓"}</div>'
+def rc_banner_html(kind, big, small, go, icon=None):
+    return (f'<div class="rc-banner {kind}"><div class="ico">{icon or ("!" if kind.split()[0] == "warn" else "✓")}</div>'
             f'<div><div class="big">{html_escape(big)}</div><div class="sm">{html_escape(small)}</div></div><div class="go">{html_escape(go)}</div></div>')
 
 def section_title(text):
@@ -2723,53 +2734,59 @@ elif page_selection == VIEW_TM:
         if st.session_state.pop("_clear_broadcast_box", False):
             st.session_state["broadcast_text"] = ""
 
-        with st.expander("✏️ Write an announcement"):
-            st.caption("Tap a message to fill the box, change it if you like, then push it.")
-            with keyed_container("notes_grid"):
-                _bcols = st.columns(2)
-                for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
-                    with _bcols[_bi % 2]:
-                        st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
-            announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
+        def _toggle_bc(): st.session_state["bc_open"] = not st.session_state.get("bc_open", False)
+        _bc_show = bool(st.session_state.get("bc_open"))
+        with keyed_container("rccard_bc"):
+            st.markdown(rc_banner_html("info", "Write an announcement", "Send a message to every parent's screen", "Close ‹" if _bc_show else "Open ›", icon="✎"), unsafe_allow_html=True)
+            st.button("Show or hide the announcement box", key="rcbtn_bc", on_click=_toggle_bc, use_container_width=True)
+        if _bc_show:
+            with keyed_container("bc_panel"):
+                st.caption("Tap a message to fill the box, change it if you like, then push it.")
+                with keyed_container("notes_grid"):
+                    _bcols = st.columns(2)
+                    for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
+                        with _bcols[_bi % 2]:
+                            st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
+                announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
 
-            _pushed_ok = False
-            col1, col2 = st.columns(2)
-            with col1:
-                if st.button("Push Announcement", type="primary", use_container_width=True):
-                    if st.session_state.get("room_pin"):
-                        try:
-                            supabase.table("gala_settings").upsert({
-                                "room_pin": str(st.session_state["room_pin"]),
-                                "announcement": announcement_text
-                            }).execute()
-                            st.session_state["live_broadcast"] = announcement_text
-                            st.session_state["live_broadcast_time"] = datetime.now()
-                            _pushed_ok = True
-                        except Exception as e:
-                            st.error(f"Failed to push announcement: {e}")
-                    else:
-                        st.warning("You must be connected to a live room (PIN) to broadcast.")
+                _pushed_ok = False
+                col1, col2 = st.columns(2)
+                with col1:
+                    if st.button("Push Announcement", type="primary", use_container_width=True):
+                        if st.session_state.get("room_pin"):
+                            try:
+                                supabase.table("gala_settings").upsert({
+                                    "room_pin": str(st.session_state["room_pin"]),
+                                    "announcement": announcement_text
+                                }).execute()
+                                st.session_state["live_broadcast"] = announcement_text
+                                st.session_state["live_broadcast_time"] = datetime.now()
+                                _pushed_ok = True
+                            except Exception as e:
+                                st.error(f"Failed to push announcement: {e}")
+                        else:
+                            st.warning("You must be connected to a live room (PIN) to broadcast.")
                     
-            with col2:
-                if st.button("Remove Broadcast", use_container_width=True):
-                    if st.session_state.get("room_pin"):
-                        try:
-                            supabase.table("gala_settings").upsert({
-                                "room_pin": str(st.session_state["room_pin"]),
-                                "announcement": ""
-                            }).execute()
-                            st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
-                            st.session_state["live_broadcast"] = ""
-                            st.session_state["live_broadcast_time"] = None
-                            st.success("Broadcast removed from parent screens!")
-                            st.rerun() # Refreshes the UI instantly
-                        except Exception as e:
-                            st.error(f"Failed to clear announcement: {e}")
-                    else:
-                        st.warning("You must be connected to a live room (PIN) to broadcast.")
-            if _pushed_ok:
-                st.toast("Announcement pushed to all parent devices ✓")
-                st.rerun()
+                with col2:
+                    if st.button("Remove Broadcast", use_container_width=True):
+                        if st.session_state.get("room_pin"):
+                            try:
+                                supabase.table("gala_settings").upsert({
+                                    "room_pin": str(st.session_state["room_pin"]),
+                                    "announcement": ""
+                                }).execute()
+                                st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
+                                st.session_state["live_broadcast"] = ""
+                                st.session_state["live_broadcast_time"] = None
+                                st.success("Broadcast removed from parent screens!")
+                                st.rerun() # Refreshes the UI instantly
+                            except Exception as e:
+                                st.error(f"Failed to clear announcement: {e}")
+                        else:
+                            st.warning("You must be connected to a live room (PIN) to broadcast.")
+                if _pushed_ok:
+                    st.toast("Announcement pushed to all parent devices ✓")
+                    st.rerun()
 
         st.divider()
 
@@ -2950,9 +2967,14 @@ elif page_selection == VIEW_TM:
             with keyed_container("undo_bar"):
                 st.button(f"↩ Undo: {_u0['label']}", key=f"undo_{_u0['uid']}", use_container_width=True, on_click=run_undo, args=(_u0["uid"],), help="Undo the last tick")
             if len(_undo_stack) > 1:
-                with st.expander(f"Earlier ticks ({len(_undo_stack) - 1})"):
-                    for _u in _undo_stack[1:]:
-                        st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
+                def _toggle_undo_more(): st.session_state["undo_more"] = not st.session_state.get("undo_more", False)
+                _um = bool(st.session_state.get("undo_more"))
+                with keyed_container("undo_more"):
+                    st.button(f"Earlier ticks ({len(_undo_stack) - 1}) {'‹' if _um else '›'}", key="undo_more_btn", on_click=_toggle_undo_more)
+                if _um:
+                    with keyed_container("undo_list"):
+                        for _u in _undo_stack[1:]:
+                            st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
 
         # Group data by event
         events_in_session = sorted(sess_df["Event"].unique(), key=get_event_num)
