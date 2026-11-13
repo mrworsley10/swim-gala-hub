@@ -3153,14 +3153,14 @@ elif page_selection == VIEW_TM:
             # Finished events stay on screen as a slim green strip instead of vanishing
             if _all_in and not needs_coach:
                 st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span><span class='evt-chip ok'>Done</span></div>"
-                            f"<div class='evt-strip'><span>✓</span><b>{_n_act} swimmer{_plural} in marshalling</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
+                            f"<div class='evt-strip'><span>✓</span><b>All {_n_act} swimmer{_plural} sent to marshalling</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
                 continue
 
             action_items_exist = True
-            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{_n_in} of {_n_act} in marshalling</span>"
+            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{'All sent to marshalling' if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
             st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span>{_chip}</div>", unsafe_allow_html=True)
             if _all_in:
-                st.markdown(f"<div class='evt-strip'><span>✓</span><b>All {_n_act} in marshalling</b></div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='evt-strip'><span>✓</span><b>All {_n_act} sent to marshalling</b></div>", unsafe_allow_html=True)
 
             if needs_coach:
                 def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
