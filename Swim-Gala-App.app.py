@@ -201,6 +201,27 @@ _CSS = """
     .sec-title::before { content: ""; width: 5px; height: 22px; background: var(--accent); border-radius: 3px; flex: 0 0 5px; }
     [data-testid="stDivider"] hr, hr { margin: 0.6rem 0 !important; }
     .st-key-tm_pills button { border-radius: 999px !important; font-weight: 700 !important; padding-left: 0.2rem !important; padding-right: 0.2rem !important; white-space: nowrap; }
+    .st-key-ov_tools button { border-radius: 999px !important; font-weight: 700 !important; font-size: 0.8rem !important; padding-left: 0.2rem !important; padding-right: 0.2rem !important; white-space: nowrap; }
+    .ov-sess { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px 0; }
+    .ov-sess b { font-size: 1.25rem; font-weight: 800; color: var(--text-strong); }
+    .ov-sess span { font-size: 0.82rem; font-weight: 700; color: var(--muted); }
+    .ov-bar { height: 6px; border-radius: 999px; background: rgba(0,0,0,0.35); overflow: hidden; margin: 0 0 10px 0; }
+    .ov-bar i { display: block; height: 100%; background: var(--success); border-radius: 999px; }
+    [class*="st-key-ovc_"] { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--border); border-radius: 14px; padding: 10px 12px 4px 12px; margin-bottom: 8px; gap: 0.4rem; }
+    [class*="st-key-ovc_done_"] { border-left-color: var(--success); border-color: rgba(74,222,128,0.35); background: rgba(74,222,128,0.07); }
+    [class*="st-key-ovc_part_"] { border-left-color: var(--warn); }
+    [class*="st-key-ovc_"] [data-testid="stExpander"] details { background: transparent !important; border: none !important; border-radius: 0 !important; }
+    [class*="st-key-ovc_"] [data-testid="stExpander"] summary { padding: 2px 0 6px 0; font-size: 0.82rem; font-weight: 700; color: var(--muted); }
+    .ov-t { display: flex; align-items: center; gap: 10px; }
+    .ov-n { flex: 0 0 44px; height: 34px; border-radius: 10px; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--info); font-size: 0.95rem; }
+    .ov-nm { font-weight: 800; font-size: 0.98rem; color: var(--text-strong); line-height: 1.2; }
+    .ov-cat { font-size: 0.74rem; color: var(--muted); margin-top: 1px; }
+    .ov-pl { margin-left: auto; font-weight: 800; font-size: 0.76rem; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: rgba(0,0,0,0.3); color: var(--muted); border: 1px solid var(--border); }
+    .ov-pl.done { background: rgba(74,222,128,0.14); color: var(--success); border-color: rgba(74,222,128,0.45); }
+    .ov-pl.part { background: rgba(245,158,11,0.15); color: var(--warn); border-color: rgba(245,158,11,0.45); }
+    .ov-card-bar { height: 5px; border-radius: 999px; background: rgba(0,0,0,0.35); overflow: hidden; margin: 8px 0 2px 0; }
+    .ov-card-bar i { display: block; height: 100%; background: var(--warn); border-radius: 999px; }
+    .ov-card-bar.done i { background: var(--success); }
     /* every expander gets the same rounded card look */
     [data-testid="stExpander"] details { background: var(--surface) !important; border: 1px solid var(--border) !important; border-radius: 14px !important; overflow: hidden; }
     [data-testid="stExpander"] summary { font-weight: 700; padding-top: 0.65rem; padding-bottom: 0.65rem; }
@@ -344,6 +365,7 @@ _CSS = """
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
+        .st-key-ov_tools div[data-testid="stHorizontalBlock"],
         .st-key-tm_pills div[data-testid="stHorizontalBlock"],
         .st-key-here_grid div[data-testid="stHorizontalBlock"],
         .st-key-away_grid div[data-testid="stHorizontalBlock"],
@@ -355,6 +377,7 @@ _CSS = """
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
+        .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div,
         .st-key-tm_pills div[data-testid="stHorizontalBlock"] > div,
         .st-key-here_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-away_grid div[data-testid="stHorizontalBlock"] > div,
@@ -2463,31 +2486,35 @@ if page_selection == VIEW_LOGGER:
 # --- 📊 COACH OVERVIEW (INTERACTIVE BULK EDIT GRID) ---
 elif page_selection == VIEW_OVERVIEW:
     if not df_final.empty:
-        st.markdown("### 📊 Full Heat Sheet Overview")
+        section_title("Full Heat Sheet Overview")
         _csv_room = str(st.session_state.get("room_pin") or "local")
-        st.download_button("⬇️ Download all times (CSV)", gala_csv(st.session_state["gala_df"]), file_name=f"gala_{_csv_room}_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv", mime="text/csv", use_container_width=True, key="dl_csv")
-        st.info("💡 **Bulk Data Entry:** You can type times and notes directly into this table. Changes will save automatically when you click off the box or press enter.")
-
         def _set_exp_mode(mode_key, mode):
             st.session_state[mode_key] = mode
             st.session_state["last_edit_evt"] = None
 
-        with keyed_container("nav_row"):
-            ex1, ex2 = st.columns(2)
-            with ex1: st.button("⏬ Expand all", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
-            with ex2: st.button("⏫ Collapse all", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
+        with keyed_container("ov_tools"):
+            ex0, ex1, ex2 = st.columns(3)
+            with ex0:
+                st.download_button("⬇️ CSV", gala_csv(st.session_state["gala_df"]), file_name=f"gala_{_csv_room}_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv", mime="text/csv", use_container_width=True, key="dl_csv")
+            with ex1: st.button("⏬ Expand", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
+            with ex2: st.button("⏫ Collapse", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
+        help_popover("**Bulk data entry.** Open an event and type times and notes straight into the table. Changes save when you click off the box or press enter. Type DQ, DNS, WD or DNC for those results.")
         ov_exp_mode = st.session_state.get("ov_exp_mode")
         ov_searching = bool(st.session_state.get("search_query", ""))
         ov_first_open_taken = False
         
+        try:
+            _swimmer_col = st.column_config.TextColumn("Swimmer", disabled=True, width="medium", pinned=True)
+        except TypeError:
+            _swimmer_col = st.column_config.TextColumn("Swimmer", disabled=True, width="medium")
+
         cfg = {
             "id": None, 
-            "Heat": st.column_config.TextColumn("Heat", disabled=True, width="small"), 
-            "Lane": st.column_config.TextColumn("Lane", disabled=True, width="small"), 
+            "Heat · Lane": st.column_config.TextColumn("H · L", disabled=True, width="small"),
             "Age": st.column_config.TextColumn("Age", disabled=True, width="small"), 
             "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True, width="small"), 
             "Achieved Time": st.column_config.TextColumn("Achieved Time", width="small"), 
-            "Swimmer": st.column_config.TextColumn("Swimmer", disabled=True, width="medium"), 
+            "Swimmer": _swimmer_col,
             "vs Entry": st.column_config.TextColumn("vs Entry", disabled=True, width="small"),
             "vs County": st.column_config.TextColumn("vs County", disabled=True, width="small"),
             "vs Regional": st.column_config.TextColumn("vs Regional", disabled=True, width="small"),
@@ -2495,8 +2522,11 @@ elif page_selection == VIEW_OVERVIEW:
         }
         
         for sess in sorted(df_final["Session"].unique()):
-            st.markdown(f"<h3>Session {sess}</h3>", unsafe_allow_html=True)
             sess_df = df_final[df_final["Session"] == sess]
+            _s_done, _s_tot = count_logged(sess_df["Achieved Time"]), len(sess_df)
+            _s_pct = int(100 * _s_done / _s_tot) if _s_tot else 0
+            st.markdown(f"<div class='ov-sess'><b>Session {html_escape(str(sess))}</b><span>{_s_done} of {_s_tot} logged</span></div><div class='ov-bar'><i style='width:{_s_pct}%'></i></div>", unsafe_allow_html=True)
+            _ov_n = 0
             
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
@@ -2511,57 +2541,65 @@ elif page_selection == VIEW_OVERVIEW:
                 if ov_auto_open: ov_first_open_taken = True
                 ov_open = ov_searching or ov_exp_mode == "all" or ov_auto_open or st.session_state.get("last_edit_evt") == f"ov_{sess}_{event}"
                 
-                with st.expander(progress_label(tm_event_label(event), ov_done, len(edf), " logged"), expanded=ov_open):
+                _ov_n += 1
+                _pt = [x.strip() for x in tm_event_label(event).split(" · ")]
+                _num, _nm, _cat = (_pt[0], _pt[1], " · ".join(_pt[2:])) if len(_pt) >= 2 and _pt[0].isdigit() else ("", tm_event_label(event), "")
+                _st = "done" if (len(edf) and ov_done >= len(edf)) else ("part" if ov_done else "none")
+                _pct = int(100 * ov_done / len(edf)) if len(edf) else 0
+                edf["Heat · Lane"] = ["H" + str(h) + " · L" + str(l) for h, l in zip(edf["Heat"], edf["Lane"])]
+                with keyed_container(f"ovc_{_st}_{_ov_n}_{sess}"):
+                    st.markdown(f"<div class='ov-t'><div class='ov-n'>{html_escape(_num or '#')}</div><div><div class='ov-nm'>{html_escape(_nm)}</div><div class='ov-cat'>{html_escape(_cat)}</div></div><div class='ov-pl {_st}'>{'✓ ' if _st == 'done' else ''}{ov_done}/{len(edf)}</div></div><div class='ov-card-bar {_st}'><i style='width:{_pct}%'></i></div>", unsafe_allow_html=True)
+                    with st.expander("Show times and notes", expanded=ov_open):
                     
-                    # Most-used columns first so they are visible without sideways scrolling on a phone
-                    display_cols = ["Heat", "Lane", "Swimmer", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Age", "Coach Notes"]
-                    # Add ID column only if the database is online and connected
-                    if "id" in edf.columns:
-                        display_cols.insert(0, "id")
+                        # Most-used columns first so they are visible without sideways scrolling on a phone
+                        display_cols = ["Swimmer", "Heat · Lane", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Age", "Coach Notes"]
+                        # Add ID column only if the database is online and connected
+                        if "id" in edf.columns:
+                            display_cols.insert(0, "id")
                     
-                    if ov_suspect:
-                        st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
-                    edited_edf = st.data_editor(
-                        edf[display_cols],
-                        column_config=cfg,
-                        hide_index=True,
-                        use_container_width=True,
-                        key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
-                    )
+                        if ov_suspect:
+                            st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
+                        edited_edf = st.data_editor(
+                            edf[display_cols],
+                            column_config=cfg,
+                            hide_index=True,
+                            use_container_width=True,
+                            key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
+                        )
                     
-                    # Track if we need to force a screen refresh
-                    grid_changes = False
+                        # Track if we need to force a screen refresh
+                        grid_changes = False
                     
-                    # Use database ID lock-and-key method to prevent random row swapping
-                    for idx, r in edited_edf.iterrows():
-                        row_id = r.get("id")
-                        if pd.isna(row_id): continue
+                        # Use database ID lock-and-key method to prevent random row swapping
+                        for idx, r in edited_edf.iterrows():
+                            row_id = r.get("id")
+                            if pd.isna(row_id): continue
                         
-                        mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
-                        if not mask.any(): continue
+                            mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
+                            if not mask.any(): continue
                         
-                        orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
-                        new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
+                            orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
+                            new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
                         
-                        orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
-                        new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
+                            orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
+                            new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
                         
-                        if new_time != orig_time and new_time != "nan":
-                            formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
-                            st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
-                            safe_update_db(row_id, "achieved_time", formatted)
-                            grid_changes = True
+                            if new_time != orig_time and new_time != "nan":
+                                formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
+                                st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
+                                safe_update_db(row_id, "achieved_time", formatted)
+                                grid_changes = True
                             
-                        if new_notes != orig_notes and new_notes != "nan":
-                            st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
-                            safe_update_db(row_id, "coach_notes", new_notes)
-                            grid_changes = True
+                            if new_notes != orig_notes and new_notes != "nan":
+                                st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
+                                safe_update_db(row_id, "coach_notes", new_notes)
+                                grid_changes = True
                     
-                    # Force the PB math to recalculate and display instantly
-                    if grid_changes:
-                        st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
-                        st.session_state['redraw_counter'] += 1
-                        st.rerun()
+                        # Force the PB math to recalculate and display instantly
+                        if grid_changes:
+                            st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
+                            st.session_state['redraw_counter'] += 1
+                            st.rerun()
     else:
         if st.session_state.get("search_query", ""):
             st.warning(f"No races found matching '{st.session_state['search_query']}'.")
