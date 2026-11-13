@@ -155,7 +155,7 @@ _CSS = """
     .header-left { text-align: left; }
     .header-right { text-align: right; min-width: 0; }
     .view-title { color: #facc15 !important; font-weight: 800; font-size: clamp(1rem, 2.5vw, 1.4rem); text-transform: uppercase; letter-spacing: 1px; margin: 0; line-height: 1.2; }
-    .meet-name { color: #ffffff !important; font-weight: 700; font-size: clamp(0.9rem, 2vw, 1.2rem); margin: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meet-name { color: #ffffff !important; font-weight: 700; font-size: clamp(0.9rem, 2vw, 1.2rem); margin: 0; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
     .sync-status { font-size: clamp(0.7rem, 1.5vw, 0.85rem); margin-top: 4px; font-weight: 600; }
     .sync-live { color: #4ade80 !important; }
     .sync-offline { color: #94a3b8 !important; }
@@ -563,11 +563,13 @@ def draw_header():
 <div class="app-header">
     <div class="header-left"><div class="view-title">{icon_title}</div></div>
     <div class="header-right">
-        <div class="meet-name">{st.session_state['meet_name']}</div>
+        <div class="meet-name">{html_escape(str(st.session_state['meet_name']))}</div>
         <div class="sync-status {sync_class}">{sync_text}</div>
     </div>
 </div>
 """, unsafe_allow_html=True)
+_mk_typed = str(st.session_state.get("meet_kw", "") or "").strip()
+if _mk_typed and not st.session_state.get("room_pin"): st.session_state["meet_name"] = _mk_typed
 draw_header()
 
 search_info_slot = st.empty() if (page_selection == VIEW_WALL and not st.session_state.get("search_query")) else search_row()
@@ -661,6 +663,23 @@ def save_room_club(pin, club):
         if _ex.data: supabase.table("gala_settings").update({"club_keyword": str(club).strip()}).eq("room_pin", str(pin)).execute()
         else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "club_keyword": str(club).strip()}).execute()
     except Exception: pass
+
+def save_room_meet(pin, meet):
+    """Remember the gala's name with the room so every device shows it. Needs the optional gala_settings.meet_name column;
+    without it this quietly does nothing (the name is then only shown on the device that loaded the gala)."""
+    if not meet or not str(meet).strip() or str(meet).strip() == "Swim Gala Live": return
+    try:
+        _ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
+        if _ex.data: supabase.table("gala_settings").update({"meet_name": str(meet).strip()}).eq("room_pin", str(pin)).execute()
+        else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "meet_name": str(meet).strip()}).execute()
+    except Exception: pass
+
+def load_room_meet(pin):
+    try:
+        r = supabase.table("gala_settings").select("meet_name").eq("room_pin", str(pin)).execute()
+        if r.data and r.data[0].get("meet_name"): return str(r.data[0]["meet_name"]).strip()
+    except Exception: pass
+    return ""
 
 def load_room_club(pin):
     try:
@@ -931,6 +950,7 @@ if _qp_room and not st.session_state.get("room_pin") and not st.session_state.ge
         st.session_state["room_pin"] = _qp_room
         st.session_state["target_df"] = fetch_room_targets(_qp_room)
         st.session_state["room_club"] = load_room_club(_qp_room)
+        st.session_state["meet_name"] = load_room_meet(_qp_room) or st.session_state.get("meet_name") or "Swim Gala Live"
         draw_header()
 
 quick_guide_button()
@@ -1020,6 +1040,9 @@ else:
                         st.session_state["target_df"] = pd.DataFrame()
                         st.session_state["room_club"] = str(st.session_state.get("club_kw", "") or "").strip()
                         save_room_club(pin, st.session_state["room_club"])
+                        _mk = str(st.session_state.get("meet_kw", "") or "").strip()
+                        if _mk: st.session_state["meet_name"] = _mk
+                        save_room_meet(pin, st.session_state.get("meet_name"))
                         st.rerun()
                     else:
                         st.sidebar.error("Upload succeeded, but could not read data back.")
@@ -1038,6 +1061,7 @@ else:
                 st.session_state["room_pin"] = join_pin
                 st.session_state["target_df"] = fetch_room_targets(join_pin)
                 st.session_state["room_club"] = load_room_club(join_pin)
+                st.session_state["meet_name"] = load_room_meet(join_pin) or "Swim Gala Live"
                 st.rerun()
             else: st.sidebar.error("Invalid PIN.")
 
@@ -1125,6 +1149,7 @@ if st.session_state.get("room_pin"):
                 st.session_state.pop("_pdf_empty_files", None)
                 st.rerun()
 club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
+_load_box.text_input("Gala name (optional)", placeholder="Filled in from a link. Type it for PDFs.", key="meet_kw", help="Shown at the top of the app on every device. A SportSystems link fills this in for you; type it yourself when loading PDFs.")
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
     _load_box.caption(f"Using this room's club: {club_filter}")
@@ -1155,10 +1180,25 @@ def fetch_url_content(url):
     response.raise_for_status()
     return response
 
+_GENERIC_MEET_WORDS = ("sportsystems", "results service", "live results", "services", "start list", "session", "heat", "pdf", "results", "welcome", "index", "menu", "untitled")
+
+def _good_meet_name(txt):
+    t = re.sub(r"\s+", " ", str(txt or "")).strip()
+    if len(t) < 4 or len(t) > 80: return None
+    low = t.lower()
+    if any(re.search(r"\b" + re.escape(w) + r"s?\b", low) for w in _GENERIC_MEET_WORDS): return None
+    if re.fullmatch(r"[\d\W_]+", t): return None
+    return t
+
 def extract_meet_name_from_soup(soup):
-    if soup.title and soup.title.get_text(strip=True):
-        title_text = soup.title.get_text(strip=True)
-        if title_text and "sportsystems" not in title_text.lower() and len(title_text) > 3: return title_text
+    """The gala's name from a SportSystems page: the page title if it is a real name, otherwise the first big heading
+    that is not a generic one such as 'Services' or 'SPORTSYSTEMS Results Service'."""
+    if soup.title:
+        good = _good_meet_name(soup.title.get_text(strip=True))
+        if good: return good
+    for tag in soup.find_all(["h1", "h2", "h3", "h4", "b", "strong", "font", "caption", "th"], limit=40):
+        good = _good_meet_name(tag.get_text(" ", strip=True))
+        if good: return good
     return None
 
 def is_valid_swimmer_name(name):
@@ -1778,6 +1818,7 @@ if input_method == "Web Link (URL)":
                 pages = [url_input]
                 resp = fetch_url_content(url_input)
                 soup = BeautifulSoup(resp.text, 'html.parser')
+                st.session_state["meet_name"] = "Swim Gala Live"
                 name = extract_meet_name_from_soup(soup)
                 if name: st.session_state["meet_name"] = name
                 for frame in soup.find_all(['frame', 'iframe']):
@@ -1786,6 +1827,9 @@ if input_method == "Web Link (URL)":
                 for p in pages:
                     try:
                         p_soup = BeautifulSoup(fetch_url_content(p).text, 'html.parser')
+                        if not name:
+                            name = extract_meet_name_from_soup(p_soup)
+                            if name: st.session_state["meet_name"] = name
                         parsed_entries.extend(parse_html_soup(p_soup, club_filter))
                         for a in p_soup.find_all('a', href=True):
                             full = urljoin(p, a['href'])
