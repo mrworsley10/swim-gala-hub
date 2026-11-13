@@ -190,6 +190,11 @@ _CSS = """
     .rc-prog-top { display: flex; justify-content: space-between; color: var(--text-soft); font-size: 0.8rem; font-weight: 700; margin-bottom: 5px; }
     .rc-prog-bar { height: 10px; background: var(--chip-bg); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
     .rc-prog-fill { height: 100%; background: var(--success); border-radius: 6px; }
+    .rc-heat { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px 0; color: var(--text-soft); font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; }
+    .rc-heat::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+    .rc-heat span.n { color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
+    .rc-wrap { white-space: normal !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 0.9rem !important; }
+    .rc-lane { font-size: 1.15rem !important; }
     [class*="st-key-rccard_"] { position: relative; }
     [class*="st-key-rccard_"]:active .rc-card { transform: scale(0.97); }
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
@@ -256,6 +261,7 @@ _CSS = """
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
+        [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
@@ -263,6 +269,7 @@ _CSS = """
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
+        [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
@@ -1752,6 +1759,15 @@ def roll_card_html(name, age, swims, mode):
             f'<div class="rc-txt"><div class="rc-name">{html_escape(short_name(name))}</div><div class="rc-sub">{" · ".join(bits)}</div></div>'
             f'<div class="rc-act">{"🏠" if out else "✓"}</div></div>')
 
+def heat_card_html(name, lane, age):
+    """A marshalling card: big coloured lane number, the swimmer's name and age. Tap = into marshalling."""
+    ln = str(lane).strip()
+    col = _AVATAR_COLOURS[safe_int(ln, 0) % len(_AVATAR_COLOURS)]
+    sub = f"Lane {html_escape(ln)}" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
+    return (f'<div class="rc-card" title="{html_escape(str(name))}"><div class="rc-av rc-lane" style="background:{col}">{html_escape(ln)}</div>'
+            f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub">{sub}</div></div>'
+            f'<div class="rc-act">→</div></div>')
+
 def roll_grid(grid_key, mode, rows, session, swim_counts, on_click):
     """Two cards per row; tapping a card (invisible button on top) runs on_click(swimmer, session)."""
     with keyed_container(grid_key):
@@ -2930,24 +2946,28 @@ elif page_selection == VIEW_TM:
                 # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
                 if not unmarshalled_df.empty:
                     for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
-                        st.markdown(f"<div style='font-size: 0.85rem; font-weight: 700; color: var(--muted); margin: 6px 0 0 2px;'>Heat {heat_df.iloc[0]['Heat']}</div>", unsafe_allow_html=True)
-                        cols = st.columns(3)
-                        for i, (_, sw) in enumerate(heat_df.iterrows()):
-                            with cols[i % 3]:
-                                def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
-                                    mask = (st.session_state["gala_df"]["Session"] == s) & \
-                                           (st.session_state["gala_df"]["Event"] == e) & \
-                                           (st.session_state["gala_df"]["Swimmer"] == n) & \
-                                           (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
-                                    st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
-                                    if has_id_col and pd.notna(db_id):
-                                        safe_update_db(db_id, "in_marshalling", True)
-                                    push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
-                                    st.session_state['redraw_counter'] += 1
+                        _nh = len(heat_df)
+                        st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
+                        _hrows = list(heat_df.iterrows())
+                        with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
+                            for _hi in range(0, len(_hrows), 2):
+                                for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
+                                    with _hc:
+                                        def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
+                                            mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                                   (st.session_state["gala_df"]["Event"] == e) & \
+                                                   (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                                   (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
+                                            if has_id_col and pd.notna(db_id):
+                                                safe_update_db(db_id, "in_marshalling", True)
+                                            push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
+                                            st.session_state['redraw_counter'] += 1
 
-                                st.checkbox(f"{sw['Swimmer']} (L{sw['Lane']})",
-                                            key=f"m_{sw['Session']}_{sw['Event']}_{sw['Swimmer']}_{st.session_state['redraw_counter']}",
-                                            on_change=mark_marsh)
+                                        _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
+                                        with keyed_container(f"rccard_{_hsafe}"):
+                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", "")), unsafe_allow_html=True)
+                                            st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
                 st.write("") 
                 
         if not action_items_exist:
