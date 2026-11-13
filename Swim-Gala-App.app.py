@@ -201,7 +201,9 @@ _CSS = """
     .sec-title::before { content: ""; width: 5px; height: 22px; background: var(--accent); border-radius: 3px; flex: 0 0 5px; }
     [data-testid="stDivider"] hr, hr { margin: 0.6rem 0 !important; }
     .st-key-tm_pills button { border-radius: 999px !important; font-weight: 700 !important; padding-left: 0.2rem !important; padding-right: 0.2rem !important; white-space: nowrap; }
-    .st-key-ov_tools button { border-radius: 999px !important; font-weight: 700 !important; font-size: 0.8rem !important; padding-left: 0.2rem !important; padding-right: 0.2rem !important; white-space: nowrap; }
+    .st-key-ov_tools button { border-radius: 999px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.3rem !important; font-weight: 700 !important; padding-left: 0.3rem !important; padding-right: 0.3rem !important; white-space: nowrap; }
+    .st-key-ov_tools button p { font-size: 0.82rem !important; color: var(--muted) !important; font-weight: 700 !important; }
+    .st-key-ov_tools button:hover { border-color: var(--accent) !important; }
     .ov-sess { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px 0; }
     .ov-sess b { font-size: 1.25rem; font-weight: 800; color: var(--text-strong); }
     .ov-sess span { font-size: 0.82rem; font-weight: 700; color: var(--muted); }
@@ -382,6 +384,7 @@ _CSS = """
         .st-key-here_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-away_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
+        .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 56px !important; width: 56px !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
@@ -827,10 +830,10 @@ def tm_event_label(event):
     mid = re.sub(r'\s+', ' ', mid).strip(" -·")
     return f"{m.group(1)} · {std}" + (f" · {mid}" if mid else "")
 
-def help_popover(text):
+def help_popover(text, label="ℹ️ How this works"):
     """Small 'ℹ️ How this works' button that opens the long explanation in a floating window instead of taking up space."""
     try:
-        with st.popover("ℹ️ How this works"):
+        with st.popover(label):
             st.markdown(text)
     except Exception:
         st.caption(text)
@@ -2492,13 +2495,19 @@ elif page_selection == VIEW_OVERVIEW:
             st.session_state[mode_key] = mode
             st.session_state["last_edit_evt"] = None
 
+        def _toggle_ov_all():
+            st.session_state["ov_exp_mode"] = "none" if st.session_state.get("ov_exp_mode") == "all" else "all"
+            st.session_state["last_edit_evt"] = None
+
         with keyed_container("ov_tools"):
-            ex0, ex1, ex2 = st.columns(3)
+            ex0, ex1, ex2 = st.columns([2, 2, 1])
             with ex0:
-                st.download_button("⬇️ CSV", gala_csv(st.session_state["gala_df"]), file_name=f"gala_{_csv_room}_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv", mime="text/csv", use_container_width=True, key="dl_csv")
-            with ex1: st.button("⏬ Expand", key="ov_exp_all", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "all"))
-            with ex2: st.button("⏫ Collapse", key="ov_exp_none", use_container_width=True, on_click=_set_exp_mode, args=("ov_exp_mode", "none"))
-        help_popover("**Bulk data entry.** Open an event and type times and notes straight into the table. Changes save when you click off the box or press enter. Type DQ, DNS, WD or DNC for those results.")
+                st.download_button("⬇️ CSV", gala_csv(st.session_state["gala_df"]), file_name=f"gala_{_csv_room}_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv", mime="text/csv", use_container_width=True, key="ov_csv")
+            with ex1:
+                _all_open = st.session_state.get("ov_exp_mode") == "all"
+                st.button("⏫ Collapse all" if _all_open else "⏬ Expand all", key="ov_exp_toggle", use_container_width=True, on_click=_toggle_ov_all)
+            with ex2:
+                help_popover("**Bulk data entry.** Open an event and type times and notes straight into the table. Changes save when you click off the box or press enter. Type DQ, DNS, WD or DNC for those results.", label="ℹ️")
         ov_exp_mode = st.session_state.get("ov_exp_mode")
         ov_searching = bool(st.session_state.get("search_query", ""))
         ov_first_open_taken = False
