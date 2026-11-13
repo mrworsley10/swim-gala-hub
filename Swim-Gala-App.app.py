@@ -195,6 +195,34 @@ _CSS = """
     .rc-heat span.n { color: var(--muted); font-weight: 600; letter-spacing: 0; text-transform: none; }
     .rc-wrap { white-space: normal !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 0.9rem !important; }
     .rc-lane { font-size: 1.15rem !important; }
+    .sec-title { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; font-weight: 800; color: var(--text-strong); margin: 4px 0 8px 0; line-height: 1.2; }
+    .sec-title::before { content: ""; width: 5px; height: 22px; background: var(--accent); border-radius: 3px; flex: 0 0 5px; }
+    [data-testid="stDivider"] hr, hr { margin: 0.6rem 0 !important; }
+    .st-key-tm_pills button { border-radius: 999px !important; font-weight: 700 !important; }
+    .rc-banner { display: flex; align-items: center; gap: 12px; border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+    .rc-banner.warn { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.5); border-left: 5px solid var(--warn); }
+    .rc-banner.ok { background: rgba(74,222,128,0.12); border: 1px solid rgba(74,222,128,0.45); border-left: 5px solid var(--success); }
+    .rc-banner .ico { flex: 0 0 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; }
+    .rc-banner.warn .ico { background: var(--warn); }
+    .rc-banner.ok .ico { background: var(--success); }
+    .rc-banner .big { font-weight: 800; font-size: 1.02rem; color: var(--text-strong); line-height: 1.2; }
+    .rc-banner .sm { font-size: 0.76rem; color: var(--muted); margin-top: 2px; line-height: 1.25; }
+    .rc-banner .go { margin-left: auto; font-weight: 800; font-size: 0.8rem; white-space: nowrap; }
+    .rc-banner.warn .go { color: var(--warn); }
+    .rc-banner.ok .go { color: var(--success); }
+    .rc-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+    .rc-panel .rc-prog { margin: 0; }
+    .evt-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px 0; }
+    .evt-name { font-weight: 800; font-size: 1.05rem; color: var(--info); }
+    .evt-chip { font-size: 0.72rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(245,158,11,0.15); color: var(--warn); border: 1px solid rgba(245,158,11,0.45); }
+    .evt-chip.ok { background: rgba(74,222,128,0.14); color: var(--success); border-color: rgba(74,222,128,0.45); }
+    .evt-strip { display: flex; align-items: center; gap: 10px; background: rgba(74,222,128,0.10); border: 1px solid rgba(74,222,128,0.35); border-left: 5px solid var(--success); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 0.9rem; color: var(--text-strong); }
+    .evt-strip b { color: var(--success); }
+    .evt-strip .r { margin-left: auto; color: var(--muted); font-size: 0.75rem; text-align: right; }
+    .sess-done { margin-top: 10px; text-align: center; border-radius: 16px; padding: 22px 16px; background: linear-gradient(180deg, rgba(74,222,128,0.18), rgba(74,222,128,0.06)); border: 1px solid rgba(74,222,128,0.45); }
+    .sess-done .b { font-size: 2rem; }
+    .sess-done .h { font-weight: 800; font-size: 1.15rem; margin-top: 4px; color: var(--text-strong); }
+    .sess-done .t { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
     [class*="st-key-rccard_"] { position: relative; }
     [class*="st-key-rccard_"]:active .rc-card { transform: scale(0.97); }
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
@@ -262,6 +290,7 @@ _CSS = """
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
+        .st-key-tm_pills div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
@@ -270,9 +299,10 @@ _CSS = """
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
+        .st-key-tm_pills div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
-        .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
+        .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
         .rc-act { display: none; }
         .rc-av { flex: 0 0 34px; width: 34px; height: 34px; font-size: 0.85rem; }
@@ -355,10 +385,10 @@ def keyed_container(name):
 def search_row():
     """Top row of every view: info text on the left (returned as a slot), search button on the right."""
     with keyed_container("search_row"):
-        c_left, c_right = st.columns([5, 1])
+        c_left, c_right = st.columns([3, 1])
         with c_right:
             active = bool(st.session_state.get("search_query", ""))
-            st.button("🔍•" if active else "🔍", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
+            st.button("🔍 Search •" if active else "🔍 Search", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
         slot = c_left.empty()
     if st.session_state.get("search_open"):
         with keyed_container("search_panel"):
@@ -1768,6 +1798,13 @@ def heat_card_html(name, lane, age):
             f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub">{sub}</div></div>'
             f'<div class="rc-act">→</div></div>')
 
+def rc_banner_html(kind, big, small, go):
+    return (f'<div class="rc-banner {kind}"><div class="ico">{"!" if kind == "warn" else "✓"}</div>'
+            f'<div><div class="big">{html_escape(big)}</div><div class="sm">{html_escape(small)}</div></div><div class="go">{html_escape(go)}</div></div>')
+
+def section_title(text):
+    st.markdown(f'<div class="sec-title">{html_escape(text)}</div>', unsafe_allow_html=True)
+
 def roll_grid(grid_key, mode, rows, session, swim_counts, on_click):
     """Two cards per row; tapping a card (invisible button on top) runs on_click(swimmer, session)."""
     with keyed_container(grid_key):
@@ -2636,7 +2673,7 @@ elif page_selection == VIEW_TM:
         has_id_col = "id" in st.session_state["gala_df"].columns
         
         # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
-        st.markdown("### 📢 Broadcast to Parents")
+        section_title("Broadcast to Parents")
         
         # The key="broadcast_text" allows us to clear the box automatically
         # What parents see right now (read once per room, then kept in step with Push / Remove)
@@ -2718,7 +2755,7 @@ elif page_selection == VIEW_TM:
 
         st.divider()
 
-        st.markdown("### 📋 Active Swimmers Hub")
+        section_title("Active Swimmers Hub")
         _tm_unsaved = len(st.session_state.get("pending_writes", {}))
         if _tm_unsaved:
             st.button(f"⚠️ {_tm_unsaved} not saved to the cloud - tap to retry", key="retry_pending_tm", use_container_width=True, on_click=retry_pending_writes)
@@ -2735,7 +2772,12 @@ elif page_selection == VIEW_TM:
                 
         _sess_opts = sorted(df_final["Session"].unique())
         if st.session_state.get("tm_session") not in _sess_opts: st.session_state["tm_session"] = default_session
-        active_session = st.radio("Session", _sess_opts, key="tm_session", horizontal=True, format_func=lambda x: f"Session {x}")
+        def _set_tm_session(x): st.session_state["tm_session"] = x
+        with keyed_container("tm_pills"):
+            for _pc, _so in zip(st.columns(len(_sess_opts)), _sess_opts):
+                with _pc:
+                    st.button(f"Session {_so}", key=f"tm_sess_{_so}", type="primary" if _so == st.session_state["tm_session"] else "secondary", use_container_width=True, on_click=_set_tm_session, args=(_so,))
+        active_session = st.session_state["tm_session"]
         st.divider()
 
         # --- UNDO LIST for mistaken ticks (check-ins, marshalling ticks and "All seen coach") ---
@@ -2815,16 +2857,23 @@ elif page_selection == VIEW_TM:
             st.session_state['redraw_counter'] += 1
             st.toast(f"{name} checked in ✓")
 
+        _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
+        _rc_pct = round(100 * _rc_in / _rc_all) if _rc_all else 0
+        def _open_rc(): st.session_state["rc_open"] = True
         if not missing_df.empty:
-            _names = missing_df["Swimmer"].tolist()
-            _shown = ", ".join(_names[:6]) + (f" +{len(_names) - 6} more" if len(_names) > 6 else "")
-            st.caption(f"🔎 Not here yet ({len(_names)}): {_shown}")
-        
-        with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
-            
+            _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
+            _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
+            with keyed_container("rccard_banner"):
+                st.markdown(rc_banner_html("warn", f"{len(_names)} not here yet", _shown, "Roll call ›"), unsafe_allow_html=True)
+                st.button("Open roll call", key="rcbtn_banner", on_click=_open_rc, use_container_width=True)
+        elif _rc_all:
+            with keyed_container("rccard_banner"):
+                st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in", "Check out ›"), unsafe_allow_html=True)
+                st.button("Open roll call", key="rcbtn_banner", on_click=_open_rc, use_container_width=True)
+        st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Roll Call</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
+
+        with st.expander("📝 Roll Call list", expanded=bool(st.session_state.get("search_query", "") or st.session_state.get("rc_open"))):
             _swc = sess_df.groupby("Swimmer").size().to_dict()
-            _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
-            st.markdown(f'<div class="rc-prog"><div class="rc-prog-top"><span>{_rc_in} of {_rc_all} checked in</span><span>{round(100 * _rc_in / _rc_all) if _rc_all else 0}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{round(100 * _rc_in / _rc_all) if _rc_all else 0}%"></div></div></div>', unsafe_allow_html=True)
             # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
             if rc_df['Checked In'].sum() < len(rc_df):
                 if st.button("✅ Check All In", key=f"rc_all_{active_session}"):
@@ -2872,7 +2921,7 @@ elif page_selection == VIEW_TM:
         # ---------------------------------------------------------
         # 2. ACTION REQUIRED HUB (UNIFIED LIST)
         # ---------------------------------------------------------
-        st.markdown("### ⏰ Action Required")
+        section_title("Action Required")
 
         _undo_stack = st.session_state.get("undo_stack", [])
         if _undo_stack:
@@ -2886,92 +2935,92 @@ elif page_selection == VIEW_TM:
         
         for evt_raw in events_in_session:
             evt_df = sess_df[sess_df["Event"] == evt_raw]
-            
+
             # Filter out swimmers who have already swum, withdrawn, or checked out
             active_mask = evt_df["Achieved Time"].astype(str).str.strip().str.upper().isin(["", "NAN", "NONE", "NA"]) & \
                           ~evt_df["Checked Out"] & \
                           ~evt_df["Achieved Time"].astype(str).str.strip().str.upper().str.contains("DNS|WD")
-            
+
             active_evt_df = evt_df[active_mask]
             if active_evt_df.empty:
-                continue 
-                
+                continue
+
             needs_coach = not active_evt_df["Seen Coach"].all()
             unmarshalled_df = active_evt_df[~active_evt_df["In Marshalling"]]
-            
-            if needs_coach or not unmarshalled_df.empty:
-                action_items_exist = True
-                
-                e_match = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
-                e_num = e_match.group(1) if e_match else ""
-                short_evt = extract_standard_event(evt_raw) or str(evt_raw)
-                evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
-                _evt_tag = f"E{e_num}" if e_num else short_evt
-                
-                # --- VISUAL EVENT BAR & TIGHTENED COLUMNS ---
-                st.markdown("<hr style='margin-top: 20px; margin-bottom: 10px; border-top: 2px solid var(--border);'>", unsafe_allow_html=True)
-                
-                # By using 3 columns and leaving the last one empty, we pull the checkbox right next to the event name
-                col_head, col_coach, col_empty = st.columns([2.5, 2, 3])
-                
-                with col_head:
-                    st.markdown(f"<div style='font-size: 1.15rem; font-weight: 800; color: var(--info); padding-top: 5px;'>{evt_name}</div>", unsafe_allow_html=True)
-                    
-                with col_coach:
-                    if needs_coach:
-                        def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
-                            g = st.session_state["gala_df"]
-                            mask = (g["Session"] == s) & (g["Event"] == e)
-                            changed = mask & ~g["Seen Coach"].fillna(False).astype(bool)
-                            changed_swimmers = g.loc[changed, "Swimmer"].tolist()
-                            changed_ids = g.loc[changed, "id"].dropna().astype(int).tolist() if has_id_col else []
-                            g.loc[mask, "Seen Coach"] = True
-                            
-                            # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
-                            if has_id_col:
-                                ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
-                                if ids_to_update and st.session_state.get("room_pin"):
-                                    safe_bulk_update(ids_to_update, "seen_coach", True)
-                                        
-                            if changed_swimmers:
-                                push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
-                            st.session_state['redraw_counter'] += 1
+            _n_act = len(active_evt_df)
+            _n_in = _n_act - len(unmarshalled_df)
+            _all_in = unmarshalled_df.empty
 
-                        st.button("✅ All seen coach", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", use_container_width=True, on_click=mark_event_coach)
-                    else:
-                        st.markdown("<div style='color: var(--success); font-weight: bold; padding-top: 5px;'>✓ Coach Briefing Done</div>", unsafe_allow_html=True)
-                
-                st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
-                
-                # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
-                if not unmarshalled_df.empty:
-                    for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
-                        _nh = len(heat_df)
-                        st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
-                        _hrows = list(heat_df.iterrows())
-                        with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
-                            for _hi in range(0, len(_hrows), 2):
-                                for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
-                                    with _hc:
-                                        def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
-                                            mask = (st.session_state["gala_df"]["Session"] == s) & \
-                                                   (st.session_state["gala_df"]["Event"] == e) & \
-                                                   (st.session_state["gala_df"]["Swimmer"] == n) & \
-                                                   (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
-                                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
-                                            if has_id_col and pd.notna(db_id):
-                                                safe_update_db(db_id, "in_marshalling", True)
-                                            push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
-                                            st.session_state['redraw_counter'] += 1
+            e_match = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
+            e_num = e_match.group(1) if e_match else ""
+            short_evt = extract_standard_event(evt_raw) or str(evt_raw)
+            evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
+            _evt_tag = f"E{e_num}" if e_num else short_evt
+            _plural = "s" if _n_act != 1 else ""
 
-                                        _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
-                                        with keyed_container(f"rccard_{_hsafe}"):
-                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", "")), unsafe_allow_html=True)
-                                            st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
-                st.write("") 
-                
+            # Finished events stay on screen as a slim green strip instead of vanishing
+            if _all_in and not needs_coach:
+                st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span><span class='evt-chip ok'>Done</span></div>"
+                            f"<div class='evt-strip'><span>✓</span><b>{_n_act} swimmer{_plural} in marshalling</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
+                continue
+
+            action_items_exist = True
+            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{_n_in} of {_n_act} in marshalling</span>"
+            st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span>{_chip}</div>", unsafe_allow_html=True)
+            if _all_in:
+                st.markdown(f"<div class='evt-strip'><span>✓</span><b>All {_n_act} in marshalling</b><span class='r'>Coach not seen yet</span></div>", unsafe_allow_html=True)
+
+            if needs_coach:
+                def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
+                    g = st.session_state["gala_df"]
+                    mask = (g["Session"] == s) & (g["Event"] == e)
+                    changed = mask & ~g["Seen Coach"].fillna(False).astype(bool)
+                    changed_swimmers = g.loc[changed, "Swimmer"].tolist()
+                    changed_ids = g.loc[changed, "id"].dropna().astype(int).tolist() if has_id_col else []
+                    g.loc[mask, "Seen Coach"] = True
+
+                    # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
+                    if has_id_col:
+                        ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
+                        if ids_to_update and st.session_state.get("room_pin"):
+                            safe_bulk_update(ids_to_update, "seen_coach", True)
+
+                    if changed_swimmers:
+                        push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
+                    st.session_state['redraw_counter'] += 1
+
+                st.button("✅ All seen coach", key=f"c_evt_{active_session}_{evt_raw}_{st.session_state['redraw_counter']}", use_container_width=True, on_click=mark_event_coach)
+            else:
+                st.markdown("<div style='color: var(--success); font-weight: bold; padding: 2px 0 6px 2px;'>✓ Coach briefing done</div>", unsafe_allow_html=True)
+
+            # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
+            if not unmarshalled_df.empty:
+                for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
+                    _nh = len(heat_df)
+                    st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
+                    _hrows = list(heat_df.iterrows())
+                    with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
+                        for _hi in range(0, len(_hrows), 2):
+                            for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
+                                with _hc:
+                                    def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
+                                        mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                               (st.session_state["gala_df"]["Event"] == e) & \
+                                               (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                               (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                        st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
+                                        if has_id_col and pd.notna(db_id):
+                                            safe_update_db(db_id, "in_marshalling", True)
+                                        push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
+                                        st.session_state['redraw_counter'] += 1
+
+                                    _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
+                                    with keyed_container(f"rccard_{_hsafe}"):
+                                        st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", "")), unsafe_allow_html=True)
+                                        st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
+
         if not action_items_exist:
-            st.success("🎉 All active swimmers for this session have seen the coach and are in marshalling!")
+            st.markdown(f"<div class='sess-done'><div class='b'>🎉</div><div class='h'>Session {html_escape(str(active_session))} is all sorted</div><div class='t'>Every active swimmer has seen the coach and is in marshalling.</div></div>", unsafe_allow_html=True)
 
         st.divider()
 
