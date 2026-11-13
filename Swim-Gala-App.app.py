@@ -6,7 +6,7 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone
 import urllib3
 import random
 from html import escape as html_escape
@@ -208,6 +208,26 @@ _CSS = """
     /* Search is a full-width rounded bar */
     .st-key-search_row button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
     .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rc-here { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--success); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px var(--shadow); }
+    .rc-here-top { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 56px; }
+    .rc-here-act { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); height: 40px; }
+    .rc-here-act div { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem; }
+    .rc-here-act div:first-child { color: var(--warn); border-right: 1px solid var(--border); }
+    .rc-here-act div:last-child { color: var(--success); }
+    .rc-card.rc-away { border-left-color: var(--warn); background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.4); }
+    .rc-card.rc-away.late { border-left-color: var(--danger); background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.5); }
+    .rc-away .rc-timer { color: var(--warn); font-weight: 800; font-size: 0.8rem; }
+    .rc-away.late .rc-timer { color: var(--danger); }
+    .rc-away-tag { color: var(--warn); font-weight: 800; }
+    .rc-away-tag.late { color: var(--danger); }
+    .rc-sub.wrap { white-space: normal; }
+    .rc-banner.red { background: rgba(239,68,68,0.13); border: 1px solid rgba(239,68,68,0.55); border-left: 5px solid var(--danger); }
+    .rc-banner.red .ico { background: var(--danger); }
+    [class*="st-key-rcbtnA_"], [class*="st-key-rcbtnB_"] { position: absolute; bottom: 0; height: 40px; width: 50%; z-index: 3; }
+    [class*="st-key-rcbtnA_"] { left: 0; }
+    [class*="st-key-rcbtnB_"] { right: 0; }
+    [class*="st-key-rcbtnA_"] > div, [class*="st-key-rcbtnA_"] .stButton, [class*="st-key-rcbtnB_"] > div, [class*="st-key-rcbtnB_"] .stButton { height: 100%; }
+    [class*="st-key-rcbtnA_"] button, [class*="st-key-rcbtnB_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
     .st-key-undo_more button { background: transparent !important; border: none !important; box-shadow: none !important; min-height: 1.8rem; justify-content: flex-start !important; padding-left: 0.2rem !important; }
     .st-key-undo_more button p { color: var(--muted) !important; font-size: 0.82rem; font-weight: 600; }
     .st-key-undo_list { background: var(--chip-bg); border: 1px solid var(--border); border-radius: 14px; padding: 8px; margin-bottom: 8px; }
@@ -324,6 +344,8 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
         .st-key-tm_pills div[data-testid="stHorizontalBlock"],
+        .st-key-here_grid div[data-testid="stHorizontalBlock"],
+        .st-key-away_grid div[data-testid="stHorizontalBlock"],
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
@@ -333,6 +355,8 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
         .st-key-tm_pills div[data-testid="stHorizontalBlock"] > div,
+        .st-key-here_grid div[data-testid="stHorizontalBlock"] > div,
+        .st-key-away_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
@@ -691,7 +715,8 @@ def fetch_room(pin):
         data = response.data
         if not data: return pd.DataFrame()
         
-        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement"})
+        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since"})
+        st.session_state["_away_ok"] = "Away Since" in df.columns   # False until the away_since column exists in Supabase
         
         if "id" in df.columns:
             df = df.sort_values("id").reset_index(drop=True)
@@ -1775,6 +1800,7 @@ if not df.empty:
     df["_sort_lane"] = pd.to_numeric(df["Lane"], errors='coerce').fillna(9999)
     if "Checked In" not in df.columns: df["Checked In"] = False
     if "Checked Out" not in df.columns: df["Checked Out"] = False
+    if "Away Since" not in df.columns: df["Away Since"] = None
         
     df_final = df.copy()
             
@@ -1819,13 +1845,71 @@ def roll_card_html(name, age, swims, mode):
             f'<div class="rc-txt"><div class="rc-name">{html_escape(short_name(name))}</div><div class="rc-sub">{" · ".join(bits)}</div></div>'
             f'<div class="rc-act">{"🏠" if out else "✓"}</div></div>')
 
-def heat_card_html(name, lane, age):
+AWAY_ALERT_MIN = 20   # an away swimmer turns red after this many minutes
+
+def away_minutes(val):
+    """Minutes since an 'Away Since' time, or None when the swimmer is not away."""
+    if val is None: return None
+    try:
+        if pd.isna(val): return None
+    except Exception: pass
+    sv = str(val).strip()
+    if sv in ("", "nan", "None", "NaT"): return None
+    ts = pd.to_datetime(sv, utc=True, errors="coerce")
+    if pd.isna(ts): return None
+    return max(0, int((pd.Timestamp.now(tz="UTC") - ts).total_seconds() // 60))
+
+def _initials_colour(name):
+    parts = str(name).strip().split()
+    ini = ((parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")) if parts else "?").upper()
+    return ini, _AVATAR_COLOURS[sum(ord(c) for c in str(name)) % len(_AVATAR_COLOURS)]
+
+def away_card_html(name, mins):
+    ini, col = _initials_colour(name)
+    late = " late" if mins >= AWAY_ALERT_MIN else ""
+    return (f'<div class="rc-card rc-away{late}" title="{html_escape(str(name))}"><div class="rc-av" style="background:{col}">{html_escape(ini)}</div>'
+            f'<div class="rc-txt"><div class="rc-name">{html_escape(short_name(name))}</div><div class="rc-sub rc-timer">{mins} min away</div></div></div>')
+
+def here_card_html(name, age, swims):
+    ini, col = _initials_colour(name)
+    bits = []
+    if str(age).strip() not in ("", "nan", "None"): bits.append(f"Age {html_escape(str(age))}")
+    if swims: bits.append(f"{swims} swim{'s' if swims != 1 else ''}")
+    return (f'<div class="rc-here" title="{html_escape(str(name))}"><div class="rc-here-top"><div class="rc-av" style="background:{col}">{html_escape(ini)}</div>'
+            f'<div class="rc-txt"><div class="rc-name">{html_escape(short_name(name))}</div><div class="rc-sub">{" · ".join(bits)}</div></div></div>'
+            f'<div class="rc-here-act"><div>Away</div><div>Check out</div></div></div>')
+
+def here_grid(rows, session, swim_counts, on_away, on_out):
+    """Checked-in swimmers: each card has two tap zones, Away (left) and Check out (right)."""
+    with keyed_container("here_grid"):
+        for _i in range(0, len(rows), 2):
+            for _c, (_, _m) in zip(st.columns(2), rows[_i:_i + 2]):
+                with _c:
+                    _safe = re.sub(r"[^A-Za-z0-9]", "_", f"here_{session}_{_m['Swimmer']}")
+                    with keyed_container(f"rccard_{_safe}"):
+                        st.markdown(here_card_html(_m["Swimmer"], _m["Age"], swim_counts.get(_m["Swimmer"], 0)), unsafe_allow_html=True)
+                        st.button("Away", key=f"rcbtnA_{_safe}", on_click=on_away, args=(_m["Swimmer"], session), use_container_width=True)
+                        st.button("Check out", key=f"rcbtnB_{_safe}", on_click=on_out, args=(_m["Swimmer"], session), use_container_width=True)
+
+def away_grid(away_list, session, on_back):
+    """Swimmers who are away with parents: tap the card when they are back. away_list = [(name, minutes), ...]"""
+    with keyed_container("away_grid"):
+        for _i in range(0, len(away_list), 2):
+            for _c, (_nm, _mn) in zip(st.columns(2), away_list[_i:_i + 2]):
+                with _c:
+                    _safe = re.sub(r"[^A-Za-z0-9]", "_", f"away_{session}_{_nm}")
+                    with keyed_container(f"rccard_{_safe}"):
+                        st.markdown(away_card_html(_nm, _mn), unsafe_allow_html=True)
+                        st.button("Back", key=f"rcbtn_{_safe}", on_click=on_back, args=(_nm, session), use_container_width=True)
+
+def heat_card_html(name, lane, age, away_min=None):
     """A marshalling card: big coloured lane number, the swimmer's name and age. Tap = into marshalling."""
     ln = str(lane).strip()
     col = _AVATAR_COLOURS[safe_int(ln, 0) % len(_AVATAR_COLOURS)]
     sub = f"Lane {html_escape(ln)}" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
+    if away_min is not None: sub += f' · <span class="rc-away-tag{" late" if away_min >= AWAY_ALERT_MIN else ""}">Away {away_min} min</span>'
     return (f'<div class="rc-card" title="{html_escape(str(name))}"><div class="rc-av rc-lane" style="background:{col}">{html_escape(ln)}</div>'
-            f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub">{sub}</div></div>'
+            f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub wrap">{sub}</div></div>'
             f'<div class="rc-act">→</div></div>')
 
 def rc_banner_html(kind, big, small, go, icon=None):
@@ -2844,6 +2928,13 @@ elif page_selection == VIEW_TM:
                 if has_id_col:
                     for _rid in g.loc[mask, "id"].dropna().tolist():
                         safe_update_db(_rid, "checked_in", False)
+            elif item["kind"] in ("away", "back"):
+                mask = (g["Session"] == item["session"]) & (g["Swimmer"] == item["swimmer"])
+                _restore = None if item["kind"] == "away" else (item.get("prev") or datetime.now(timezone.utc).isoformat())
+                g.loc[mask, "Away Since"] = _restore
+                if has_id_col:
+                    for _rid in g.loc[mask, "id"].dropna().tolist():
+                        safe_update_db(_rid, "away_since", _restore)
             else:  # "coach": put back only the swimmers that the button changed
                 mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
                 g.loc[mask, "Seen Coach"] = False
@@ -2892,6 +2983,38 @@ elif page_selection == VIEW_TM:
             st.session_state['redraw_counter'] += 1
             st.toast(f"{name} checked in ✓")
 
+        def mark_away(name, sess):
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            _now = datetime.now(timezone.utc).isoformat()
+            g.loc[mask, "Away Since"] = _now
+            if has_id_col:
+                for _rid in g.loc[mask, "id"].dropna().tolist():
+                    safe_update_db(_rid, "away_since", _now)
+            push_undo({"kind": "away", "session": sess, "swimmer": name, "label": f"{name} · away"})
+            st.session_state['redraw_counter'] += 1
+
+        def mark_back(name, sess):
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            _prev = next((v for v in g.loc[mask, "Away Since"].tolist() if away_minutes(v) is not None), None)
+            g.loc[mask, "Away Since"] = None
+            if has_id_col:
+                for _rid in g.loc[mask, "id"].dropna().tolist():
+                    safe_update_db(_rid, "away_since", None)
+            push_undo({"kind": "back", "session": sess, "swimmer": name, "prev": _prev, "label": f"{name} · back"})
+            st.session_state['redraw_counter'] += 1
+
+        # Who is away with parents right now (checked in, not checked out), and for how long
+        _away_ok = bool(st.session_state.get("_away_ok", True))
+        _away_map = {}
+        if _away_ok:
+            _here_names = set(ready_out_df["Swimmer"])
+            for _nm, _grp in sess_df.groupby("Swimmer"):
+                if _nm not in _here_names: continue
+                _vals = [m for m in (away_minutes(v) for v in _grp["Away Since"]) if m is not None]
+                if _vals: _away_map[_nm] = max(_vals)
+
         _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
         _rc_pct = round(100 * _rc_in / _rc_all) if _rc_all else 0
         def _toggle_rc(): st.session_state["rc_open"] = not st.session_state.get("rc_open", False)
@@ -2907,6 +3030,12 @@ elif page_selection == VIEW_TM:
             with keyed_container("rccard_banner"):
                 st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in", _go), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
+        if _away_map:
+            _worst = max(_away_map.items(), key=lambda kv: kv[1])
+            _late = _worst[1] >= AWAY_ALERT_MIN
+            with keyed_container("rccard_awaybanner"):
+                st.markdown(rc_banner_html("red slim" if _late else "warn slim", f"{len(_away_map)} away with parents", f"Longest: {short_name(_worst[0])} · {_worst[1]} min", "", icon="!"), unsafe_allow_html=True)
+                st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
         st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Roll Call</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
 
         if _rc_show:
@@ -2932,10 +3061,20 @@ elif page_selection == VIEW_TM:
                     _miss = list(missing_df.iterrows())
                     roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer)
 
-                if not ready_out_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Ready to check out <span class='n'>{len(ready_out_df)}</span></div>", unsafe_allow_html=True)
-                    _ro = list(ready_out_df.iterrows())
-                    roll_grid("co_grid", "out", _ro, active_session, _swc, check_out_swimmer)
+                if _away_map:
+                    st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
+                    away_grid(sorted(_away_map.items(), key=lambda kv: -kv[1]), active_session, mark_back)
+
+                _here_df = ready_out_df[~ready_out_df["Swimmer"].isin(_away_map)]
+                if not _here_df.empty:
+                    st.markdown(f"<div class='rc-heat'>{'Here now' if _away_ok else 'Ready to check out'} <span class='n'>{len(_here_df)}</span></div>", unsafe_allow_html=True)
+                    _ro = list(_here_df.iterrows())
+                    if _away_ok:
+                        here_grid(_ro, active_session, _swc, mark_away, check_out_swimmer)
+                    else:
+                        roll_grid("co_grid", "out", _ro, active_session, _swc, check_out_swimmer)
+                if not _away_ok:
+                    st.caption("Away tracking needs one extra setting in Supabase (the away_since column). Until it is added, only Check out is available.")
 
                 _show_reg = st.toggle("Edit full register (fix mistakes)", value=bool(st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
                 if _show_reg:
@@ -3066,7 +3205,7 @@ elif page_selection == VIEW_TM:
 
                                     _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
                                     with keyed_container(f"rccard_{_hsafe}"):
-                                        st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", "")), unsafe_allow_html=True)
+                                        st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
                                         st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
 
         if not action_items_exist:
