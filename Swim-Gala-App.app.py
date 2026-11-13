@@ -339,7 +339,16 @@ _CSS = """
     .live-banner { background: var(--surface); border-left: 6px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; color: var(--text-soft); }
     .live-banner-label { font-size: 0.8rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
     .wp-card { background: var(--surface); border: 1px solid var(--border); border-top: 5px solid var(--accent); border-radius: 12px; padding: 14px 14px 8px 14px; margin: 10px 0 14px 0; box-shadow: 0 1px 3px var(--shadow); }
-    .wp-name { font-size: 1.5rem; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+    .wp-name { font-size: 1.25rem; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+    .wp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .wp-club { color: var(--muted); font-weight: 700; font-size: 0.9rem; margin: -4px 0 10px 15px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .wp-empty { text-align: center; padding: 22px 16px; border-radius: 14px; background: var(--surface); border: 1px dashed var(--border); margin: 8px 0 14px 0; }
+    .wp-empty .b { font-size: 2rem; } .wp-empty .h { font-weight: 800; font-size: 1.1rem; margin-top: 4px; color: var(--text-strong); } .wp-empty .t { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .st-key-wall_form [data-baseweb="input"], .st-key-wall_form [data-baseweb="base-input"] { border-radius: 999px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; }
+    .st-key-wall_form input { padding-left: 1rem !important; }
+    .st-key-wall_form button { border-radius: 999px !important; min-height: 2.4rem !important; font-weight: 700 !important; }
+    .st-key-wall_dl button { border-radius: 999px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.4rem !important; }
+    .st-key-wall_dl button p { color: var(--muted) !important; font-weight: 700 !important; font-size: 0.85rem !important; }
     .wp-age { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 6px; }
     .wp-prog { color: var(--text-soft); font-size: 0.95rem; margin: 2px 0 6px 0; }
     .wp-sess { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 800; color: var(--muted); margin: 12px 0 4px 0; }
@@ -374,6 +383,7 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
         .st-key-ov_tools div[data-testid="stHorizontalBlock"],
+        .st-key-wall_form div[data-testid="stHorizontalBlock"],
         .st-key-notes_grid div[data-testid="stHorizontalBlock"],
         .st-key-tm_pills div[data-testid="stHorizontalBlock"],
         .st-key-here_grid div[data-testid="stHorizontalBlock"],
@@ -387,6 +397,7 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
         .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div,
+        .st-key-wall_form div[data-testid="stHorizontalBlock"] > div,
         .st-key-notes_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-tm_pills div[data-testid="stHorizontalBlock"] > div,
         .st-key-here_grid div[data-testid="stHorizontalBlock"] > div,
@@ -559,7 +570,7 @@ def draw_header():
 """, unsafe_allow_html=True)
 draw_header()
 
-search_info_slot = search_row()
+search_info_slot = st.empty() if (page_selection == VIEW_WALL and not st.session_state.get("search_query")) else search_row()
 
 def safe_int(val, default=0):
     try: return int(float(val))
@@ -2770,7 +2781,9 @@ elif page_selection == VIEW_SUMMARY:
 elif page_selection == VIEW_WALL:
     if not df_final.empty:
         wall_df = df_final.sort_values(by=["Swimmer", "Session", "Event"])
-        st.markdown(f"## {club_filter.upper()} GALA SCHEDULE")
+        section_title("Gala schedule")
+        if str(club_filter).strip():
+            st.markdown(f"<div class='wp-club'>{html_escape(str(club_filter))}</div>", unsafe_allow_html=True)
 
         # Plain-text version for the download button (everyone, always)
         dl = f"{club_filter.upper()} GALA SCHEDULE\n{'='*65}\n"
@@ -2785,14 +2798,14 @@ elif page_selection == VIEW_WALL:
         with st.form("wall_form", border=False):
             st.text_input("Find a swimmer", key="wall_q", placeholder="🔍 Type your name...", label_visibility="collapsed")
             _wf1, _wf2 = st.columns(2)
-            with _wf1: st.form_submit_button("🔍 Search", use_container_width=True)
+            with _wf1: st.form_submit_button("🔍 Search", use_container_width=True, type="primary")
             with _wf2: st.form_submit_button("✖ Clear", use_container_width=True, on_click=_clear_wall_search)
         wall_q = str(st.session_state.get("wall_q", "") or "").strip()
         all_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
         hits = [n for n in all_names if wall_q.lower() in str(n).lower()] if wall_q else []
 
         if not wall_q:
-            st.caption(f"Type a name to see that swimmer's races ({len(all_names)} swimmers).")
+            st.markdown(f"<div class='wp-empty'><div class='b'>🏊</div><div class='h'>Find your swimmer</div><div class='t'>Type your name above to see your races ({len(all_names)} swimmers).</div></div>", unsafe_allow_html=True)
         elif not hits:
             st.warning(f"No swimmers found matching '{wall_q}'.")
         elif len(hits) > 6:
@@ -2837,10 +2850,15 @@ elif page_selection == VIEW_WALL:
                     body += (f"<div class='{cls}'><div class='wp-main'>{ev_no}<span class='wp-evt'>{html_escape(evt_name)}</span>"
                              f"<span class='wp-hl'>Heat {html_escape(str(r['Heat']))} · Lane {html_escape(str(r['Lane']))}</span></div>"
                              f"<div class='wp-side'>{pill}<span class='wp-entry'>Entry {html_escape(str(r['Entry Time']))}</span></div></div>")
-                st.markdown(f"<div class='wp-card'><div class='wp-name'>👤 {html_escape(str(name))} <span class='wp-age'>Age {html_escape(str(age))}</span></div>"
-                            f"<div class='wp-prog'>{n_done} of {n_total} races done</div>{body}</div>", unsafe_allow_html=True)
+                _ini, _col = _initials_colour(name)
+                _pct = int(100 * n_done / n_total) if n_total else 0
+                st.markdown(f"<div class='wp-card'><div class='wp-head'><div class='rc-av' style='background:{_col}'>{html_escape(_ini)}</div>"
+                            f"<div><div class='wp-name'>{html_escape(str(name))} <span class='wp-age'>Age {html_escape(str(age))}</span></div>"
+                            f"<div class='wp-prog'>{n_done} of {n_total} races done</div></div></div>"
+                            f"<div class='ov-bar'><i style='width:{_pct}%'></i></div>{body}</div>", unsafe_allow_html=True)
 
-        st.download_button("Download full schedule (.txt)", dl, "wall_schedule.txt")
+        with keyed_container("wall_dl"):
+            st.download_button("⬇️ Download full schedule (.txt)", dl, "wall_schedule.txt", use_container_width=True)
     else:
         render_empty_state()
 
