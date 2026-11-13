@@ -177,6 +177,24 @@ _CSS = """
     [class*="st-key-tilebtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
     [class*="st-key-tilebtn_"] > div, [class*="st-key-tilebtn_"] .stButton { height: 100%; }
     [class*="st-key-tilebtn_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
+    /* Roll Call cards: avatar, name, age and swim count, with an invisible button laid over the whole card */
+    .rc-card { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 12px; padding: 9px 12px; min-height: 60px; box-shadow: 0 1px 3px var(--shadow); cursor: pointer; transition: transform 0.08s; }
+    .rc-card.rc-out { background: var(--card-raced); border-left-color: var(--success); }
+    .rc-av { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 0.95rem; letter-spacing: 0.5px; }
+    .rc-txt { flex: 1 1 auto; min-width: 0; }
+    .rc-name { color: var(--text-strong); font-weight: 800; font-size: 0.98rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rc-sub { color: var(--muted); font-size: 0.72rem; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rc-act { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 800; border: 2px solid var(--accent-text); color: var(--accent-text); }
+    .rc-out .rc-act { border-color: var(--success); color: var(--success); }
+    .rc-prog { margin: 2px 0 12px 0; }
+    .rc-prog-top { display: flex; justify-content: space-between; color: var(--text-soft); font-size: 0.8rem; font-weight: 700; margin-bottom: 5px; }
+    .rc-prog-bar { height: 10px; background: var(--chip-bg); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+    .rc-prog-fill { height: 100%; background: var(--success); border-radius: 6px; }
+    [class*="st-key-rccard_"] { position: relative; }
+    [class*="st-key-rccard_"]:active .rc-card { transform: scale(0.97); }
+    [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
+    [class*="st-key-rcbtn_"] > div, [class*="st-key-rcbtn_"] .stButton { height: 100%; }
+    [class*="st-key-rcbtn_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
     .kpi-progress { margin: 14px 0 4px 0; }
     .kpi-progress-text { color: var(--text-soft); font-size: 0.95rem; margin-bottom: 6px; }
 
@@ -249,6 +267,9 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 64px !important; width: 64px !important; }
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 2 1 0 !important; }
+        .rc-act { display: none; }
+        .rc-av { flex: 0 0 34px; width: 34px; height: 34px; font-size: 0.85rem; }
+        .rc-card { padding: 8px 10px; gap: 8px; }
         /* Summary tiles: two per row on a phone */
         [class*="st-key-tilegrid_"] div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: wrap !important; gap: 8px !important; }
         [class*="st-key-tilegrid_"] div[data-testid="stHorizontalBlock"] > div { flex: 0 0 calc(50% - 4px) !important; width: calc(50% - 4px) !important; min-width: 0 !important; }
@@ -1716,6 +1737,32 @@ def kpi_card_html(val, label, val_class="", colour=None, sub=""):
 def pick_summary_detail(name):
     st.session_state["summary_detail"] = name
 
+_AVATAR_COLOURS = ["#3b82f6", "#8b5cf6", "#ec4899", "#f97316", "#14b8a6", "#ca8a04", "#16a34a", "#dc2626"]
+
+def roll_card_html(name, age, swims, mode):
+    """A Roll Call card: coloured initials, short name, age and swim count (mode 'in' = waiting to check in, 'out' = ready to go home)."""
+    parts = str(name).strip().split()
+    ini = ((parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")) if parts else "?").upper()
+    col = _AVATAR_COLOURS[sum(ord(c) for c in str(name)) % len(_AVATAR_COLOURS)]
+    bits = []
+    if str(age).strip() not in ("", "nan", "None"): bits.append(f"Age {html_escape(str(age))}")
+    if swims: bits.append(f"{swims} swim{'s' if swims != 1 else ''}")
+    out = (mode == "out")
+    return (f'<div class="rc-card{" rc-out" if out else ""}" title="{html_escape(str(name))}"><div class="rc-av" style="background:{col}">{html_escape(ini)}</div>'
+            f'<div class="rc-txt"><div class="rc-name">{html_escape(short_name(name))}</div><div class="rc-sub">{" · ".join(bits)}</div></div>'
+            f'<div class="rc-act">{"🏠" if out else "✓"}</div></div>')
+
+def roll_grid(grid_key, mode, rows, session, swim_counts, on_click):
+    """Two cards per row; tapping a card (invisible button on top) runs on_click(swimmer, session)."""
+    with keyed_container(grid_key):
+        for _i in range(0, len(rows), 2):
+            for _c, (_, _m) in zip(st.columns(2), rows[_i:_i + 2]):
+                with _c:
+                    _safe = re.sub(r"[^A-Za-z0-9]", "_", f"{mode}_{session}_{_m['Swimmer']}")
+                    with keyed_container(f"rccard_{_safe}"):
+                        st.markdown(roll_card_html(_m["Swimmer"], _m["Age"], swim_counts.get(_m["Swimmer"], 0), mode), unsafe_allow_html=True)
+                        st.button("Check in" if mode == "in" else "Check out", key=f"rcbtn_{_safe}", on_click=on_click, args=(_m["Swimmer"], session), use_container_width=True)
+
 def kpi_grid(group, tiles):
     """A row of cards; tapping a card asks for its detail list (tiles = [(name, card html), ...])."""
     with keyed_container(f"tilegrid_{group}"):
@@ -2759,6 +2806,9 @@ elif page_selection == VIEW_TM:
         
         with st.expander(f"📝 Roll Call ({rc_df['Checked In'].sum()}/{len(rc_df)})", expanded=True if st.session_state.get("search_query", "") else False):
             
+            _swc = sess_df.groupby("Swimmer").size().to_dict()
+            _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
+            st.markdown(f'<div class="rc-prog"><div class="rc-prog-top"><span>{_rc_in} of {_rc_all} checked in</span><span>{round(100 * _rc_in / _rc_all) if _rc_all else 0}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{round(100 * _rc_in / _rc_all) if _rc_all else 0}%"></div></div></div>', unsafe_allow_html=True)
             # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
             if rc_df['Checked In'].sum() < len(rc_df):
                 if st.button("✅ Check All In", key=f"rc_all_{active_session}"):
@@ -2777,22 +2827,12 @@ elif page_selection == VIEW_TM:
             if not missing_df.empty:
                 st.markdown(f"**Not checked in yet ({len(missing_df)})**")
                 _miss = list(missing_df.iterrows())
-                with keyed_container("ci_grid"):
-                    for _i in range(0, len(_miss), 2):
-                        _cols = st.columns(2)
-                        for _c, (_, _m) in zip(_cols, _miss[_i:_i + 2]):
-                            with _c:
-                                st.button(f"✅ {short_name(_m['Swimmer'])} ({_m['Age']})", key=f"ci_{active_session}_{_m['Swimmer']}", use_container_width=True, help=str(_m['Swimmer']), on_click=check_in_swimmer, args=(_m["Swimmer"], active_session))
+                roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer)
 
             if not ready_out_df.empty:
                 st.markdown(f"**Ready to check out ({len(ready_out_df)})**")
                 _ro = list(ready_out_df.iterrows())
-                with keyed_container("co_grid"):
-                    for _i in range(0, len(_ro), 2):
-                        _cols = st.columns(2)
-                        for _c, (_, _m) in zip(_cols, _ro[_i:_i + 2]):
-                            with _c:
-                                st.button(f"🏠 {short_name(_m['Swimmer'])} ({_m['Age']})", key=f"co_{active_session}_{_m['Swimmer']}", use_container_width=True, help=str(_m['Swimmer']), on_click=check_out_swimmer, args=(_m["Swimmer"], active_session))
+                roll_grid("co_grid", "out", _ro, active_session, _swc, check_out_swimmer)
 
             _show_reg = st.toggle("Full register - check out / fix mistakes", value=bool(missing_df.empty or st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
             if _show_reg:
