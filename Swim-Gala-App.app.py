@@ -667,12 +667,14 @@ def save_room_club(pin, club):
 def save_room_meet(pin, meet):
     """Remember the gala's name with the room so every device shows it. Needs the optional gala_settings.meet_name column;
     without it this quietly does nothing (the name is then only shown on the device that loaded the gala)."""
-    if not meet or not str(meet).strip() or str(meet).strip() == "Swim Gala Live": return
+    if not meet or not str(meet).strip() or str(meet).strip() == "Swim Gala Live": return False
     try:
         _ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
         if _ex.data: supabase.table("gala_settings").update({"meet_name": str(meet).strip()}).eq("room_pin", str(pin)).execute()
         else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "meet_name": str(meet).strip()}).execute()
-    except Exception: pass
+        return True
+    except Exception:
+        return False
 
 def load_room_meet(pin):
     try:
@@ -1062,6 +1064,7 @@ else:
                 st.session_state["target_df"] = fetch_room_targets(join_pin)
                 st.session_state["room_club"] = load_room_club(join_pin)
                 st.session_state["meet_name"] = load_room_meet(join_pin) or "Swim Gala Live"
+                st.session_state["meet_kw"] = "" if st.session_state["meet_name"] == "Swim Gala Live" else st.session_state["meet_name"]
                 st.rerun()
             else: st.sidebar.error("Invalid PIN.")
 
@@ -1149,7 +1152,20 @@ if st.session_state.get("room_pin"):
                 st.session_state.pop("_pdf_empty_files", None)
                 st.rerun()
 club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
-_load_box.text_input("Gala name (optional)", placeholder="Filled in from a link. Type it for PDFs.", key="meet_kw", help="Shown at the top of the app on every device. A SportSystems link fills this in for you; type it yourself when loading PDFs.")
+def _on_meet_name_change():
+    """Typing a gala name (or fixing a typo) takes effect straight away and, when connected to a room, is saved for every device."""
+    _n = str(st.session_state.get("meet_kw", "") or "").strip()
+    if not _n: return
+    st.session_state["meet_name"] = _n
+    _pin = st.session_state.get("room_pin")
+    if _pin:
+        st.session_state["_meet_msg"] = "✅ Gala name saved for everyone." if save_room_meet(_pin, _n) else "Saved on this device only. To share it, run the gala_settings meet_name line in Supabase."
+    else:
+        st.session_state["_meet_msg"] = ""
+if st.session_state.get("room_pin") and not st.session_state.get("meet_kw") and st.session_state.get("meet_name") not in (None, "", "Swim Gala Live"):
+    st.session_state["meet_kw"] = st.session_state["meet_name"]
+_load_box.text_input("Gala name (optional)", placeholder="Filled in from a link. Type it for PDFs.", key="meet_kw", on_change=_on_meet_name_change, help="Shown at the top of the app on every device. A SportSystems link fills this in for you; type it yourself when loading PDFs. Fix a typo here any time and it saves for everyone.")
+if st.session_state.get("_meet_msg"): _load_box.caption(st.session_state["_meet_msg"])
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
     _load_box.caption(f"Using this room's club: {club_filter}")
