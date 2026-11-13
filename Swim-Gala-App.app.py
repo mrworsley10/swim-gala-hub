@@ -291,10 +291,16 @@ _CSS = """
     /* Race Logger: the time box is the main job on this screen, so it is big and outlined; DQ / DNS are quieter */
     .st-key-time_box [data-baseweb="input"], .st-key-time_box [data-baseweb="base-input"] { border: 2px solid var(--accent) !important; border-radius: 14px !important; box-shadow: 0 0 0 4px rgba(250,204,21,0.14); background: var(--chip-bg) !important; }
     .st-key-time_box input { font-size: 1.6rem !important; font-weight: 800 !important; text-align: center !important; padding-top: 0.8rem !important; padding-bottom: 0.8rem !important; color: var(--text-strong) !important; }
-    [class*="st-key-dq_"] button { border-color: var(--danger) !important; background: transparent !important; min-height: 2.4rem; }
+    [class*="st-key-dq_"] button { border-color: rgba(239,68,68,0.55) !important; background: rgba(239,68,68,0.12) !important; border-radius: 999px !important; min-height: 2.5rem; }
     [class*="st-key-dq_"] button p { color: var(--danger) !important; font-weight: 700; }
-    [class*="st-key-dns_"] button { border-color: var(--border) !important; background: transparent !important; min-height: 2.4rem; }
-    [class*="st-key-dns_"] button p { color: var(--muted) !important; font-weight: 700; }
+    [class*="st-key-dns_"] button { border-color: rgba(245,158,11,0.5) !important; background: rgba(245,158,11,0.12) !important; border-radius: 999px !important; min-height: 2.5rem; }
+    [class*="st-key-dns_"] button p { color: var(--warn) !important; font-weight: 700; }
+    .st-key-notes_grid button { border-radius: 999px !important; background: var(--chip-bg) !important; border: 1px solid var(--border) !important; min-height: 2.1rem !important; padding-left: 0.4rem !important; padding-right: 0.4rem !important; }
+    .st-key-notes_grid button p { font-size: 0.82rem !important; font-weight: 700 !important; color: var(--text) !important; }
+    .st-key-notes_grid button[kind="primary"], .st-key-notes_grid button[data-testid="stBaseButton-primary"] { background: rgba(74,222,128,0.14) !important; border-color: rgba(74,222,128,0.5) !important; }
+    .st-key-notes_grid button[kind="primary"] p, .st-key-notes_grid button[data-testid="stBaseButton-primary"] p { color: var(--success) !important; }
+    .st-key-notes_box [data-baseweb="input"], .st-key-notes_box [data-baseweb="base-input"] { border-radius: 999px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; }
+    .st-key-notes_box input { padding-left: 1rem !important; }
     .lg-chips { display: flex; justify-content: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
     .lg-chip { background: var(--chip-bg); border-radius: 10px; padding: 7px 13px; text-align: center; min-width: 64px; }
     .lg-chip small { display: block; font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
@@ -368,6 +374,7 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"],
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"],
         .st-key-ov_tools div[data-testid="stHorizontalBlock"],
+        .st-key-notes_grid div[data-testid="stHorizontalBlock"],
         .st-key-tm_pills div[data-testid="stHorizontalBlock"],
         .st-key-here_grid div[data-testid="stHorizontalBlock"],
         .st-key-away_grid div[data-testid="stHorizontalBlock"],
@@ -380,6 +387,7 @@ _CSS = """
         .st-key-co_grid div[data-testid="stHorizontalBlock"] > div,
         [class*="st-key-heat_grid_"] div[data-testid="stHorizontalBlock"] > div,
         .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div,
+        .st-key-notes_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-tm_pills div[data-testid="stHorizontalBlock"] > div,
         .st-key-here_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-away_grid div[data-testid="stHorizontalBlock"] > div,
@@ -2461,24 +2469,34 @@ if page_selection == VIEW_LOGGER:
                 st.button(f"⚠️ {_n_unsaved} not saved to the cloud - tap to retry", key="retry_pending", use_container_width=True, on_click=retry_pending_writes)
 
             # --- 6. HIDDEN COACH NOTES ---
-            def add_quick_note(tag):
-                if original_id is None: return
+            def _note_parts():
                 cur = str(st.session_state.get(notes_key, current_race.get('Coach Notes', '')) or "").strip()
                 if cur.lower() in ("nan", "none"): cur = ""
-                if tag.lower() in cur.lower(): return
-                new = f"{cur}; {tag}" if cur else tag
+                return [x.strip() for x in cur.split(";") if x.strip()]
+
+            def toggle_quick_note(tag):
+                if original_id is None: return
+                parts = _note_parts()
+                if any(x.lower() == tag.lower() for x in parts):
+                    parts = [x for x in parts if x.lower() != tag.lower()]
+                else:
+                    parts.append(tag)
+                new = "; ".join(parts)
                 mask = st.session_state["gala_df"]["id"].astype(str) == str(original_id)
                 st.session_state["gala_df"].loc[mask, "Coach Notes"] = new
                 safe_update_db(original_id, "coach_notes", new)
                 st.session_state[notes_key] = new
 
-            with st.expander("Add coach notes"):
+            with st.expander("📝 Coach notes"):
+                _have = [x.lower() for x in _note_parts()]
                 with keyed_container("notes_grid"):
                     _qcols = st.columns(2)
                     for _i, _tag in enumerate(QUICK_NOTES):
+                        _on = _tag.lower() in _have
                         with _qcols[_i % 2]:
-                            st.button(_tag, key=f"qn_{_i}_{original_id}", use_container_width=True, on_click=add_quick_note, args=(_tag,))
-                st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
+                            st.button(f"✓ {_tag}" if _on else _tag, key=f"qn_{_i}_{original_id}", use_container_width=True, type="primary" if _on else "secondary", on_click=toggle_quick_note, args=(_tag,))
+                with keyed_container("notes_box"):
+                    st.text_input("Notes", value=st.session_state.get(notes_key, current_race.get('Coach Notes', '')), label_visibility="collapsed", placeholder="Type notes here...", key=notes_key, on_change=on_note_change)
             
     else: 
         if st.session_state.get("search_query", ""):
