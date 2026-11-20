@@ -1132,7 +1132,7 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
     _g_name_html = f"<div class='n'>{html_escape(_g_name)}</div>" if _g_name and _g_name != "Swim Gala Live" else ""
     _g_src = "Loaded from a link" if _g_url else "Loaded from PDFs or pasted text"
     _g_stats = f"{len(_gdf_now)} swims · {_gdf_now['Swimmer'].nunique()} swimmers · {_gdf_now['Event'].map(_evt_no).nunique()} events · {_gdf_now['Session'].nunique()} session{'s' if _gdf_now['Session'].nunique() != 1 else ''}"
-    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>Loading again replaces everything, unless you tick <b>Add to the connected room</b>.</div></div>", unsafe_allow_html=True)
+    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>Loading again disconnects this device from the room and starts a new gala. The room itself isn't changed. Tick <b>Add to the connected room</b> to add to it instead.</div></div>", unsafe_allow_html=True)
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 if st.session_state.get("room_pin"):
     if st.session_state.get("pending_add") is not None:
