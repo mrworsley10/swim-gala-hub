@@ -278,6 +278,10 @@ _CSS = """
     .rc-panel .rc-prog { margin: 0; }
     .evt-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px 0; }
     .evt-name { font-weight: 800; font-size: 1.05rem; color: var(--info); }
+    .evt-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 24px 0 10px 0; padding-top: 16px; border-top: 1px solid var(--border); }
+    .evt-head .evt-num { min-width: 48px; height: 38px; padding: 0 8px; border-radius: 11px; background: rgba(0,0,0,0.32); border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.05rem; color: var(--info); }
+    .evt-head .evt-title { font-weight: 800; font-size: 1.4rem; line-height: 1.15; color: var(--text-strong); flex: 1 1 auto; min-width: 0; }
+    .evt-head .evt-chip { margin-left: auto; }
     .evt-chip { font-size: 0.72rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(245,158,11,0.15); color: var(--warn); border: 1px solid rgba(245,158,11,0.45); }
     .evt-chip.ok { background: rgba(74,222,128,0.14); color: var(--success); border-color: rgba(74,222,128,0.45); }
     .evt-strip { display: flex; align-items: center; gap: 10px; background: rgba(74,222,128,0.10); border: 1px solid rgba(74,222,128,0.35); border-left: 5px solid var(--success); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 0.9rem; color: var(--text-strong); }
@@ -3181,6 +3185,8 @@ elif page_selection == VIEW_TM:
         def _toggle_rc(): st.session_state["rc_open"] = not st.session_state.get("rc_open", False)
         _rc_show = bool(st.session_state.get("rc_open") or st.session_state.get("search_query", ""))
         _go = "Hide list ‹" if _rc_show else "Show list ›"
+        section_title("Roll Call")
+        st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Swimmers arrived</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
         if not missing_df.empty:
             _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
             _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
@@ -3197,7 +3203,6 @@ elif page_selection == VIEW_TM:
             with keyed_container("rccard_awaybanner"):
                 st.markdown(rc_banner_html("red slim" if _late else "warn slim", f"{len(_away_map)} away with parents", f"Longest: {short_name(_worst[0])} · {_worst[1]} min", "", icon="!"), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
-        st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Roll Call</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
 
         if _rc_show:
             with keyed_container("rc_list"):
@@ -3309,17 +3314,20 @@ elif page_selection == VIEW_TM:
             evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
             _evt_tag = f"E{e_num}" if e_num else short_evt
             _plural = "s" if _n_act != 1 else ""
+            def _evt_head(_chip_html):
+                _badge = f"<span class='evt-num'>{html_escape(e_num)}</span>" if e_num else ""
+                return f"<div class='evt-head'>{_badge}<span class='evt-title'>{html_escape(short_evt)}</span>{_chip_html}</div>"
             _sent_txt = "Swimmer sent to marshalling" if _n_act == 1 else f"All {_n_act} swimmers sent to marshalling"
 
             # Finished events stay on screen as a slim green strip instead of vanishing
             if _all_in and not needs_coach:
-                st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span><span class='evt-chip ok'>Done</span></div>"
+                st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
                             f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
                 continue
 
             action_items_exist = True
             _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{('Sent to marshalling' if _n_act == 1 else 'All sent to marshalling') if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
-            st.markdown(f"<div class='evt-row'><span class='evt-name'>{html_escape(evt_name)}</span>{_chip}</div>", unsafe_allow_html=True)
+            st.markdown(_evt_head(_chip), unsafe_allow_html=True)
             if _all_in:
                 st.markdown(f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b></div>", unsafe_allow_html=True)
 
