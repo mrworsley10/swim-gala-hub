@@ -340,6 +340,11 @@ _CSS = """
     .live-banner-label { font-size: 0.8rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
     .wp-card { background: var(--surface); border: 1px solid var(--border); border-top: 5px solid var(--accent); border-radius: 12px; padding: 14px 14px 8px 14px; margin: 10px 0 14px 0; box-shadow: 0 1px 3px var(--shadow); }
     .wp-name { font-size: 1.25rem; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+    .lds-card { border-radius: 12px; border: 1px solid rgba(74,222,128,0.35); border-left: 5px solid var(--success); background: rgba(74,222,128,0.07); padding: 10px 12px; margin-bottom: 10px; }
+    .lds-card .h { font-weight: 800; font-size: 0.88rem; color: var(--success); }
+    .lds-card .n { font-weight: 800; font-size: 0.95rem; color: var(--text-strong); margin-top: 4px; }
+    .lds-card .t { font-size: 0.78rem; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+    .lds-card .w { font-size: 0.78rem; color: var(--warn); margin-top: 6px; font-weight: 700; line-height: 1.35; }
     .wp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
     .wp-club { color: var(--muted); font-weight: 700; font-size: 0.9rem; margin: -4px 0 10px 15px; text-transform: uppercase; letter-spacing: 0.5px; }
     .wp-empty { text-align: center; padding: 22px 16px; border-radius: 14px; background: var(--surface); border: 1px dashed var(--border); margin: 8px 0 14px 0; }
@@ -1116,6 +1121,18 @@ with st.sidebar.expander("🔐 Owner Tools"):
 st.sidebar.divider()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+_gdf_now = st.session_state.get("gala_df")
+if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.empty:
+    _g_url = ""
+    if "gala_url" in _gdf_now.columns:
+        _u = _gdf_now["gala_url"].dropna().astype(str).str.strip()
+        _u = _u[_u != ""]
+        if len(_u): _g_url = _u.iloc[0]
+    _g_name = str(st.session_state.get("meet_name") or "")
+    _g_name_html = f"<div class='n'>{html_escape(_g_name)}</div>" if _g_name and _g_name != "Swim Gala Live" else ""
+    _g_src = "Loaded from a link" if _g_url else "Loaded from PDFs or pasted text"
+    _g_stats = f"{len(_gdf_now)} swims · {_gdf_now['Swimmer'].nunique()} swimmers · {_gdf_now['Event'].map(_evt_no).nunique()} events · {_gdf_now['Session'].nunique()} session{'s' if _gdf_now['Session'].nunique() != 1 else ''}"
+    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>Loading again replaces everything, unless you tick <b>Add to the connected room</b>.</div></div>", unsafe_allow_html=True)
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 if st.session_state.get("room_pin"):
     if st.session_state.get("pending_add") is not None:
