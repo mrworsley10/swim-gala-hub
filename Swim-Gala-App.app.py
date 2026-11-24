@@ -3270,6 +3270,10 @@ elif page_selection == VIEW_TM:
         _expected -= set(sess_df.loc[sess_df["Attendance"].isin(["withdrawn", "noshow"]), "Swimmer"])
         missing_df = rc_df[(~rc_df["Checked In"].fillna(False).astype(bool)) & rc_df["Swimmer"].isin(_expected)]
         _late_set = set(sess_df.loc[sess_df["Attendance"] == "late", "Swimmer"])
+        _att_ok = bool(st.session_state.get("_att_ok", True))
+        _att_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Attendance", "Attendance At", "Officials Told"]].sort_values("Swimmer")
+        _n_late, _n_wd, _n_ns = (int((_att_df["Attendance"] == k).sum()) for k in ("late", "withdrawn", "noshow"))
+        _att_bits = " · ".join(b for b in (f"{_n_wd} withdrawn" if _n_wd else "", f"{_n_ns} no-show" if _n_ns else "", f"{_n_late} late" if _n_late else "") if b)
 
         # Swimmers who are in but not yet checked out
         ready_out_df = rc_df[rc_df["Checked In"].fillna(False).astype(bool) & ~rc_df["Checked Out"].fillna(False).astype(bool)]
@@ -3338,14 +3342,13 @@ elif page_selection == VIEW_TM:
         if not missing_df.empty:
             _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
             _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
-            _lm = int(missing_df["Swimmer"].isin(_late_set).sum())
-            if _lm: _shown += f" · {_lm} expected late"
+            if _att_bits: _shown += f" · {_att_bits}"
             with keyed_container("rccard_banner"):
                 st.markdown(rc_banner_html("warn", f"{len(_names)} not here yet", _shown, _go), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
         elif _rc_all:
             with keyed_container("rccard_banner"):
-                st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in", _go), unsafe_allow_html=True)
+                st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in" + (f" · {_att_bits}" if _att_bits else ""), _go), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
         if _away_map:
             _worst = max(_away_map.items(), key=lambda kv: kv[1])
@@ -3355,7 +3358,6 @@ elif page_selection == VIEW_TM:
                 st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
 
         # --- ATTENDANCE: late / withdrawn / no-show, and the "tell the officials" list ---
-        _att_ok = bool(st.session_state.get("_att_ok", True))
         def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
         def _toggle_off(): st.session_state["off_open"] = not st.session_state.get("off_open", False)
         def _pick_att(name): st.session_state["att_pick"] = name
@@ -3412,27 +3414,9 @@ elif page_selection == VIEW_TM:
                     set_attendance(name, sess, _k)
                     st.rerun()
 
-        _att_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Attendance", "Attendance At", "Officials Told"]].sort_values("Swimmer")
         if not _att_ok:
             st.caption("Attendance (late / withdrawn / no-show) needs three extra columns adding in Supabase. Ask whoever looks after the database.")
         elif not _att_df.empty:
-            _n_late, _n_wd, _n_ns = (int((_att_df["Attendance"] == k).sum()) for k in ("late", "withdrawn", "noshow"))
-            _abits = [f"{_n_wd} withdrawn" if _n_wd else "", f"{_n_ns} no-show" if _n_ns else "", f"{_n_late} late" if _n_late else ""]
-            _asmall = " · ".join(b for b in _abits if b) or "Everyone attending so far"
-            _att_show = bool(st.session_state.get("att_open"))
-            with keyed_container("rccard_attbanner"):
-                st.markdown(rc_banner_html("info", "Attendance", _asmall, "Close ‹" if _att_show else "Open ›", icon="👥"), unsafe_allow_html=True)
-                st.button("Show or hide the attendance list", key="rcbtn_attbanner", on_click=_toggle_att, use_container_width=True)
-            if _att_show:
-                with keyed_container("att_list"):
-                    st.caption("Tap a swimmer to mark them late, withdrawn or didn't turn up.")
-                    _order = _att_df.assign(_o=(_att_df["Attendance"] == "").astype(int)).sort_values(["_o", "Swimmer"])
-                    for _i, (_, _r) in enumerate(_order.iterrows()):
-                        _nm = _r["Swimmer"]
-                        _rows = sess_df[sess_df["Swimmer"] == _nm]
-                        with keyed_container(f"rccard_att_{_i}"):
-                            st.markdown(att_row_html(_nm, att_events_text(_rows), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
-                            st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
             _gone = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])]
             if not _gone.empty:
                 _untold = _gone[~_gone["Officials Told"]]
@@ -3458,6 +3442,18 @@ elif page_selection == VIEW_TM:
 
         if _rc_show:
             with keyed_container("rc_list"):
+                _att_show = bool(st.session_state.get("att_open"))
+                if _att_ok and not _att_df.empty:
+                    st.button("👥 Update attendance" + (" ‹" if _att_show else " ›"), key="att_toggle", on_click=_toggle_att, use_container_width=True)
+                    if _att_show:
+                        st.caption("Tap a swimmer to mark them late, withdrawn or didn't turn up.")
+                        _order = _att_df.assign(_o=(_att_df["Attendance"] == "").astype(int)).sort_values(["_o", "Swimmer"])
+                        for _i, (_, _r) in enumerate(_order.iterrows()):
+                            _nm = _r["Swimmer"]
+                            _rows = sess_df[sess_df["Swimmer"] == _nm]
+                            with keyed_container(f"rccard_att_{_i}"):
+                                st.markdown(att_row_html(_nm, att_events_text(_rows), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
+                                st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
                 _swc = sess_df.groupby("Swimmer").size().to_dict()
                 # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
                 if rc_df['Checked In'].sum() < len(rc_df):
