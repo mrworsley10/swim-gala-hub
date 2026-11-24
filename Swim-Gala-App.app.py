@@ -6,7 +6,7 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
-from datetime import datetime, timedelta, time, timezone
+from datetime import datetime, timedelta, time, timezone, date
 import urllib3
 import random
 from html import escape as html_escape
@@ -711,10 +711,14 @@ def import_report(df):
     if no_entry: warns.append(f"{no_entry} swims have no entry time (NT is normal for a first swim).")
     dup_swims = int(df.duplicated(subset=["Swimmer", "Event"], keep=False).sum())
     if dup_swims: warns.append(f"{dup_swims} rows show the same swimmer twice in one event - the page may have been read twice.")
-    lane_clash = int(df.duplicated(subset=["Event", "Heat", "Lane"], keep=False).sum())
-    if lane_clash: warns.append(f"{lane_clash} rows share a lane in the same heat - check the heat numbers.")
-    if df["Event"].map(_evt_no).nunique() > 1 and df["Heat"].astype(str).nunique() == 1:
-        warns.append("Every swim is in the same heat - the heat headings may not have been read.")
+    no_heats = bool((df["Heat"].astype(str).str.strip() == "").all())
+    if no_heats:
+        summary.append("Accepted entries only: heats and lanes will arrive with the start lists.")
+    else:
+        lane_clash = int(df.duplicated(subset=["Event", "Heat", "Lane"], keep=False).sum())
+        if lane_clash: warns.append(f"{lane_clash} rows share a lane in the same heat - check the heat numbers.")
+        if df["Event"].map(_evt_no).nunique() > 1 and df["Heat"].astype(str).nunique() == 1:
+            warns.append("Every swim is in the same heat - the heat headings may not have been read.")
     no_evt = int((df["Event"].map(_evt_no) == -1).sum())
     if no_evt: warns.append(f"{no_evt} swims have no recognisable event number, so their session was guessed.")
     return summary, warns
@@ -1031,6 +1035,7 @@ else:
         with st.sidebar.expander("🔎 Check import before uploading", expanded=True):
             _sum, _warn = import_report(st.session_state["gala_df"])
             _warn = _warn + ([f"No swimmers found in: {', '.join(st.session_state['_pdf_empty_files'])}"] if st.session_state.get("_pdf_empty_files") else [])
+            if st.session_state.get("_import_note"): st.info(st.session_state["_import_note"])
             for _k, _g, _n in (st.session_state.get("_import_merged") or []):
                 st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
             for _l in _sum: st.write(_l)
@@ -1049,7 +1054,7 @@ else:
                         st.session_state["room_pin"] = pin
                         st.session_state["gala_df"] = new_df
                         st.session_state["target_df"] = pd.DataFrame()
-                        st.session_state["room_club"] = str(st.session_state.get("club_kw", "") or "").strip()
+                        st.session_state["room_club"] = str(st.session_state.get("_acc_club") or st.session_state.get("club_kw", "") or "").strip()
                         save_room_club(pin, st.session_state["room_club"])
                         _mk = str(st.session_state.get("meet_kw", "") or "").strip()
                         if _mk: st.session_state["meet_name"] = _mk
@@ -1363,8 +1368,76 @@ def parse_meet_centre_lines(lines, club_keyword):
         entries.append({"Session": infer_session_number(current_event, current_session), "Swimmer": name.strip().title(), "Age": age, "Event": current_event, "Heat": int(current_heat), "Lane": int(lane), "Entry Time": entry if entry else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     return entries
 
+# --- ACCEPTED ENTRIES (sent to clubs before the gala) ---
+# One block per club, then per swimmer: "Sophia Relph 08/02/13 Env.No - 0088" followed by one line per accepted event:
+# "Event 402 Female 09 Yrs/Over 200m IM Comp.No 53 2:46.96 Session 04 (29/11/26 - Start at 09:30 am)".
+# There are no heats or lanes yet, so Heat is left blank and Lane is 0 until the start lists are loaded.
+ACC_SW = re.compile(r"^(.+?) (\d\d/\d\d/\d\d) Env\.No")
+ACC_EV = re.compile(r"^Event (\d+) (.*?)\s*C ?omp\.No ?([\d ]*?)\s*(\d{1,2}:\d\d\.\d\d|\d{1,2}\.\d\d|\d:\d\d:\d\d\.\d\d)?\s*Session (\d+) \((\d\d)/(\d\d)/(\d\d) - Start at (\d\d:\d\d [ap]m)\)")
+
+def _acc_year(yy):
+    yy = int(yy)
+    return 2000 + yy if yy <= 40 else 1900 + yy
+
+def acc_clubs(lines):
+    """Club headings in an accepted-entries list with how many swimmers each has: {club: swimmers}."""
+    club, seen = None, {}
+    for raw in lines:
+        l = raw.strip()
+        if not l or l.startswith("Report generated"): continue
+        m = ACC_SW.match(l)
+        if m:
+            if club: seen.setdefault(club, set()).add((m.group(1).strip(), m.group(2)))
+            continue
+        if re.fullmatch(r"[A-Za-z][A-Za-z .'&()/-]*", l) and not l.startswith(("Event", "Warriors")): club = l
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
+
+def parse_acceptance_lines(lines, club_keyword, exact=False):
+    """Read an accepted-entries list and keep the swimmers of one club. The club is picked by the Club Keyword: an exact match to a
+    club heading wins (so 'Warrington' is not mixed up with 'Warrington W'), otherwise any heading containing the keyword."""
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    club, sw, recs = None, None, []
+    for raw in lines:
+        l = raw.strip()
+        if not l or l.startswith("Report generated"): continue
+        m = ACC_SW.match(l)
+        if m:
+            sw = (club, m.group(1).strip(), m.group(2))
+            continue
+        m = ACC_EV.match(l)
+        if m and sw:
+            recs.append((sw, m))
+            continue
+        if re.fullmatch(r"[A-Za-z][A-Za-z .'&()/-]*", l) and not l.startswith(("Event", "Warriors")):
+            club = l
+    clubs = sorted({r[0][0] for r in recs if r[0][0]})
+    use = [c for c in clubs if c.lower() == kw] or ([] if exact else [c for c in clubs if kw in c.lower()])
+    entries = []
+    for (c, name, dob), m in recs:
+        if c not in use or not is_valid_swimmer_name(name): continue
+        en, desc, _comp, t, sess, dd, mm, yy, _start = m.groups()
+        try:
+            d0 = date(_acc_year(dob[6:8]), int(dob[3:5]), int(dob[0:2]))
+            g = date(_acc_year(yy), int(mm), int(dd))
+            age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
+        except Exception:
+            age = ""
+        t = (t or "").strip()
+        if t.startswith("0:"): t = t[2:]
+        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
+                        "Entry Time": t if t else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
+                                            f"until you load the start lists.")
+    return entries
+
 def parse_any_lines(lines, club_keyword):
     """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
+    if any(ACC_SW.match(l.strip()) for l in lines[:600]):
+        return parse_acceptance_lines(lines, club_keyword)
     if any(MC_START.match(l.strip()) for l in lines):
         return parse_meet_centre_lines(lines, club_keyword)
     return parse_text_lines(lines, club_keyword)
@@ -1849,6 +1922,7 @@ if input_method == "Web Link (URL)":
     url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
     if url_input and _load_box.button("Process URL"):
         st.session_state["last_url"] = url_input
+        st.session_state["_acc_club"] = None
         with st.spinner("Processing..."):
             try:
                 visited = set([url_input])
@@ -1886,9 +1960,40 @@ if input_method == "Web Link (URL)":
 
 elif input_method == "Upload PDF":
     up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True)
-    if up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
-    if up and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
+    # A single accepted-entries PDF (every club's entries): offer a drop-down of the clubs in it, so no keyword has to be typed
+    _acc = None
+    if up and len(up) == 1:
+        _f0 = up[0]
+        _k0 = (getattr(_f0, "name", ""), getattr(_f0, "size", 0))
+        if st.session_state.get("_acc_key") != _k0:
+            st.session_state["_acc_key"], st.session_state["_acc_clubs"], st.session_state["_acc_lines"] = _k0, None, None
+            try:
+                _f0.seek(0)
+                with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
+                _f0.seek(0)
+                if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
+                    st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
+            except Exception:
+                pass
+        _acc = st.session_state.get("_acc_clubs") or None
+    if _acc:
+        _labels = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _acc.items()}
+        _kwl = (club_filter or "").strip().lower()
+        _idx = next((i for i, c in enumerate(_labels.values()) if c.lower() == _kwl), None) if _kwl else None
+        _load_box.caption("This is the accepted-entries list for every club. Pick your club below.")
+        _pick = _load_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
+        if _load_box.button("Load this club", disabled=_pick is None, key="acc_load"):
+            _chosen = _labels[_pick]
+            _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
+            if _acc_entries:
+                st.session_state["_acc_club"] = _chosen
+                finish_import(_acc_entries)
+            else:
+                _load_box.warning("⚠️ Nothing was found for that club.")
+    elif up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
+    if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with st.spinner("Processing..."):
+            st.session_state["_acc_club"] = None
             empty_files = []
             st.session_state.pop("_pdf_empty_files", None)
             for _f in up:
@@ -1905,12 +2010,16 @@ elif input_method == "Upload PDF":
                 if empty_files: st.session_state["_pdf_empty_files"] = empty_files
                 finish_import(parsed_entries)
             else:
-                _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
+                if st.session_state.pop("_acc_need_club", False):
+                    _load_box.warning("⚠️ This is an accepted-entries list covering many clubs. Type your Club Keyword first, exactly as your club is written in the list (e.g. Warrington W), then press the button again.")
+                else:
+                    _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
 
 elif input_method == "Paste Text":
     txt = _load_box.text_area("Paste Text", height=200)
     if txt and _load_box.button("Process Text"):
         with st.spinner("Processing..."):
+            st.session_state["_acc_club"] = None
             parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
             
             if parsed_entries: 
