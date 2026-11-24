@@ -1158,8 +1158,9 @@ if st.session_state.get("room_pin"):
                 st.session_state.pop("pending_add", None)
                 st.session_state.pop("_pdf_empty_files", None)
                 st.rerun()
+if "load_method" not in st.session_state and (_pre_nav or _gd_nav is None or _gd_nav.empty): st.session_state["load_method"] = "Upload PDF"
 # The keyword is only needed for links, pasted text and ordinary PDFs: an accepted-entries PDF has a club drop-down, and a connected room already knows its club
-_hide_kw = (st.session_state.get("load_method") == "Upload PDF" and bool(st.session_state.get("_acc_clubs"))) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
+_hide_kw = (st.session_state.get("load_method") == "Upload PDF" and (not st.session_state.get("pdf_up") or bool(st.session_state.get("_acc_clubs")))) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
 club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
 def _on_meet_name_change():
     """Typing a gala name (or fixing a typo) takes effect straight away and, when connected to a room, is saved for every device."""
@@ -1982,7 +1983,7 @@ if input_method == "Web Link (URL)":
             except Exception as e: _load_box.error(f"Error: {e}")
 
 elif input_method == "Upload PDF":
-    up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True)
+    up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True, key="pdf_up")
     # A single accepted-entries PDF (every club's entries): offer a drop-down of the clubs in it, so no keyword has to be typed
     _acc = None
     if up and len(up) == 1:
@@ -1996,9 +1997,11 @@ elif input_method == "Upload PDF":
                 _f0.seek(0)
                 if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
                     st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
+                    st.session_state["_acc_just_found"] = True
             except Exception:
                 pass
         _acc = st.session_state.get("_acc_clubs") or None
+        if st.session_state.pop("_acc_just_found", False): st.rerun()
     if _acc:
         _labels = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _acc.items()}
         _kwl = (club_filter or "").strip().lower()
