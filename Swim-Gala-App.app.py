@@ -791,6 +791,65 @@ def plan_add(room_df, new_df):
         keep.append(r)
     return (pd.DataFrame(keep).reset_index(drop=True) if keep else pd.DataFrame()), skipped
 
+def _name_key(n):
+    """A swimmer's name in a form that matches however it is written: 'Lucy Shore' and 'Shore, Lucy' give the same key."""
+    return " ".join(sorted(re.sub(r"[^a-z\s]", " ", str(n).lower()).split()))
+
+def room_is_prestart(df):
+    """True while a room only holds accepted entries: nobody has a heat yet."""
+    return bool(df is not None and not df.empty and "Heat" in df.columns and pd.to_numeric(df["Heat"], errors="coerce").isna().all())
+
+def plan_update(room_df, new_df):
+    """Fit a start list onto a room that only has accepted entries. A swimmer swims an event once, so a swim is matched by swimmer
+    name + event number. Matched swims get their heat and lane (and session); nothing else in the room row changes, so attendance,
+    ticks and times stay. Swims in the room that are not in the start list are left alone (withdrawn swimmers). Swims only in the
+    start list are returned to be added. Returns a dict."""
+    key = lambda sw, ev: (_name_key(sw), _evt_no(ev) if _evt_no(ev) != -1 else str(ev).strip().lower())
+    out = {"updates": [], "to_add": pd.DataFrame(), "missing": pd.DataFrame(), "matched": 0, "no_heat": 0}
+    if new_df is None or new_df.empty or room_df is None or room_df.empty: return out
+    rows = {}
+    for _, r in room_df.iterrows(): rows.setdefault(key(r["Swimmer"], r["Event"]), r)
+    seen, add = set(), []
+    names = {}
+    for ev in room_df["Event"]:
+        if _evt_no(ev) != -1: names.setdefault(_evt_no(ev), ev)
+    for _, n in new_df.iterrows():
+        k = key(n["Swimmer"], n["Event"])
+        if k in seen: continue
+        seen.add(k)
+        h = str(n.get("Heat", "")).strip()
+        if k in rows:
+            r = rows[k]
+            if not h.isdigit(): out["no_heat"] += 1; continue
+            out["matched"] += 1
+            f = {}
+            if str(r.get("Heat", "")).strip() != h: f["heat"] = h
+            if safe_int(r.get("Lane"), 0) != safe_int(n.get("Lane"), 0): f["lane"] = safe_int(n.get("Lane"), 0)
+            if safe_int(r.get("Session"), 1) != safe_int(n.get("Session"), 1): f["session"] = safe_int(n.get("Session"), 1)
+            if f and r.get("id") is not None: out["updates"].append((r["id"], f))
+        else:
+            n = n.copy()
+            if _evt_no(n["Event"]) != -1: n["Event"] = names.get(_evt_no(n["Event"]), n["Event"])
+            add.append(n)
+    if add: out["to_add"] = pd.DataFrame(add).reset_index(drop=True)
+    miss = [r for k, r in rows.items() if k not in seen]
+    if miss: out["missing"] = pd.DataFrame(miss).reset_index(drop=True)
+    return out
+
+def apply_room_updates(updates):
+    """Save heat/lane/session changes. Rows needing identical changes go in one call. Returns an error text or None."""
+    groups = {}
+    for rid, f in updates: groups.setdefault(tuple(sorted(f.items())), []).append(int(rid))
+    try:
+        for f, ids in groups.items():
+            for i in range(0, len(ids), 100):
+                chunk = ids[i:i+100]
+                res = supabase.table("live_gala_data").update(dict(f)).in_("id", chunk).execute()
+                if len(res.data or []) < len(chunk): return "the database did not confirm every change"
+        return None
+    except Exception as e:
+        return str(e)
+
 def add_rows_to_room(pin, df, gala_url=""):
     """Insert new swims into an existing room. Only inserts: nothing already in the room is changed. Returns an error text or None."""
     try:
@@ -916,12 +975,13 @@ GUIDE_TABS = [
 
 **When the start lists are published**
 
-1. Open **Load Data Source**. For a Sportsystems link, type your club in **Club Keyword**, paste the link, or upload the PDFs, then tap **Process**.
-2. Check the totals, then tap **Generate New PIN & Upload Gala**.
-3. Open **Role links** and send each person their link. Parents get the parents' link in the WhatsApp group.
-4. Optional: open **Room Target Times** to add county / regional qualifying times.
+1. Open **Load acceptance list / start lists** while connected to your room. **Update this room with the start lists** is already ticked.
+2. Paste the **Sportsystems link** or upload the PDFs, then tap **Process**.
+3. Check the summary, then tap **Update room**. Heats and lanes are added. Your PIN, links and attendance marks stay as they are. Withdrawn swimmers stay on the Tell the officials list.
+4. The Logger, Overview and Wall Planner appear in the menu. Optional: open **Room Target Times** to add county / regional qualifying times.
 
-**Coming back later?** Type the 5-digit room PIN under *Enter 5-Digit Room PIN to Rejoin*."""),
+**No acceptance list?** Open **Load Data Source**, add the entries, tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
+"""),
     ("🚩 Team manager", """**On the day**
 
 1. Open **TM Marshalling Info** and choose the session.
@@ -1121,11 +1181,56 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
     _g_name = str(st.session_state.get("meet_name") or "")
     _g_name_html = f"<div class='n'>{html_escape(_g_name)}</div>" if _g_name and _g_name != "Swim Gala Live" else ""
     _g_src = "Loaded from a link" if _g_url else "Loaded from PDFs or pasted text"
+    _g_pre = room_is_prestart(_gdf_now)
+    _g_warn = ("These are the accepted entries, so there are no heats yet. When the start lists are published, load them here with <b>Update this room</b> ticked: heats and lanes are added and your PIN and attendance stay." if _g_pre else "Loading again disconnects this device from the room and starts a new gala. The room itself isn't changed. Tick <b>Add to the connected room</b> to add to it instead.")
     _g_stats = f"{len(_gdf_now)} swims · {_gdf_now['Swimmer'].nunique()} swimmers · {_gdf_now['Event'].map(_evt_no).nunique()} events · {_gdf_now['Session'].nunique()} session{'s' if _gdf_now['Session'].nunique() != 1 else ''}"
-    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>Loading again disconnects this device from the room and starts a new gala. The room itself isn't changed. Tick <b>Add to the connected room</b> to add to it instead.</div></div>", unsafe_allow_html=True)
+    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>{_g_warn}</div></div>", unsafe_allow_html=True)
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
+_pa0 = st.session_state.get("pending_add")
+_upd_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and pd.to_numeric(_pa0["Heat"], errors="coerce").notna().any())
+if _upd_view:
+    with st.sidebar.expander("🔄 Update this room with the start lists", expanded=True):
+        _room_now = fetch_room(st.session_state["room_pin"])
+        _pl = plan_update(_room_now, _pa0)
+        _nup, _nadd, _miss = len(_pl["updates"]), len(_pl["to_add"]), _pl["missing"]
+        if _pl["matched"] == 0:
+            st.error("None of the swimmers in this start list match the room. Check it is the right gala and the right club. Nothing was changed.")
+        else:
+            st.write(f"**{_pl['matched']} swims** now have a heat and lane" + (f" · {_nadd} new swims will be added" if _nadd else ""))
+            st.caption("Your PIN, links and every attendance mark stay exactly as they are.")
+            if _nup == 0 and not _nadd: st.info("Everything in the room already has these heats and lanes.")
+            if _pl["no_heat"]: st.caption(f"{_pl['no_heat']} swims in the list had no heat number and were skipped.")
+            if len(_miss):
+                _att = _miss["Attendance"].fillna("").astype(str) if "Attendance" in _miss.columns else pd.Series([""] * len(_miss), index=_miss.index)
+                _out = _miss[_att.isin(["withdrawn", "noshow"])]
+                _left = _miss[~_att.isin(["withdrawn", "noshow"])]
+                if len(_out): st.caption(f"{_out['Swimmer'].nunique()} withdrawn / no-show swimmers are not in the start lists. That is expected. They stay on your Tell the officials list.")
+                if len(_left):
+                    _nm = sorted(_left["Swimmer"].astype(str).unique())
+                    st.warning(f"{len(_nm)} swimmers not marked as withdrawn are missing from the start lists, so they have no heat yet: " + ", ".join(_nm[:12]) + (f" and {len(_nm) - 12} more" if len(_nm) > 12 else "") + ". Check with the officials.")
+            for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
+        _c1, _c2 = st.columns(2)
+        if _pl["matched"] and _c1.button("✅ Update room", key="confirm_upd"):
+            with st.spinner("Updating the room..."):
+                _err = apply_room_updates(_pl["updates"]) if _nup else None
+                if not _err and _nadd:
+                    _url = ""
+                    if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
+                    _err = add_rows_to_room(st.session_state["room_pin"], _pl["to_add"], _url)
+            if _err:
+                st.error(f"The update did not finish: {_err}. Press Update room again, it is safe to repeat.")
+            else:
+                st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                st.session_state.pop("pending_add", None)
+                st.session_state.pop("_pdf_empty_files", None)
+                st.session_state["_add_msg"] = f"Start lists loaded: {_pl['matched']} swims updated" + (f", {_nadd} added" if _nadd else "") + ". Other devices see them after 'Refresh Live Data'."
+                st.rerun()
+        if _c2.button("Cancel", key="cancel_upd"):
+            st.session_state.pop("pending_add", None)
+            st.session_state.pop("_pdf_empty_files", None)
+            st.rerun()
 if st.session_state.get("room_pin"):
-    if st.session_state.get("pending_add") is not None:
+    if st.session_state.get("pending_add") is not None and not _upd_view:
         with st.sidebar.expander("➕ Add to this room", expanded=True):
             _pa = st.session_state["pending_add"]
             _room_now = fetch_room(st.session_state["room_pin"])
@@ -1191,7 +1296,10 @@ Check the totals in the *Check import* box, then tap **Generate New PIN & Upload
 
 **Add to the connected room:** tick this when you are already in a room and want to add another session. You see a preview first, and nothing already in the room is changed.""")
 input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"], key="load_method")
-if st.session_state.get("room_pin"):
+if st.session_state.get("room_pin") and room_is_prestart(st.session_state.get("gala_df")):
+    if "add_mode" not in st.session_state: st.session_state["add_mode"] = True
+    _load_box.checkbox("🔄 Update this room with the start lists (keeps your PIN and attendance)", key="add_mode", help="Tick this to add heats and lanes from the start lists to this room. You see a summary first and nothing changes until you confirm.")
+elif st.session_state.get("room_pin"):
     _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
 # --- ROBUST FETCH FUNCTION ---
