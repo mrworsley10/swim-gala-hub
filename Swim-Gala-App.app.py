@@ -310,6 +310,13 @@ _CSS = """
     .lg-chip small { display: block; font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
     .lg-chip b { font-size: 1.1rem; color: var(--text-strong); }
     .lg-tgt { margin-top: 10px; display: inline-block; color: var(--success); font-size: 0.9rem; font-weight: 800; background: var(--chip-bg); border: 1px solid var(--border); padding: 5px 14px; border-radius: 999px; }
+    .rc-card.att-late { border-left-color: var(--warn); }
+    .rc-card.att-withdrawn, .rc-card.att-noshow { border-left-color: var(--danger); background: rgba(239,68,68,0.08); }
+    .rc-card.att-told { border-left-color: var(--success); background: rgba(74,222,128,0.07); }
+    .att-tag { margin-left: auto; flex: 0 0 auto; font-size: 0.68rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+    .att-tag.late { color: var(--warn); border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.14); }
+    .att-tag.out { color: #fca5a5; border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.14); }
+    .att-tag.told { color: var(--success); border-color: rgba(74,222,128,0.5); background: rgba(74,222,128,0.14); }
     [class*="st-key-rccard_"] { position: relative; }
     [class*="st-key-rccard_"]:active .rc-card { transform: scale(0.97); }
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
@@ -795,8 +802,9 @@ def fetch_room(pin):
         data = response.data
         if not data: return pd.DataFrame()
         
-        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since"})
+        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told"})
         st.session_state["_away_ok"] = "Away Since" in df.columns   # False until the away_since column exists in Supabase
+        st.session_state["_att_ok"] = "Attendance" in df.columns    # False until the attendance columns exist in Supabase
         
         if "id" in df.columns:
             df = df.sort_values("id").reset_index(drop=True)
@@ -2037,6 +2045,11 @@ if not df.empty:
     if "Checked In" not in df.columns: df["Checked In"] = False
     if "Checked Out" not in df.columns: df["Checked Out"] = False
     if "Away Since" not in df.columns: df["Away Since"] = None
+    if "Attendance" not in df.columns: df["Attendance"] = ""
+    if "Attendance At" not in df.columns: df["Attendance At"] = None
+    if "Officials Told" not in df.columns: df["Officials Told"] = False
+    df["Attendance"] = df["Attendance"].fillna("").astype(str).str.strip().str.lower().replace({"nan": "", "none": ""})
+    df["Officials Told"] = df["Officials Told"].fillna(False).astype(bool)
         
     df_final = df.copy()
             
@@ -2147,6 +2160,30 @@ def heat_card_html(name, lane, age, away_min=None):
     return (f'<div class="rc-card" title="{html_escape(str(name))}"><div class="rc-av rc-lane" style="background:{col}">{html_escape(ln)}</div>'
             f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub wrap">{sub}</div></div>'
             f'<div class="rc-act">→</div></div>')
+
+def att_events_text(rows_df):
+    """'201 100m IM · 207 50m Fly' for the events a swimmer has in a session."""
+    items = sorted({(_evt_no(e), extract_standard_event(e) or str(e)) for e in rows_df["Event"]})
+    return " · ".join((f"{n} {t}" if n != -1 else t) for n, t in items)
+
+def att_when(val):
+    """'Wed 9:40 pm' (UK time) for a saved attendance timestamp."""
+    ts = pd.to_datetime(str(val), utc=True, errors="coerce")
+    if pd.isna(ts): return ""
+    return ts.tz_convert("Europe/London").strftime("%a %-I:%M %p").replace("AM", "am").replace("PM", "pm")
+
+def att_row_html(name, ev_txt, status, when="", told=None):
+    """A swimmer card for the attendance list (told=None) or the 'tell the officials' list (told True/False)."""
+    ini, col = _initials_colour(name)
+    if told is None:
+        cls, tagc, tag = {"late": ("att-late", "late", "Late"), "withdrawn": ("att-withdrawn", "out", "Withdrawn"), "noshow": ("att-noshow", "out", "No-show")}.get(status, ("", "", "Attending"))
+        sub = ev_txt + (f" · {when}" if when and status in ("withdrawn", "noshow") else "")
+    else:
+        cls, tagc, tag = ("att-told", "told", "✓ Told") if told else ("att-withdrawn", "out", "Not told yet")
+        sub = ("Withdrawn" if status == "withdrawn" else "No-show") + (f" {when}" if when else "") + (f" · {ev_txt}" if ev_txt else "")
+    return (f'<div class="rc-card {cls}" title="{html_escape(str(name))}"><div class="rc-av" style="background:{col}">{html_escape(ini)}</div>'
+            f'<div class="rc-txt"><div class="rc-name">{html_escape(str(name))}</div><div class="rc-sub wrap">{html_escape(sub)}</div></div>'
+            f'<span class="att-tag {tagc}">{html_escape(tag)}</span></div>')
 
 def rc_banner_html(kind, big, small, go, icon=None):
     return (f'<div class="rc-banner {kind}"><div class="ico">{icon or ("!" if kind.split()[0] == "warn" else "✓")}</div>'
@@ -3230,7 +3267,9 @@ elif page_selection == VIEW_TM:
         # Swimmers who should be here but haven't checked in (swimmers withdrawn from every event this session are left out)
         _withdrawn = sess_df["Achieved Time"].astype(str).str.upper().str.contains("DNS|WD|DNC|WITHDRAWN")
         _expected = set(sess_df.loc[~_withdrawn, "Swimmer"])
+        _expected -= set(sess_df.loc[sess_df["Attendance"].isin(["withdrawn", "noshow"]), "Swimmer"])
         missing_df = rc_df[(~rc_df["Checked In"].fillna(False).astype(bool)) & rc_df["Swimmer"].isin(_expected)]
+        _late_set = set(sess_df.loc[sess_df["Attendance"] == "late", "Swimmer"])
 
         # Swimmers who are in but not yet checked out
         ready_out_df = rc_df[rc_df["Checked In"].fillna(False).astype(bool) & ~rc_df["Checked Out"].fillna(False).astype(bool)]
@@ -3299,6 +3338,8 @@ elif page_selection == VIEW_TM:
         if not missing_df.empty:
             _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
             _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
+            _lm = int(missing_df["Swimmer"].isin(_late_set).sum())
+            if _lm: _shown += f" · {_lm} expected late"
             with keyed_container("rccard_banner"):
                 st.markdown(rc_banner_html("warn", f"{len(_names)} not here yet", _shown, _go), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
@@ -3312,6 +3353,108 @@ elif page_selection == VIEW_TM:
             with keyed_container("rccard_awaybanner"):
                 st.markdown(rc_banner_html("red slim" if _late else "warn slim", f"{len(_away_map)} away with parents", f"Longest: {short_name(_worst[0])} · {_worst[1]} min", "", icon="!"), unsafe_allow_html=True)
                 st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
+
+        # --- ATTENDANCE: late / withdrawn / no-show, and the "tell the officials" list ---
+        _att_ok = bool(st.session_state.get("_att_ok", True))
+        def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
+        def _toggle_off(): st.session_state["off_open"] = not st.session_state.get("off_open", False)
+        def _pick_att(name): st.session_state["att_pick"] = name
+
+        def set_attendance(name, sess, status):
+            """status: '' (attending), 'late', 'withdrawn' or 'noshow'. Withdrawn writes WD and no-show writes DNS on the swimmer's events
+            that have no result yet, so the roll call, marshalling and results all treat them as out. Going back to attending only
+            clears the WD / DNS that this button wrote."""
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            if not mask.any(): return
+            prev = str(g.loc[mask, "Attendance"].iloc[0] or "").strip().lower()
+            ach = g["Achieved Time"].astype(str).str.strip()
+            blank = ach.isin(["", "nan", "None", "NaN", "NA"])
+            old_code = {"withdrawn": "WD", "noshow": "DNS"}.get(prev)
+            new_code = {"withdrawn": "WD", "noshow": "DNS"}.get(status)
+            if old_code and old_code != new_code:
+                clear = mask & (ach == old_code)
+                g.loc[clear, "Achieved Time"] = ""
+                if has_id_col: safe_bulk_update(g.loc[clear, "id"].dropna().astype(int).tolist(), "achieved_time", "")
+                ach = g["Achieved Time"].astype(str).str.strip(); blank = ach.isin(["", "nan", "None", "NaN", "NA"])
+            if new_code:
+                setm = mask & blank
+                g.loc[setm, "Achieved Time"] = new_code
+                if has_id_col: safe_bulk_update(g.loc[setm, "id"].dropna().astype(int).tolist(), "achieved_time", new_code)
+            now = datetime.now(timezone.utc).isoformat() if status else None
+            g.loc[mask, "Attendance"] = status
+            g.loc[mask, "Attendance At"] = now
+            g.loc[mask, "Officials Told"] = False
+            if has_id_col:
+                _ids = g.loc[mask, "id"].dropna().astype(int).tolist()
+                safe_bulk_update(_ids, "attendance", status)
+                safe_bulk_update(_ids, "attendance_at", now)
+                safe_bulk_update(_ids, "officials_told", False)
+            st.session_state["redraw_counter"] += 1
+
+        def toggle_told(name, sess):
+            g = st.session_state["gala_df"]
+            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+            if not mask.any(): return
+            new = not bool(g.loc[mask, "Officials Told"].iloc[0])
+            g.loc[mask, "Officials Told"] = new
+            if has_id_col: safe_bulk_update(g.loc[mask, "id"].dropna().astype(int).tolist(), "officials_told", new)
+
+        @st.dialog("Update swimmer")
+        def attendance_dialog(name, sess):
+            g = st.session_state["gala_df"]
+            rows = g[(g["Session"] == sess) & (g["Swimmer"] == name)]
+            cur = str(rows["Attendance"].iloc[0] or "") if len(rows) else ""
+            st.markdown(f"**{name}** · Session {sess}")
+            if len(rows): st.caption(att_events_text(rows))
+            for _k, _lab in (("", "✅ Attending"), ("late", "🕒 Running late"), ("withdrawn", "🚫 Withdrawn"), ("noshow", "❌ Didn't turn up")):
+                if st.button(_lab, key=f"att_set_{_k or 'ok'}", use_container_width=True, type="primary" if cur == _k else "secondary"):
+                    set_attendance(name, sess, _k)
+                    st.rerun()
+
+        _att_df = sess_df.drop_duplicates(subset=["Swimmer"])[["Swimmer", "Age", "Attendance", "Attendance At", "Officials Told"]].sort_values("Swimmer")
+        if not _att_ok:
+            st.caption("Attendance (late / withdrawn / no-show) needs three extra columns adding in Supabase. Ask whoever looks after the database.")
+        elif not _att_df.empty:
+            _n_late, _n_wd, _n_ns = (int((_att_df["Attendance"] == k).sum()) for k in ("late", "withdrawn", "noshow"))
+            _abits = [f"{_n_wd} withdrawn" if _n_wd else "", f"{_n_ns} no-show" if _n_ns else "", f"{_n_late} late" if _n_late else ""]
+            _asmall = " · ".join(b for b in _abits if b) or "Everyone attending so far"
+            _att_show = bool(st.session_state.get("att_open"))
+            with keyed_container("rccard_attbanner"):
+                st.markdown(rc_banner_html("info", "Attendance", _asmall, "Close ‹" if _att_show else "Open ›", icon="👥"), unsafe_allow_html=True)
+                st.button("Show or hide the attendance list", key="rcbtn_attbanner", on_click=_toggle_att, use_container_width=True)
+            if _att_show:
+                with keyed_container("att_list"):
+                    st.caption("Tap a swimmer to mark them late, withdrawn or didn't turn up.")
+                    _order = _att_df.assign(_o=(_att_df["Attendance"] == "").astype(int)).sort_values(["_o", "Swimmer"])
+                    for _i, (_, _r) in enumerate(_order.iterrows()):
+                        _nm = _r["Swimmer"]
+                        _rows = sess_df[sess_df["Swimmer"] == _nm]
+                        with keyed_container(f"rccard_att_{_i}"):
+                            st.markdown(att_row_html(_nm, att_events_text(_rows), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
+                            st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
+            _gone = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])]
+            if not _gone.empty:
+                _untold = _gone[~_gone["Officials Told"]]
+                _off_show = bool(st.session_state.get("off_open"))
+                if _untold.empty:
+                    _obanner = rc_banner_html("ok", "Officials told", f"{len(_gone)} withdrawal{'s' if len(_gone) != 1 else ''} passed on", "Close ‹" if _off_show else "Show ›")
+                else:
+                    _un = ", ".join(short_name(n) for n in _untold["Swimmer"].tolist()[:3]) + (f" +{len(_untold) - 3} more" if len(_untold) > 3 else "")
+                    _obanner = rc_banner_html("warn", f"{len(_untold)} to tell the officials", _un, "Close ‹" if _off_show else "Show ›")
+                with keyed_container("rccard_offbanner"):
+                    st.markdown(_obanner, unsafe_allow_html=True)
+                    st.button("Show or hide the list for the officials", key="rcbtn_offbanner", on_click=_toggle_off, use_container_width=True)
+                if _off_show:
+                    with keyed_container("off_list"):
+                        st.caption("Tap a swimmer once the officials have been told. Tap again to undo.")
+                        for _i, (_, _r) in enumerate(_gone.sort_values(["Officials Told", "Swimmer"]).iterrows()):
+                            _nm = _r["Swimmer"]
+                            with keyed_container(f"rccard_off_{_i}"):
+                                st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
+                                st.button(f"Told {_nm}", key=f"rcbtn_off_{_i}", on_click=toggle_told, args=(_nm, active_session), use_container_width=True)
+            _pk = st.session_state.pop("att_pick", None)
+            if _pk: attendance_dialog(_pk, active_session)
 
         if _rc_show:
             with keyed_container("rc_list"):
@@ -3391,7 +3534,8 @@ elif page_selection == VIEW_TM:
                             st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
 
         # Group data by event
-        events_in_session = sorted(sess_df["Event"].unique(), key=get_event_num)
+        _pre_gala = bool((df_final["Heat"].astype(str).str.strip() == "").all())
+        events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
         action_items_exist = False
         
         for evt_raw in events_in_session:
@@ -3492,7 +3636,9 @@ elif page_selection == VIEW_TM:
                                         st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
                                         st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
 
-        if not action_items_exist:
+        if _pre_gala:
+            st.markdown("<div class='sess-done'><div class='b'>📋</div><div class='h'>Waiting for the start lists</div><div class='t'>These swimmers come from the accepted-entries list, so there are no heats or lanes yet. Load the start lists when they are published and the marshalling cards appear here.</div></div>", unsafe_allow_html=True)
+        elif not action_items_exist:
             st.markdown(f"<div class='sess-done'><div class='b'>🎉</div><div class='h'>Session {html_escape(str(active_session))} is all sorted</div><div class='t'>Every active swimmer has seen the coach and is in marshalling.</div></div>", unsafe_allow_html=True)
 
         st.divider()
