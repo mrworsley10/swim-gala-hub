@@ -463,7 +463,12 @@ if "active_race_key" not in st.session_state: st.session_state["active_race_key"
 st.sidebar.title("Navigation")
 if "page_selection" not in st.session_state:
     st.session_state["page_selection"] = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
-page_selection = st.sidebar.radio("Select View", [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM], key="page_selection")
+# Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
+_gd_nav = st.session_state.get("gala_df")
+_pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
+_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM]
+if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_TM
+page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
 
 # Keep the address bar in step with the chosen view so any screen can be saved as a link
 _view_slug = next((k for k, v in VIEW_SLUGS.items() if v == page_selection), "logger")
@@ -1137,7 +1142,7 @@ with st.sidebar.expander("🔐 Owner Tools"):
 
 st.sidebar.divider()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
-_load_box = st.sidebar.expander("📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+_load_box = st.sidebar.expander("📥 Load acceptance list / start lists" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
 _gdf_now = st.session_state.get("gala_df")
 if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.empty:
     _g_url = ""
