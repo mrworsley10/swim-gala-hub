@@ -1054,7 +1054,7 @@ else:
                         st.session_state["room_pin"] = pin
                         st.session_state["gala_df"] = new_df
                         st.session_state["target_df"] = pd.DataFrame()
-                        st.session_state["room_club"] = str(st.session_state.get("club_kw", "") or "").strip()
+                        st.session_state["room_club"] = str(st.session_state.get("_acc_club") or st.session_state.get("club_kw", "") or "").strip()
                         save_room_club(pin, st.session_state["room_club"])
                         _mk = str(st.session_state.get("meet_kw", "") or "").strip()
                         if _mk: st.session_state["meet_name"] = _mk
@@ -1379,7 +1379,20 @@ def _acc_year(yy):
     yy = int(yy)
     return 2000 + yy if yy <= 40 else 1900 + yy
 
-def parse_acceptance_lines(lines, club_keyword):
+def acc_clubs(lines):
+    """Club headings in an accepted-entries list with how many swimmers each has: {club: swimmers}."""
+    club, seen = None, {}
+    for raw in lines:
+        l = raw.strip()
+        if not l or l.startswith("Report generated"): continue
+        m = ACC_SW.match(l)
+        if m:
+            if club: seen.setdefault(club, set()).add((m.group(1).strip(), m.group(2)))
+            continue
+        if re.fullmatch(r"[A-Za-z][A-Za-z .'&()/-]*", l) and not l.startswith(("Event", "Warriors")): club = l
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
+
+def parse_acceptance_lines(lines, club_keyword, exact=False):
     """Read an accepted-entries list and keep the swimmers of one club. The club is picked by the Club Keyword: an exact match to a
     club heading wins (so 'Warrington' is not mixed up with 'Warrington W'), otherwise any heading containing the keyword."""
     kw = (club_keyword or "").strip().lower()
@@ -1401,7 +1414,7 @@ def parse_acceptance_lines(lines, club_keyword):
         if re.fullmatch(r"[A-Za-z][A-Za-z .'&()/-]*", l) and not l.startswith(("Event", "Warriors")):
             club = l
     clubs = sorted({r[0][0] for r in recs if r[0][0]})
-    use = [c for c in clubs if c.lower() == kw] or [c for c in clubs if kw in c.lower()]
+    use = [c for c in clubs if c.lower() == kw] or ([] if exact else [c for c in clubs if kw in c.lower()])
     entries = []
     for (c, name, dob), m in recs:
         if c not in use or not is_valid_swimmer_name(name): continue
@@ -1909,6 +1922,7 @@ if input_method == "Web Link (URL)":
     url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
     if url_input and _load_box.button("Process URL"):
         st.session_state["last_url"] = url_input
+        st.session_state["_acc_club"] = None
         with st.spinner("Processing..."):
             try:
                 visited = set([url_input])
@@ -1946,9 +1960,40 @@ if input_method == "Web Link (URL)":
 
 elif input_method == "Upload PDF":
     up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True)
-    if up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
-    if up and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
+    # A single accepted-entries PDF (every club's entries): offer a drop-down of the clubs in it, so no keyword has to be typed
+    _acc = None
+    if up and len(up) == 1:
+        _f0 = up[0]
+        _k0 = (getattr(_f0, "name", ""), getattr(_f0, "size", 0))
+        if st.session_state.get("_acc_key") != _k0:
+            st.session_state["_acc_key"], st.session_state["_acc_clubs"], st.session_state["_acc_lines"] = _k0, None, None
+            try:
+                _f0.seek(0)
+                with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
+                _f0.seek(0)
+                if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
+                    st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
+            except Exception:
+                pass
+        _acc = st.session_state.get("_acc_clubs") or None
+    if _acc:
+        _labels = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _acc.items()}
+        _kwl = (club_filter or "").strip().lower()
+        _idx = next((i for i, c in enumerate(_labels.values()) if c.lower() == _kwl), None) if _kwl else None
+        _load_box.caption("This is the accepted-entries list for every club. Pick your club below.")
+        _pick = _load_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
+        if _load_box.button("Load this club", disabled=_pick is None, key="acc_load"):
+            _chosen = _labels[_pick]
+            _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
+            if _acc_entries:
+                st.session_state["_acc_club"] = _chosen
+                finish_import(_acc_entries)
+            else:
+                _load_box.warning("⚠️ Nothing was found for that club.")
+    elif up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
+    if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with st.spinner("Processing..."):
+            st.session_state["_acc_club"] = None
             empty_files = []
             st.session_state.pop("_pdf_empty_files", None)
             for _f in up:
@@ -1974,6 +2019,7 @@ elif input_method == "Paste Text":
     txt = _load_box.text_area("Paste Text", height=200)
     if txt and _load_box.button("Process Text"):
         with st.spinner("Processing..."):
+            st.session_state["_acc_club"] = None
             parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
             
             if parsed_entries: 
