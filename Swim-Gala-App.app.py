@@ -907,12 +907,19 @@ def help_popover(text, label="ℹ️ How this works"):
 GUIDE_TABS = [
     ("🛠 Set up", """**Team manager - do this once, before the gala**
 
-1. Open **Load Data Source** (left menu) and type your club's name in **Club Keyword**.
-2. Bring in the entries: paste the **Sportsystems link**, upload the **PDF**, or paste the text. Then tap **Process**.
-3. Check the totals in the *Check import* box against your entry list.
-4. Tap **Generate New PIN & Upload Gala**. This makes your room.
-5. Open **Role links** and send each person their link. Parents get the parents' link in the WhatsApp group.
-6. Optional: open **Room Target Times** to add county / regional qualifying times.
+**Before the gala: the accepted-entries list**
+
+1. Open **Load acceptance list / start lists** (left menu), choose **Upload PDF** and add the accepted-entries PDF the chairman sends.
+2. Pick your club from the list and tap **Load this club**.
+3. Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala**. This makes your room.
+4. Open **TM Marshalling Info**. In the roll call, tap **Update attendance** to mark anyone late, withdrawn or who didn't turn up. **Tell the officials** lists the withdrawals to pass on.
+
+**When the start lists are published**
+
+1. Open **Load Data Source**. For a Sportsystems link, type your club in **Club Keyword**, paste the link, or upload the PDFs, then tap **Process**.
+2. Check the totals, then tap **Generate New PIN & Upload Gala**.
+3. Open **Role links** and send each person their link. Parents get the parents' link in the WhatsApp group.
+4. Optional: open **Room Target Times** to add county / regional qualifying times.
 
 **Coming back later?** Type the 5-digit room PIN under *Enter 5-Digit Room PIN to Rejoin*."""),
     ("🚩 Team manager", """**On the day**
@@ -1102,45 +1109,6 @@ elif "room" in st.query_params:
     del st.query_params["room"]
 
 st.sidebar.divider()
-with st.sidebar.expander("🔐 Owner Tools"):
-    admin_pin = st.text_input("Enter Owner PIN", type="password")
-    if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
-        st.success("Owner Access Granted")
-        if st.session_state.get("room_pin"):
-            _wpin = str(st.session_state["room_pin"])
-            _wn = len(st.session_state["gala_df"]) if not st.session_state["gala_df"].empty else 0
-            st.caption(f"Connected to room {_wpin} ({_wn} swims). Only this room is affected; other rooms are not touched.")
-            _wok = st.checkbox(f"Yes, delete room {_wpin}: all its swims, times and targets", key="wipe_room_confirm")
-            if st.button("🧹 Wipe current room", disabled=not _wok):
-                _wdone = False
-                try:
-                    _res = supabase.table("live_gala_data").delete().eq("room_pin", _wpin).execute()
-                    _gone = len(_res.data or [])
-                    supabase.table("target_times").delete().eq("room_pin", _wpin).execute()
-                    supabase.table("gala_settings").delete().eq("room_pin", _wpin).execute()
-                    if _gone == 0 and _wn > 0:
-                        st.error("Nothing was deleted. The database refused it or the room had already gone, so nothing has been changed here.")
-                    else:
-                        for _k in ("room_pin", "room_club", "pending_add", "_pending_club"): st.session_state.pop(_k, None)
-                        st.session_state["room_pin"] = None
-                        st.session_state["gala_df"] = pd.DataFrame()
-                        st.session_state["target_df"] = pd.DataFrame()
-                        _wdone = True
-                except Exception as e: st.error(f"Failed to wipe the room: {e}")
-                if _wdone: st.rerun()
-        if st.button("🚨 Wipe All Cloud Rooms"):
-            with st.spinner("Clearing database..."):
-                try:
-                    supabase.table("live_gala_data").delete().gt("id", 0).execute()
-                    supabase.table("target_times").delete().gt("id", 0).execute()
-                    st.session_state["room_pin"] = None
-                    st.session_state["gala_df"] = pd.DataFrame()
-                    st.session_state["target_df"] = pd.DataFrame()
-                    st.rerun()
-                except Exception as e: st.error(f"Failed to clear database: {e}")
-    elif admin_pin: st.error("Incorrect PIN")
-
-st.sidebar.divider()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load acceptance list / start lists" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
 _gdf_now = st.session_state.get("gala_df")
@@ -1190,7 +1158,9 @@ if st.session_state.get("room_pin"):
                 st.session_state.pop("pending_add", None)
                 st.session_state.pop("_pdf_empty_files", None)
                 st.rerun()
-club_filter = _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
+# The keyword is only needed for links, pasted text and ordinary PDFs: an accepted-entries PDF has a club drop-down, and a connected room already knows its club
+_hide_kw = (st.session_state.get("load_method") == "Upload PDF" and bool(st.session_state.get("_acc_clubs"))) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
+club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
 def _on_meet_name_change():
     """Typing a gala name (or fixing a typo) takes effect straight away and, when connected to a room, is saved for every device."""
     _n = str(st.session_state.get("meet_kw", "") or "").strip()
@@ -1209,17 +1179,17 @@ if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.s
     club_filter = st.session_state["room_club"]
     _load_box.caption(f"Using this room's club: {club_filter}")
 with _load_box:
-    help_popover("""**Club Keyword:** your club's name (e.g. Warrington). Only swimmers from that club are brought in. Leave it blank and every club's swimmers are loaded.
+    help_popover("""**Club Keyword:** your club's name (e.g. Warrington). Only swimmers from that club are brought in. Leave it blank and every club's swimmers are loaded. It is hidden when you upload the accepted-entries PDF (you pick your club from a list instead) and once you are in a room.
 
 **Input Method:**
 - **Web Link (URL):** paste the Sportsystems meet link and tap Process.
-- **Upload PDF:** use the entry / heat sheet PDFs.
+- **Upload PDF:** the accepted-entries PDF (pick your club from the list), or the entry / heat sheet PDFs.
 - **Paste Text:** copy the entries and paste them in.
 
 Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala** to make your room.
 
 **Add to the connected room:** tick this when you are already in a room and want to add another session. You see a preview first, and nothing already in the room is changed.""")
-input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"])
+input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"], key="load_method")
 if st.session_state.get("room_pin"):
     _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
@@ -1910,6 +1880,46 @@ if st.session_state.get("room_pin"):
             st.rerun()
         _pm = st.session_state.pop("_placement_msg", None)
         if _pm: getattr(st, _pm[0])(_pm[1])
+
+# Owner tools sit at the very bottom of the left menu
+st.sidebar.divider()
+with st.sidebar.expander("🔐 Owner Tools"):
+    admin_pin = st.text_input("Enter Owner PIN", type="password")
+    if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
+        st.success("Owner Access Granted")
+        if st.session_state.get("room_pin"):
+            _wpin = str(st.session_state["room_pin"])
+            _wn = len(st.session_state["gala_df"]) if not st.session_state["gala_df"].empty else 0
+            st.caption(f"Connected to room {_wpin} ({_wn} swims). Only this room is affected; other rooms are not touched.")
+            _wok = st.checkbox(f"Yes, delete room {_wpin}: all its swims, times and targets", key="wipe_room_confirm")
+            if st.button("🧹 Wipe current room", disabled=not _wok):
+                _wdone = False
+                try:
+                    _res = supabase.table("live_gala_data").delete().eq("room_pin", _wpin).execute()
+                    _gone = len(_res.data or [])
+                    supabase.table("target_times").delete().eq("room_pin", _wpin).execute()
+                    supabase.table("gala_settings").delete().eq("room_pin", _wpin).execute()
+                    if _gone == 0 and _wn > 0:
+                        st.error("Nothing was deleted. The database refused it or the room had already gone, so nothing has been changed here.")
+                    else:
+                        for _k in ("room_pin", "room_club", "pending_add", "_pending_club"): st.session_state.pop(_k, None)
+                        st.session_state["room_pin"] = None
+                        st.session_state["gala_df"] = pd.DataFrame()
+                        st.session_state["target_df"] = pd.DataFrame()
+                        _wdone = True
+                except Exception as e: st.error(f"Failed to wipe the room: {e}")
+                if _wdone: st.rerun()
+        if st.button("🚨 Wipe All Cloud Rooms"):
+            with st.spinner("Clearing database..."):
+                try:
+                    supabase.table("live_gala_data").delete().gt("id", 0).execute()
+                    supabase.table("target_times").delete().gt("id", 0).execute()
+                    st.session_state["room_pin"] = None
+                    st.session_state["gala_df"] = pd.DataFrame()
+                    st.session_state["target_df"] = pd.DataFrame()
+                    st.rerun()
+                except Exception as e: st.error(f"Failed to clear database: {e}")
+    elif admin_pin: st.error("Incorrect PIN")
 
 def finish_import(entries):
     """End of every import. Normally the new gala replaces the one on screen; with 'Add to the connected room' ticked it is held
