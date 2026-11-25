@@ -980,7 +980,7 @@ GUIDE_TABS = [
 3. Check the summary, then tap **Update room**. Heats and lanes are added. Your PIN, links and attendance marks stay as they are. Withdrawn swimmers stay on the Tell the officials list.
 4. The Logger, Overview and Wall Planner appear in the menu. Optional: open **Room Target Times** to add county / regional qualifying times.
 
-**No acceptance list?** Open **Load Data Source**, add the entries, tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
+**No acceptance list?** Open **Load Data Source**, paste the link or upload the PDFs, pick your club from the list, then tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
 """),
     ("🚩 Team manager", """**On the day**
 
@@ -1297,7 +1297,7 @@ if _upd_mode:
     club_filter = ""
     _load_box.caption("Swimmers are matched to this room by name, so the club spelling doesn't matter.")
 with _load_box:
-    help_popover("""**Club Keyword:** your club's name (e.g. Warrington). Only swimmers from that club are brought in. Leave it blank and every club's swimmers are loaded. It is hidden when you upload the accepted-entries PDF (you pick your club from a list instead) and once you are in a room.
+    help_popover("""**Your club:** after a link or PDF is read, pick your club from the list. Only that club's swimmers are brought in. The **Club Keyword** box only appears for pasted text, or when the club names can't be read.
 
 **Input Method:**
 - **Web Link (URL):** paste the Sportsystems meet link and tap Process.
