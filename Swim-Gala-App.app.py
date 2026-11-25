@@ -2594,7 +2594,7 @@ def summary_detail_table(key, df, county_list=(), regional_list=()):
         out = pd.DataFrame(rows, columns=["Swimmer", "Event", "Time", "Standard"]) if rows else pd.DataFrame(columns=["Swimmer", "Event", "Time", "Standard"])
         out["Event"] = out["Event"].map(_event_label)
         note = "Swims at or under the county time (includes regional)." if key == "county" else "Swims at or under the regional time."
-        return ("County times achieved" if key == "county" else "Regional times achieved"), note, out
+        return ("County consideration time achieved" if key == "county" else "Regional consideration time achieved"), note, out
     if key in ("gold", "silver", "bronze"):
         badge = {"gold": "🥇 1st", "silver": "🥈 2nd", "bronze": "🥉 3rd"}[key]
         return f"{badge[:1]} {key.title()} medals", "", frame(df[plc == badge], ["Time"])
@@ -2702,7 +2702,7 @@ def build_gala_report(df, target_df, meet="", full_names=False):
     pct = lambda a, b: f"{int(a / b * 100)}%" if b else "-"
     tiles = [tile(f"{finished}/{total}", "SWIMS FINISHED", NAVY), tile(f"{n_fast}", f"FASTER THAN ENTRY ({pct(n_fast, n_done)})", GREEN),
              tile(f"{len(medals['1st'])}-{len(medals['2nd'])}-{len(medals['3rd'])}", "GOLD - SILVER - BRONZE", GOLD)]
-    if has_t: tiles.append(tile(f"{n_cou} / {n_reg}", "COUNTY / REGIONAL TIMES", PURPLE))
+    if has_t: tiles.append(tile(f"{n_cou} / {n_reg}", "COUNTY / REGIONAL CONSIDERATION TIMES", PURPLE))
     else: tiles.append(tile(f"{n_dq}", "DISQUALIFIED", RED))
     tt = Table([tiles], colWidths=[W / 4] * 4, hAlign="LEFT")
     tt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LIGHT), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")), ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.white),
@@ -3513,8 +3513,8 @@ elif page_selection == VIEW_SUMMARY:
         ])
         st.markdown('<div class="kpi-h">🎯 Target Metrics</div>', unsafe_allow_html=True)
         kpi_grid("target", [
-            ("county", kpi_card_html(county_achieved, "COUNTY TIMES ACHIEVED", colour="county", sub="swims at or under the county time (includes regional)")),
-            ("regional", kpi_card_html(regional_achieved, "REGIONAL TIMES ACHIEVED", colour="regional", sub="swims at or under the regional time")),
+            ("county", kpi_card_html(county_achieved, "COUNTY CONSIDERATION TIME ACHIEVED", colour="county", sub="swims at or under the county time (includes regional)")),
+            ("regional", kpi_card_html(regional_achieved, "REGIONAL CONSIDERATION TIME ACHIEVED", colour="regional", sub="swims at or under the regional time")),
         ])
         # Medals only appear once official placements exist (a row of zeros reads as bad news)
         if has_placements:
