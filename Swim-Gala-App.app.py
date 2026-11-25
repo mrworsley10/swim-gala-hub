@@ -2854,7 +2854,7 @@ _GALA_ROW = re.compile(r"^\s*(\d+)\.?\s+(?:\d+\s+)?([A-Za-z\-\'\s]+?)\s+(\d{1,2}
 
 def _read_results_page(link, headers):
     """Every placed swim on one results page (all clubs): event, place, name, age, club, time. Same page layout the medal fetch reads."""
-    rows, evt_no, stroke, gender, is_results, saw_header = [], "", "", "", False, False
+    rows, evt_no, stroke, gender, is_results, saw_header, recent = [], "", "", "", False, False, []
     try:
         psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, "html.parser")
     except Exception:
@@ -2867,6 +2867,7 @@ def _read_results_page(link, headers):
             if not row_text: continue
             low = row_text.lower()
             if not (_GALA_ROW.match(row_text) and _GALA_TIME.search(row_text)):   # a heading line, not a swimmer row
+                if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low): recent = (recent + [row_text])[-3:]
                 _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
                 _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\w*\.?\s*medley|medley|im)\b", row_text, re.IGNORECASE)
                 if _me: gender = ""
@@ -2884,7 +2885,7 @@ def _read_results_page(link, headers):
             mt = _GALA_TIME.search(rest)
             if not mt: continue
             club = re.sub(r"\s+", " ", rest[:mt.start()]).strip(" -")
-            rows.append({"Event": f"Event {evt_no} {gender} {stroke}".replace("  ", " ").strip(), "Place": int(m.group(1)), "Swimmer": re.sub(r"\s+", " ", m.group(2)).strip(), "Age": m.group(3), "Club": club, "Time": mt.group(1)})
+            rows.append({"Event": f"Event {evt_no} {gender} {stroke}".replace("  ", " ").strip(), "Place": int(m.group(1)), "Swimmer": re.sub(r"\s+", " ", m.group(2)).strip(), "Age": m.group(3), "Club": club, "Time": mt.group(1), "Heading": " | ".join(recent)})
     return rows, saw_header, page_lines
 
 def read_gala_results(gala_url):
@@ -2904,7 +2905,7 @@ def read_gala_results(gala_url):
     pages = sorted(set(links))
     with ThreadPoolExecutor(max_workers=8) as ex: got = list(ex.map(lambda l: _read_results_page(l, headers), pages))
     allrows = [r for rows, _, _ in got for r in rows]
-    df = pd.DataFrame(allrows, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time"])
+    df = pd.DataFrame(allrows, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time", "Heading"])
     df = df.drop_duplicates(subset=["Event", "Swimmer", "Club", "Time"]).reset_index(drop=True)
     sample = next((pl for _, h, pl in got if h), [])
     return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h, _ in got if h), "sample": sample, "start_page_links": len(links)}
@@ -2926,7 +2927,7 @@ def build_gala_awards(res_df, course, season, host=""):
         if r["Key"] not in table[r["G"]]: return "Distance/stroke not in the points table"
         return ""
     d["Why"] = d.apply(_why, axis=1)
-    left_swims = d[d["Why"] != ""][["Swimmer", "Club", "Event", "Time", "Why"]].reset_index(drop=True)
+    left_swims = d[d["Why"] != ""][["Swimmer", "Club", "Event", "Time", "Why"] + (["Heading"] if "Heading" in d.columns else [])].reset_index(drop=True)
     v = d[d["Key"].notna() & d["G"].notna() & d["Secs"].notna() & (d["Secs"] > 0)].copy()
     _ok = [k in table[g] for k, g in zip(v["Key"], v["G"])]
     left["event distance or stroke not in the points table"] = int(len(v) - sum(_ok))
