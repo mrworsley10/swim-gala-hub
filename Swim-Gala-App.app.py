@@ -2875,12 +2875,22 @@ def read_gala_results(gala_url):
     allrows = [r for rows, _ in got for r in rows]
     df = pd.DataFrame(allrows, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time"])
     df = df.drop_duplicates(subset=["Event", "Swimmer", "Club", "Time"]).reset_index(drop=True)
-    return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h in got if h)}
+    sample = []
+    try:
+        _src = pages[0] if pages else gala_url
+        _t = BeautifulSoup(requests.get(_src, headers=headers, verify=False, timeout=8).text, "html.parser")
+        sample = [" ".join(l.split())[:140] for l in _t.get_text(separator="\n").split("\n") if l.strip()][:25]
+        sample.insert(0, "(page: " + _src + ")")
+    except Exception: pass
+    return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h in got if h), "sample": sample, "start_page_links": len(links)}
 
 def build_gala_awards(res_df, course, season, host=""):
     """Points per swim -> per swimmer and per club. Returns a dict (tables + counts of swims left out)."""
     table = WA_TABLES[(course, season)]
     d = res_df.copy()
+    if d.empty:
+        _e = pd.DataFrame()
+        return {"swim": _e, "swimmers": _e, "clubs": _e, "left_out": {}, "label": table["label"]}
     d["Key"], d["G"], d["Secs"] = d["Event"].map(wa_event_key), d["Event"].map(wa_gender), d["Time"].map(wa_time_seconds)
     left = {"relays or events without a points table": int(d["Key"].isna().sum()), "event with no men/women in its title": int((d["Key"].notna() & d["G"].isna()).sum()),
             "no readable time": int((d["Key"].notna() & d["G"].notna() & d["Secs"].isna()).sum())}
@@ -3548,7 +3558,7 @@ elif page_selection == VIEW_GALA:
     if _gs:
         _aw, _gd = _gs["awards"], _gs["diag"]
         if len(_aw["swim"]) == 0:
-            st.error("No swims with times were read from that link, so there is nothing to total. Open 'What was read' below to see what the page gave.")
+            st.error("No swims with times were read from that link, so there is nothing to total. Open 'What was read' below and send me a screenshot.")
         else:
             _sw, _cl = _aw["swimmers"], _aw["clubs"]
             def _gs_card(kind, rows, label_cols):
@@ -3577,6 +3587,7 @@ elif page_selection == VIEW_GALA:
             for _k, _v in _aw["left_out"].items():
                 if _v: st.write(f"Left out: {_v} swims ({_k})")
             if len(_gs["rows"]): st.dataframe(_gs["rows"].head(8), hide_index=True, use_container_width=True)
+            if not len(_gs["rows"]) and _gd.get("sample"): st.code("\n".join(_gd["sample"]))
 
 elif page_selection == VIEW_TM:
     if not df_final.empty:
