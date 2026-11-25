@@ -1188,8 +1188,11 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 _pa0 = st.session_state.get("pending_add")
 _upd_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and pd.to_numeric(_pa0["Heat"], errors="coerce").notna().any())
-if _upd_view:
-    with st.sidebar.expander("🔄 Update this room with the start lists", expanded=True):
+def _render_update_panel():
+    """The start-list summary sits inside the Load box, right under the Process button, so it is seen straight away."""
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### 🔄 Update this room with the start lists")
         _room_now = fetch_room(st.session_state["room_pin"])
         _pl = plan_update(_room_now, _pa0)
         _nup, _nadd, _miss = len(_pl["updates"]), len(_pl["to_add"]), _pl["missing"]
@@ -2176,6 +2179,8 @@ elif input_method == "Paste Text":
                 finish_import(parsed_entries)
             else:
                 _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
+
+if _upd_view: _render_update_panel()
 
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
