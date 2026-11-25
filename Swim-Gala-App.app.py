@@ -850,6 +850,52 @@ def apply_room_updates(updates):
     except Exception as e:
         return str(e)
 
+def plan_acceptance_update(room_df, new_df):
+    """A newer accepted-entries list for a room that only holds accepted entries. A swim is swimmer name + event number.
+    New swims are added, swims no longer on the list are returned for removal (swimmers marked withdrawn are never touched),
+    and changed entry times are returned as updates. 'overlap' is the share of the room's swims still on the list: a low
+    figure means this is probably the wrong list or club."""
+    key = lambda sw, ev: (_name_key(sw), _evt_no(ev) if _evt_no(ev) != -1 else str(ev).strip().lower())
+    out = {"to_add": pd.DataFrame(), "remove": pd.DataFrame(), "updates": [], "overlap": 1.0, "kept": 0}
+    if room_df is None or room_df.empty or new_df is None or new_df.empty: return out
+    rows = {}
+    for _, r in room_df.iterrows(): rows.setdefault(key(r["Swimmer"], r["Event"]), r)
+    seen, add = set(), []
+    names = {}
+    for ev in room_df["Event"]:
+        if _evt_no(ev) != -1: names.setdefault(_evt_no(ev), ev)
+    for _, n in new_df.iterrows():
+        k = key(n["Swimmer"], n["Event"])
+        if k in seen: continue
+        seen.add(k)
+        if k in rows:
+            out["kept"] += 1
+            r = rows[k]
+            et = str(n.get("Entry Time", "")).strip()
+            if et and et != str(r.get("Entry Time", "")).strip() and r.get("id") is not None: out["updates"].append((r["id"], {"entry_time": et}))
+        else:
+            n = n.copy()
+            if _evt_no(n["Event"]) != -1: n["Event"] = names.get(_evt_no(n["Event"]), n["Event"])
+            add.append(n)
+    if add: out["to_add"] = pd.DataFrame(add).reset_index(drop=True)
+    att = room_df["Attendance"].fillna("").astype(str) if "Attendance" in room_df.columns else pd.Series([""] * len(room_df), index=room_df.index)
+    gone = [r for (k, r), a in zip(((key(r["Swimmer"], r["Event"]), r) for _, r in room_df.iterrows()), att) if k not in seen and a not in ("withdrawn", "noshow")]
+    if gone: out["remove"] = pd.DataFrame(gone).reset_index(drop=True)
+    out["overlap"] = out["kept"] / max(len(rows), 1)
+    return out
+
+def delete_room_rows(ids):
+    """Remove specific swims from the room. Returns an error text or None."""
+    ids = [int(i) for i in ids]
+    try:
+        for i in range(0, len(ids), 100):
+            chunk = ids[i:i+100]
+            res = supabase.table("live_gala_data").delete().in_("id", chunk).execute()
+            if len(res.data or []) < len(chunk): return "the database did not confirm every removal"
+        return None
+    except Exception as e:
+        return str(e)
+
 def add_rows_to_room(pin, df, gala_url=""):
     """Insert new swims into an existing room. Only inserts: nothing already in the room is changed. Returns an error text or None."""
     try:
@@ -1188,6 +1234,46 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 _pa0 = st.session_state.get("pending_add")
 _upd_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and pd.to_numeric(_pa0["Heat"], errors="coerce").notna().any())
+_acc_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and not _upd_view)
+def _render_acc_panel():
+    """A newer accepted-entries list for a room that has no heats yet: add new swims, remove swims that are no longer accepted."""
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### 🔄 Update this room with the new list")
+        _room_now = fetch_room(st.session_state["room_pin"])
+        _p = plan_acceptance_update(_room_now, st.session_state["pending_add"])
+        _add, _rem = _p["to_add"], _p["remove"]
+        if _p["overlap"] < 0.5:
+            st.error(f"Only {round(_p['overlap'] * 100)}% of the swims in your room are on this list. It looks like the wrong list or the wrong club, so nothing was changed.")
+        else:
+            st.write(f"**{len(_add)} new swims**" + (f" · {_add['Swimmer'].nunique()} swimmers" if len(_add) else "") + f" · **{len(_rem)} swims removed** · {len(_p['updates'])} entry times changed")
+            st.caption("Your PIN, links and attendance marks stay as they are. Swimmers you marked withdrawn are never removed.")
+            if len(_add):
+                _an = sorted(_add["Swimmer"].astype(str).unique())
+                st.caption("Added: " + ", ".join(_an[:10]) + (f" and {len(_an) - 10} more" if len(_an) > 10 else ""))
+            if len(_rem):
+                _lines = [f"{r['Swimmer']} · {extract_standard_event(r['Event']) or r['Event']}" for _, r in _rem.head(10).iterrows()]
+                st.warning(f"{len(_rem)} swims are no longer on the list and will be removed: " + "; ".join(_lines) + (f" and {len(_rem) - 10} more" if len(_rem) > 10 else ""))
+            if not len(_add) and not len(_rem) and not _p["updates"]: st.info("Nothing has changed: the room already matches this list.")
+        if _p["overlap"] >= 0.5 and (len(_add) or len(_rem) or _p["updates"]) and st.button("✅ Update room", key="confirm_acc", use_container_width=True, type="primary"):
+            with st.spinner("Updating the room..."):
+                _err = apply_room_updates(_p["updates"]) if _p["updates"] else None
+                if not _err and len(_add):
+                    _url = ""
+                    if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
+                    _err = add_rows_to_room(st.session_state["room_pin"], _add, _url)
+                if not _err and len(_rem): _err = delete_room_rows(_rem["id"].tolist())
+            if _err:
+                st.error(f"The update did not finish: {_err}. Press Update room again, it is safe to repeat.")
+            else:
+                st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                st.session_state.pop("pending_add", None)
+                st.session_state["_add_msg"] = f"Room updated: {len(_add)} swims added, {len(_rem)} removed."
+                st.rerun()
+        if st.button("Cancel", key="cancel_acc", use_container_width=True):
+            st.session_state.pop("pending_add", None)
+            st.rerun()
+
 def _render_update_panel():
     """The start-list summary sits inside the Load box, right under the Process button, so it is seen straight away."""
     with _load_box:
@@ -1234,7 +1320,7 @@ def _render_update_panel():
             st.session_state.pop("_pdf_empty_files", None)
             st.rerun()
 if st.session_state.get("room_pin"):
-    if st.session_state.get("pending_add") is not None and not _upd_view:
+    if st.session_state.get("pending_add") is not None and not _upd_view and not _acc_view:
         with st.sidebar.expander("➕ Add to this room", expanded=True):
             _pa = st.session_state["pending_add"]
             _room_now = fetch_room(st.session_state["room_pin"])
@@ -2054,7 +2140,11 @@ def finish_import(entries):
     new_df = new_df.drop(columns=["_Club"], errors="ignore")
     st.session_state.pop("_need_kw", None)
     st.session_state["_import_merged"] = merged
-    if _upd_mode:
+    if _upd_mode and not pd.to_numeric(new_df["Heat"], errors="coerce").notna().any():
+        # another accepted-entries list: keep everything, so new swimmers can be added
+        st.session_state["pending_add"] = new_df
+        st.session_state["_pending_club"] = str(st.session_state.get("_acc_club") or "")
+    elif _upd_mode:
         _have = {_name_key(n) for n in st.session_state["gala_df"]["Swimmer"]}
         _all_n = len(new_df)
         new_df = new_df[new_df["Swimmer"].map(_name_key).isin(_have)].reset_index(drop=True)
@@ -2209,6 +2299,7 @@ elif input_method == "Paste Text":
                 _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
 if _upd_view: _render_update_panel()
+if _acc_view: _render_acc_panel()
 
 _ce = st.session_state.get("_club_entries")
 if _ce:
