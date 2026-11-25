@@ -3501,7 +3501,7 @@ elif page_selection == VIEW_TM:
 
         # --- ATTENDANCE: late / withdrawn / no-show, and the "tell the officials" list ---
         def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
-        def _toggle_off(): st.session_state["off_open"] = not st.session_state.get("off_open", False)
+        def _open_rc(): st.session_state["rc_open"] = True
         def _pick_att(name): st.session_state["att_pick"] = name
         def _pick_ci(name, sess): st.session_state["att_pick"] = name
 
@@ -3554,7 +3554,11 @@ elif page_selection == VIEW_TM:
             if len(rows): st.caption(att_events_text(rows))
             if cur in ("withdrawn", "noshow"):
                 st.caption("Marked " + ("withdrawn" if cur == "withdrawn" else "as not turning up") + ".")
-                if st.button("↩ Back to attending", key="att_set_ok", use_container_width=True, type="primary"):
+                _told = bool(rows["Officials Told"].iloc[0]) if len(rows) else False
+                if st.button("↩ Undo: officials not told" if _told else "✅ Officials have been told", key="att_told", use_container_width=True, type="secondary" if _told else "primary"):
+                    toggle_told(name, sess)
+                    st.rerun()
+                if st.button("↩ Back to attending (turned up)", key="att_set_ok", use_container_width=True):
                     set_attendance(name, sess, "")
                     st.rerun()
             else:
@@ -3571,23 +3575,16 @@ elif page_selection == VIEW_TM:
             _gone = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])]
             if not _gone.empty:
                 _untold = _gone[~_gone["Officials Told"]]
-                _off_show = bool(st.session_state.get("off_open"))
+                _off_show = _rc_show
                 if _untold.empty:
-                    _obanner = rc_banner_html("ok", "Officials told", f"{len(_gone)} withdrawal{'s' if len(_gone) != 1 else ''} passed on", "Close ‹" if _off_show else "Show ›")
+                    _obanner = rc_banner_html("ok", "Officials told", f"{len(_gone)} withdrawal{'s' if len(_gone) != 1 else ''} passed on", "" if _off_show else "Show ›")
                 else:
                     _un = ", ".join(short_name(n) for n in _untold["Swimmer"].tolist()[:3]) + (f" +{len(_untold) - 3} more" if len(_untold) > 3 else "")
-                    _obanner = rc_banner_html("warn", f"{len(_untold)} to tell the officials", _un, "Close ‹" if _off_show else "Show ›")
+                    _obanner = rc_banner_html("warn", f"{len(_untold)} to tell the officials", _un, "" if _off_show else "Show ›")
                 with keyed_container("rccard_offbanner"):
                     st.markdown(_obanner, unsafe_allow_html=True)
-                    st.button("Show or hide the list for the officials", key="rcbtn_offbanner", on_click=_toggle_off, use_container_width=True)
-                if _off_show:
-                    with keyed_container("off_list"):
-                        st.caption("Tap a swimmer once the officials have been told. Tap again to undo. Someone turned up after all? Open the roll call list and tap them under Withdrawn.")
-                        for _i, (_, _r) in enumerate(_gone.sort_values(["Officials Told", "Swimmer"]).iterrows()):
-                            _nm = _r["Swimmer"]
-                            with keyed_container(f"rccard_off_{_i}"):
-                                st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
-                                st.button(f"Told {_nm}", key=f"rcbtn_off_{_i}", on_click=toggle_told, args=(_nm, active_session), use_container_width=True)
+                    st.button("Open the roll call list", key="rcbtn_offbanner", on_click=_open_rc, use_container_width=True)
+
         _pk = st.session_state.pop("att_pick", None)
         if _pk and _att_ok: attendance_dialog(_pk, active_session)
 
@@ -3611,11 +3608,11 @@ elif page_selection == VIEW_TM:
             
                 _wd_df = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])] if _att_ok else _att_df.iloc[0:0]
                 if not _wd_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · turned up? tap to bring back</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
                     for _i, (_, _r) in enumerate(_wd_df.iterrows()):
                         _nm = _r["Swimmer"]
                         with keyed_container(f"rccard_att_{_i}"):
-                            st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
+                            st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
                             st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
 
                 if not missing_df.empty:
