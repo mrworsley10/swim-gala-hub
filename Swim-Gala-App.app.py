@@ -2843,7 +2843,7 @@ def _read_results_page(link, headers):
             row_text = row_text.strip()
             if not row_text: continue
             low = row_text.lower()
-            if not _GALA_ROW.match(row_text) and len(row_text) < 250:   # a heading line, not a swimmer row
+            if not (_GALA_ROW.match(row_text) and _GALA_TIME.search(row_text)):   # a heading line, not a swimmer row
                 _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
                 _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\w*\.?\s*medley|medley|im)\b", row_text, re.IGNORECASE)
                 if _me: gender = ""
