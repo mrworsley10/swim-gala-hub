@@ -3638,8 +3638,9 @@ elif page_selection == VIEW_GALA:
                 st.dataframe(_cl_show, hide_index=True, use_container_width=True)
                 _tb, _tg = st.columns(2)
                 _t10 = ["Swimmer", "Club"] + (["Gold", "Silver", "Bronze"] if medals else []) + ["Points"]
-                _tb.markdown("**Top 10 boys**"); _tb.dataframe(_sw[_sw["G"] == "M"].head(10)[_t10], hide_index=True, use_container_width=True)
-                _tg.markdown("**Top 10 girls**"); _tg.dataframe(_sw[_sw["G"] == "F"].head(10)[_t10], hide_index=True, use_container_width=True)
+                _gsb = {"Gold": "G", "Silver": "S", "Bronze": "B"}
+                _tb.markdown("**Top 10 boys**"); _tb.dataframe(_sw[_sw["G"] == "M"].head(10)[_t10].rename(columns=_gsb), hide_index=True, use_container_width=True)
+                _tg.markdown("**Top 10 girls**"); _tg.dataframe(_sw[_sw["G"] == "F"].head(10)[_t10].rename(columns=_gsb), hide_index=True, use_container_width=True)
                 st.download_button("⬇️ Download swimmers (CSV)", _sw.rename(columns={"G": "Gender"}).to_csv(index=False).encode("utf-8"), file_name=f"gala_swimmers_{key}.csv", mime="text/csv", use_container_width=True, key=f"dl_sw_{key}")
                 st.download_button("⬇️ Download clubs (CSV)", _cl_show.to_csv(index=False).encode("utf-8"), file_name=f"gala_clubs_{key}.csv", mime="text/csv", use_container_width=True, key=f"dl_cl_{key}")
             _tab_wa, _tab_med = st.tabs(["World Aquatics points", "Medals (3-2-1)"])
