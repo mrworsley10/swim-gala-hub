@@ -18,9 +18,10 @@ VIEW_OVERVIEW = "📊 Coach Overview"
 VIEW_SUMMARY = "📈 Team Summary"
 VIEW_WALL = "📋 Swimmer Wall Planner"
 VIEW_TM = "🚩 TM Marshalling Info"
+VIEW_GALA = "🏆 Gala Summary"
 
 # --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
-VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM}
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM, "gala": VIEW_GALA}
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
@@ -471,7 +472,7 @@ if "page_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM]
+_nav_views = [VIEW_TM, VIEW_GALA] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA]
 if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_TM
 page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
 
@@ -579,7 +580,7 @@ def short_name(name, max_first=10):
     first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
-icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🚩 TRACKER"
+icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🏆 GALA" if page_selection == VIEW_GALA else "🚩 TRACKER"
 _header_slot = st.empty()
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
@@ -598,7 +599,7 @@ _mk_typed = str(st.session_state.get("meet_kw", "") or "").strip()
 if _mk_typed and not st.session_state.get("room_pin"): st.session_state["meet_name"] = _mk_typed
 draw_header()
 
-search_info_slot = st.empty() if (page_selection == VIEW_WALL and not st.session_state.get("search_query")) else search_row()
+search_info_slot = st.empty() if ((page_selection == VIEW_WALL and not st.session_state.get("search_query")) or page_selection == VIEW_GALA) else search_row()
 
 def safe_int(val, default=0):
     try: return int(float(val))
@@ -2786,6 +2787,114 @@ def build_gala_report(df, target_df, meet="", full_names=False):
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm, title=f"{raw(meet)} - team report", author="Swim Gala Hub").build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
 
+# --- 🏆 GALA SUMMARY: World Aquatics ("FINA") points for every swimmer at the gala -----------------------------------
+# Base times (1000 points) for the 25m course, from the official World Aquatics table "SCM (25m) 2026", valid 1 Sep 2026 - 31 Aug 2027.
+# The table is fixed for the season (not live): add the next one each September.
+WA_TABLES = {
+    ("25m", "2026"): {
+        "label": "World Aquatics points, short course (25m) 2026/27 (valid 1 Sep 2026 - 31 Aug 2027)",
+        "M": {"50 Free": 19.90, "100 Free": 44.84, "200 Free": 98.61, "400 Free": 212.25, "800 Free": 440.46, "1500 Free": 846.88,
+              "50 Back": 22.11, "100 Back": 48.16, "200 Back": 105.12, "50 Breast": 24.95, "100 Breast": 55.28, "200 Breast": 119.52,
+              "50 Fly": 21.32, "100 Fly": 47.68, "200 Fly": 106.85, "100 IM": 49.28, "200 IM": 108.88, "400 IM": 234.81},
+        "F": {"50 Free": 22.83, "100 Free": 49.93, "200 Free": 109.36, "400 Free": 230.25, "800 Free": 474.00, "1500 Free": 908.24,
+              "50 Back": 25.23, "100 Back": 54.02, "200 Back": 117.33, "50 Breast": 28.37, "100 Breast": 62.36, "200 Breast": 132.50,
+              "50 Fly": 23.72, "100 Fly": 52.71, "200 Fly": 119.32, "100 IM": 55.11, "200 IM": 121.63, "400 IM": 255.48},
+    },
+}
+
+def wa_event_key(title):
+    """'Event 402 Female 09 Yrs/Over 200m IM' -> '200 IM'. None for relays and anything that is not a standard individual event."""
+    t = str(title).lower()
+    if "relay" in t or re.search(r"\d\s*x\s*\d", t): return None
+    m = re.search(r"(\d{2,4})\s*m?(?:etre|eter)?s?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\.?\s*medley|individual\s+medley|medley|im)\b", t)
+    if not m: return None
+    stroke = m.group(2)
+    stroke = "Free" if stroke.startswith("free") else "Back" if stroke.startswith("back") else "Breast" if stroke.startswith("breast") else "Fly" if stroke in ("fly", "butterfly") else "IM"
+    return f"{m.group(1)} {stroke}"
+
+def wa_gender(title):
+    t = str(title).lower()
+    if re.search(r"female|girl|women|ladies", t): return "F"
+    if re.search(r"\bmale\b|\bboy|\bmen\b", t): return "M"
+    return None
+
+def wa_time_seconds(txt):
+    m = re.match(r"^(?:(\d+):)?(\d{1,3})\.(\d{2})$", str(txt).strip())
+    return (int(m.group(1) or 0) * 60 + int(m.group(2)) + int(m.group(3)) / 100) if m else None
+
+def wa_points(base, seconds):
+    """World Aquatics points: 1000 x (base time / swim time) cubed, whole points (rounded down)."""
+    return int((1000.0 * (base / seconds) ** 3) // 1)
+
+_GALA_TIME = re.compile(r"\b(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})\b")
+_GALA_ROW = re.compile(r"^\s*(\d+)\.?\s+(?:\d+\s+)?([A-Za-z\-\'\s]+?)\s+(\d{1,2})\s+(.*)$")
+
+def _read_results_page(link, headers):
+    """Every placed swim on one results page (all clubs): event, place, name, age, club, time. Same page layout the medal fetch reads."""
+    rows, evt_title, is_results, saw_header = [], "", False, False
+    try:
+        psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, "html.parser")
+    except Exception:
+        return rows, False
+    for elem in psoup.find_all(["tr", "pre", "p", "div", "h1", "h2", "h3", "h4"]):
+        lines = [" ".join(td.get_text(strip=True) for td in elem.find_all(["td", "th"]))] if elem.name == "tr" else elem.get_text(separator="\n").split("\n")
+        for row_text in lines:
+            row_text = row_text.strip()
+            if not row_text: continue
+            if re.search(r"Event\s+\d+", row_text, re.IGNORECASE) and len(row_text) < 200: evt_title, is_results = row_text, False
+            low = row_text.lower()
+            if not _GALA_TIME.search(row_text):   # a heading row has no time, so a swimmer called Lane or Place is not mistaken for one
+                if re.search(r"\b(place|pos|position|rank)\b", low): is_results = True; saw_header = True; continue
+                if re.search(r"\blane\b", low): is_results = False; continue
+            if not is_results: continue
+            m = _GALA_ROW.match(row_text)
+            if not m: continue
+            rest = m.group(4)
+            mt = _GALA_TIME.search(rest)
+            if not mt: continue
+            club = re.sub(r"\s+", " ", rest[:mt.start()]).strip(" -")
+            rows.append({"Event": evt_title, "Place": int(m.group(1)), "Swimmer": re.sub(r"\s+", " ", m.group(2)).strip(), "Age": m.group(3), "Club": club, "Time": mt.group(1)})
+    return rows, saw_header
+
+def read_gala_results(gala_url):
+    """Read the whole results site for the gala (every club). Returns (DataFrame, diagnostics dict)."""
+    from concurrent.futures import ThreadPoolExecutor
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    resp = requests.get(gala_url, headers=headers, verify=False, timeout=10)
+    soup = BeautifulSoup(resp.text, "html.parser")
+    links = [urljoin(gala_url, a["href"]) for a in soup.find_all("a", href=True) if "event" in a["href"].lower() or re.match(r"^\d+\.htm", a["href"])]
+    for f in soup.find_all(["frame", "iframe"]):
+        if f.get("src"):
+            try:
+                fsoup = BeautifulSoup(requests.get(urljoin(gala_url, f.get("src")), headers=headers, verify=False, timeout=6).text, "html.parser")
+                links.extend([urljoin(gala_url, a["href"]) for a in fsoup.find_all("a", href=True)])
+            except Exception: continue
+    pages = sorted(set(links))
+    with ThreadPoolExecutor(max_workers=8) as ex: got = list(ex.map(lambda l: _read_results_page(l, headers), pages))
+    allrows = [r for rows, _ in got for r in rows]
+    df = pd.DataFrame(allrows, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time"])
+    df = df.drop_duplicates(subset=["Event", "Swimmer", "Club", "Time"]).reset_index(drop=True)
+    return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h in got if h)}
+
+def build_gala_awards(res_df, course, season, host=""):
+    """Points per swim -> per swimmer and per club. Returns a dict (tables + counts of swims left out)."""
+    table = WA_TABLES[(course, season)]
+    d = res_df.copy()
+    d["Key"], d["G"], d["Secs"] = d["Event"].map(wa_event_key), d["Event"].map(wa_gender), d["Time"].map(wa_time_seconds)
+    left = {"relays or events without a points table": int(d["Key"].isna().sum()), "event with no men/women in its title": int((d["Key"].notna() & d["G"].isna()).sum()),
+            "no readable time": int((d["Key"].notna() & d["G"].notna() & d["Secs"].isna()).sum())}
+    v = d[d["Key"].notna() & d["G"].notna() & d["Secs"].notna() & (d["Secs"] > 0)].copy()
+    _ok = [k in table[g] for k, g in zip(v["Key"], v["G"])]
+    left["event distance or stroke not in the points table"] = int(len(v) - sum(_ok))
+    v = v[_ok]
+    v["Points"] = [wa_points(table[g][k], t) for k, g, t in zip(v["Key"], v["G"], v["Secs"])]
+    sw = v.groupby(["Swimmer", "Club", "G"]).agg(Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
+    cl = v.groupby("Club").agg(Swimmers=("Swimmer", "nunique"), Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
+    hk = str(host or "").strip().lower()
+    cl["Host"] = [bool(hk) and (hk in str(c).lower() or str(c).lower() in hk) for c in cl["Club"]]
+    return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"]}
+
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
@@ -3400,6 +3509,69 @@ elif page_selection == VIEW_WALL:
 
 
 # --- 🚩 TM MARSHALLING INFO VIEW ---
+elif page_selection == VIEW_GALA:
+    st.markdown("""<style>
+    .gs-card { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+    .gs-card .k { color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+    .gs-card .n { color: var(--text-strong); font-weight: 800; font-size: 1.05rem; margin-top: 2px; }
+    .gs-card .s { color: var(--muted); font-size: 0.82rem; margin-top: 1px; }
+    .gs-card .p { color: var(--accent-text); font-weight: 800; font-size: 1.1rem; float: right; margin-left: 8px; }
+    </style>""", unsafe_allow_html=True)
+    st.markdown("### 🏆 Gala Summary")
+    st.caption("Awards for the whole gala (every club), from the official results link. Uses World Aquatics (FINA) points: every swim a swimmer does counts.")
+    _g_df = st.session_state.get("gala_df")
+    _g_url = ""
+    if _g_df is not None and not _g_df.empty and "gala_url" in _g_df.columns and pd.notna(_g_df["gala_url"].iloc[0]): _g_url = str(_g_df["gala_url"].iloc[0]).strip()
+    _g_url = _g_url or st.session_state.get("last_url", "")
+    _gs_url = st.text_input("Results link", value=_g_url, key="gs_url", placeholder="https://...  (the same Sportsystems results link)")
+    _gs_course = st.radio("Pool length (required)", ["25m", "50m"], index=None, horizontal=True, key="gs_course")
+    _gs_host = st.text_input("Host club (left out of the visiting club award)", value=st.session_state.get("room_club") or "", key="gs_host", placeholder="e.g. Warrington W")
+    if st.button("Build gala summary", key="gs_build", use_container_width=True, type="primary"):
+        if not _gs_url.strip(): st.warning("Paste the results link first.")
+        elif _gs_course is None: st.warning("Choose the pool length first. The points depend on it.")
+        elif (_gs_course, "2026") not in WA_TABLES: st.warning("Only the 25m points table is added so far. The 50m table can be added next.")
+        else:
+            with st.spinner("⏳ Reading every results page, one moment..."):
+                try:
+                    _gs_rows, _gs_diag = read_gala_results(_gs_url.strip())
+                    st.session_state["_gala_sum"] = {"awards": build_gala_awards(_gs_rows, _gs_course, "2026", _gs_host), "rows": _gs_rows, "diag": _gs_diag, "host": _gs_host, "course": _gs_course}
+                except Exception as _ge:
+                    st.session_state.pop("_gala_sum", None)
+                    st.error(f"Couldn't read that link: {_ge}")
+    _gs = st.session_state.get("_gala_sum")
+    if _gs:
+        _aw, _gd = _gs["awards"], _gs["diag"]
+        if len(_aw["swim"]) == 0:
+            st.error("No swims with times were read from that link, so there is nothing to total. Open 'What was read' below to see what the page gave.")
+        else:
+            _sw, _cl = _aw["swimmers"], _aw["clubs"]
+            def _gs_card(kind, rows, label_cols):
+                if rows.empty:
+                    st.markdown(f"<div class='gs-card'><div class='k'>{kind}</div><div class='s'>Nobody to show.</div></div>", unsafe_allow_html=True); return
+                top = rows[rows["Points"] == rows["Points"].max()]
+                for _, r in top.iterrows():
+                    st.markdown(f"<div class='gs-card'><div class='k'>{kind}{' (tied)' if len(top) > 1 else ''}</div><span class='p'>{int(r['Points']):,} pts</span><div class='n'>{html_escape(str(r[label_cols[0]]))}</div><div class='s'>{html_escape(str(r[label_cols[1]]))}</div></div>", unsafe_allow_html=True)
+            _gs_card("Top boy", _sw[_sw["G"] == "M"].assign(Sub=lambda d: d["Club"] + " · " + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims")), ("Swimmer", "Sub"))
+            _gs_card("Top girl", _sw[_sw["G"] == "F"].assign(Sub=lambda d: d["Club"] + " · " + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims")), ("Swimmer", "Sub"))
+            _vis = _cl[~_cl["Host"]].assign(Sub=lambda d: d["Swimmers"].astype(str) + (" swimmer · " if (d["Swimmers"] == 1).all() else " swimmers · ") + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims"))
+            _gs_card("Top visiting club", _vis, ("Club", "Sub"))
+            if (_cl["Host"]).any(): st.caption("Left out of the visiting award as the host: " + ", ".join(_cl[_cl["Host"]]["Club"]))
+            elif str(_gs.get("host", "")).strip(): st.caption(f"The host club '{_gs['host']}' was not found in the results, so every club is counted as visiting.")
+            st.markdown("**All clubs**")
+            _cl_show = _cl.assign(Visiting=lambda d: d["Host"].map({True: "Host", False: "Visiting"}))[["Club", "Visiting", "Swimmers", "Swims", "Points"]]
+            st.dataframe(_cl_show, hide_index=True, use_container_width=True)
+            _tb, _tg = st.columns(2)
+            _tb.markdown("**Top 10 boys**"); _tb.dataframe(_sw[_sw["G"] == "M"].head(10)[["Swimmer", "Club", "Points"]], hide_index=True, use_container_width=True)
+            _tg.markdown("**Top 10 girls**"); _tg.dataframe(_sw[_sw["G"] == "F"].head(10)[["Swimmer", "Club", "Points"]], hide_index=True, use_container_width=True)
+            st.download_button("⬇️ Download swimmers (CSV)", _sw.rename(columns={"G": "Gender"}).to_csv(index=False).encode("utf-8"), file_name="gala_swimmers_points.csv", mime="text/csv", use_container_width=True)
+            st.download_button("⬇️ Download clubs (CSV)", _cl_show.to_csv(index=False).encode("utf-8"), file_name="gala_clubs_points.csv", mime="text/csv", use_container_width=True)
+        st.caption("Points: " + _aw["label"] + ". Whole points, rounded down. If two swimmers tie, both are shown.")
+        with st.expander("What was read", expanded=False):
+            st.write(f"Pages found: {_gd['pages']} · pages with results: {_gd['pages_with_results']} · placed swims read: {len(_gs['rows'])} · swims scored: {len(_aw['swim'])} · clubs: {_aw['clubs']['Club'].nunique() if len(_aw['clubs']) else 0}")
+            for _k, _v in _aw["left_out"].items():
+                if _v: st.write(f"Left out: {_v} swims ({_k})")
+            if len(_gs["rows"]): st.dataframe(_gs["rows"].head(8), hide_index=True, use_container_width=True)
+
 elif page_selection == VIEW_TM:
     if not df_final.empty:
         
