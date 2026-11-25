@@ -1269,8 +1269,11 @@ if st.session_state.get("room_pin"):
                 st.rerun()
 if "load_method" not in st.session_state and (_pre_nav or _gd_nav is None or _gd_nav.empty): st.session_state["load_method"] = "Upload PDF"
 # The keyword is only needed for links, pasted text and ordinary PDFs: an accepted-entries PDF has a club drop-down, and a connected room already knows its club
-_hide_kw = (st.session_state.get("load_method") == "Upload PDF" and (not st.session_state.get("pdf_up") or bool(st.session_state.get("_acc_clubs")))) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
-club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword (optional)", placeholder="e.g. Warrington", key="club_kw", help="Leave this empty and you pick your club from a list after the link or PDF is read.")
+# Links and PDFs offer a "Which club are you?" list, so the keyword is only asked for when the club names can't be read (or for pasted text)
+_hide_kw = (st.session_state.get("load_method") in ("Web Link (URL)", "Upload PDF") and not st.session_state.get("_need_kw")) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
+if st.session_state.get("_need_kw") and not _hide_kw:
+    _load_box.warning("⚠️ Couldn't find club names in that link or file. Type your club below and press Process again.")
+club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
 def _on_meet_name_change():
     """Typing a gala name (or fixing a typo) takes effect straight away and, when connected to a room, is saved for every device."""
     _n = str(st.session_state.get("meet_kw", "") or "").strip()
@@ -2049,6 +2052,7 @@ def finish_import(entries):
     for a preview instead and the room is left alone."""
     new_df, merged = merge_same_swim_events(clean_import(entries))
     new_df = new_df.drop(columns=["_Club"], errors="ignore")
+    st.session_state.pop("_need_kw", None)
     st.session_state["_import_merged"] = merged
     if _upd_mode:
         _have = {_name_key(n) for n in st.session_state["gala_df"]["Swimmer"]}
@@ -2081,6 +2085,9 @@ def import_or_offer_clubs(entries):
     for _e in entries:
         _c = str(_e.get("_Club", "") or "").strip()
         if _c: _cc.setdefault(_c, set()).add(_e["Swimmer"])
+    if not _cc:
+        st.session_state["_need_kw"] = True
+        st.rerun()
     if len(_cc) < 2: return finish_import(entries)
     st.session_state["_club_entries"] = entries
     st.session_state["_club_counts"] = {c: len(v) for c, v in _cc.items()}
@@ -2093,7 +2100,7 @@ if input_method == "Web Link (URL)":
         st.session_state["last_url"] = url_input
         st.session_state["_acc_club"] = None
         st.session_state.pop("_club_entries", None)
-        with st.spinner("Processing..."):
+        with _load_box, st.spinner("⏳ Reading the link, one moment... your clubs will appear below."):
             try:
                 visited = set([url_input])
                 pages = [url_input]
@@ -2165,7 +2172,7 @@ elif input_method == "Upload PDF":
                 _load_box.warning("⚠️ Nothing was found for that club.")
     elif up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
     if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
-        with st.spinner("Processing..."):
+        with _load_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
             st.session_state["_acc_club"] = None
             st.session_state.pop("_club_entries", None)
             empty_files = []
