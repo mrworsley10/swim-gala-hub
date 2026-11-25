@@ -1270,7 +1270,7 @@ if st.session_state.get("room_pin"):
 if "load_method" not in st.session_state and (_pre_nav or _gd_nav is None or _gd_nav.empty): st.session_state["load_method"] = "Upload PDF"
 # The keyword is only needed for links, pasted text and ordinary PDFs: an accepted-entries PDF has a club drop-down, and a connected room already knows its club
 _hide_kw = (st.session_state.get("load_method") == "Upload PDF" and (not st.session_state.get("pdf_up") or bool(st.session_state.get("_acc_clubs")))) or bool(st.session_state.get("room_pin") and st.session_state.get("room_club"))
-club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword", placeholder="e.g. Warrington", key="club_kw")
+club_filter = "" if _hide_kw else _load_box.text_input("Club Keyword (optional)", placeholder="e.g. Warrington", key="club_kw", help="Leave this empty and you pick your club from a list after the link or PDF is read.")
 def _on_meet_name_change():
     """Typing a gala name (or fixing a typo) takes effect straight away and, when connected to a room, is saved for every device."""
     _n = str(st.session_state.get("meet_kw", "") or "").strip()
@@ -1391,16 +1391,21 @@ def parse_html_soup(soup, club_keyword):
                         entry_time = val
                         break
                     if target_keyword and target_keyword.lower() in val.lower(): break
-                name, age = "", ""
+                name, age, name_i = "", "", 0
                 for i in range(1, len(cells)):
                     val = cells[i].strip()
                     if not val: continue
                     if not name and is_valid_swimmer_name(val):
                         if target_keyword and target_keyword.lower() in val.lower(): continue
-                        name = val.title()
+                        name = val.title(); name_i = i
                     elif name and not age and val.isdigit() and 7 <= int(val) <= 99: age = val
+                club = ""
+                for j in range(name_i + 1, len(cells)) if name else []:
+                    v = cells[j].strip()
+                    if not v or v.isdigit() or re.match(r"^[\d:\.]+$", v) or v.upper() in ("NT", "S/T", "NONE", "N/A"): continue
+                    club = v; break
                 if name and lane_str.isdigit():
-                    entries.append({"Session": infer_session_number(current_event, current_session), "Swimmer": name, "Age": age, "Event": current_event, "Heat": int(current_heat) if current_heat.isdigit() else current_heat, "Lane": int(lane_str), "Entry Time": entry_time, "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+                    entries.append({"_Club": club, "Session": infer_session_number(current_event, current_session), "Swimmer": name, "Age": age, "Event": current_event, "Heat": int(current_heat) if current_heat.isdigit() else current_heat, "Lane": int(lane_str), "Entry Time": entry_time, "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     return entries
 
 def parse_text_lines(lines, club_keyword):
@@ -1466,7 +1471,7 @@ def parse_meet_centre_lines(lines, club_keyword):
         if heat: current_heat = heat
         if kw and kw not in club.lower(): continue
         if not is_valid_swimmer_name(name): continue
-        entries.append({"Session": infer_session_number(current_event, current_session), "Swimmer": name.strip().title(), "Age": age, "Event": current_event, "Heat": int(current_heat), "Lane": int(lane), "Entry Time": entry if entry else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+        entries.append({"_Club": club.strip(), "Session": infer_session_number(current_event, current_session), "Swimmer": name.strip().title(), "Age": age, "Event": current_event, "Heat": int(current_heat), "Lane": int(lane), "Entry Time": entry if entry else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     return entries
 
 # --- ACCEPTED ENTRIES (sent to clubs before the gala) ---
@@ -2043,6 +2048,7 @@ def finish_import(entries):
     """End of every import. Normally the new gala replaces the one on screen; with 'Add to the connected room' ticked it is held
     for a preview instead and the room is left alone."""
     new_df, merged = merge_same_swim_events(clean_import(entries))
+    new_df = new_df.drop(columns=["_Club"], errors="ignore")
     st.session_state["_import_merged"] = merged
     if _upd_mode:
         _have = {_name_key(n) for n in st.session_state["gala_df"]["Swimmer"]}
@@ -2068,12 +2074,25 @@ def finish_import(entries):
         st.session_state["room_pin"] = None
     st.rerun()
 
+def import_or_offer_clubs(entries):
+    """With no club keyword typed, a link or PDF that names the clubs offers a 'Which club are you?' list instead of loading everyone."""
+    if (club_filter or "").strip() or _upd_mode or st.session_state.get("room_pin"): return finish_import(entries)
+    _cc = {}
+    for _e in entries:
+        _c = str(_e.get("_Club", "") or "").strip()
+        if _c: _cc.setdefault(_c, set()).add(_e["Swimmer"])
+    if len(_cc) < 2: return finish_import(entries)
+    st.session_state["_club_entries"] = entries
+    st.session_state["_club_counts"] = {c: len(v) for c, v in _cc.items()}
+    st.rerun()
+
 parsed_entries = []
 if input_method == "Web Link (URL)":
     url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
     if url_input and _load_box.button("Process URL"):
         st.session_state["last_url"] = url_input
         st.session_state["_acc_club"] = None
+        st.session_state.pop("_club_entries", None)
         with st.spinner("Processing..."):
             try:
                 visited = set([url_input])
@@ -2104,7 +2123,7 @@ if input_method == "Web Link (URL)":
                     except: continue
                 
                 if parsed_entries:
-                    finish_import(parsed_entries)
+                    import_or_offer_clubs(parsed_entries)
                 else:
                     _load_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
             except Exception as e: _load_box.error(f"Error: {e}")
@@ -2148,6 +2167,7 @@ elif input_method == "Upload PDF":
     if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with st.spinner("Processing..."):
             st.session_state["_acc_club"] = None
+            st.session_state.pop("_club_entries", None)
             empty_files = []
             st.session_state.pop("_pdf_empty_files", None)
             for _f in up:
@@ -2162,7 +2182,7 @@ elif input_method == "Upload PDF":
 
             if parsed_entries: 
                 if empty_files: st.session_state["_pdf_empty_files"] = empty_files
-                finish_import(parsed_entries)
+                import_or_offer_clubs(parsed_entries)
             else:
                 if st.session_state.pop("_acc_need_club", False):
                     _load_box.warning("⚠️ This is an accepted-entries list covering many clubs. Type your Club Keyword first, exactly as your club is written in the list (e.g. Warrington W), then press the button again.")
@@ -2182,6 +2202,25 @@ elif input_method == "Paste Text":
                 _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
 if _upd_view: _render_update_panel()
+
+_ce = st.session_state.get("_club_entries")
+if _ce:
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### Which club are you?")
+        _cc = st.session_state.get("_club_counts") or {}
+        _clab = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in sorted(_cc.items(), key=lambda kv: kv[0].lower())}
+        _clab["Everyone (all clubs)"] = None
+        _cpick = st.selectbox("Club", list(_clab), index=None, placeholder="Choose your club", key="url_club_pick", label_visibility="collapsed")
+        if st.button("Load this club", disabled=_cpick is None, key="url_club_load", use_container_width=True, type="primary"):
+            _chosen = _clab[_cpick]
+            _sel = [dict(e) for e in _ce if _chosen is None or str(e.get("_Club", "")).strip() == _chosen]
+            st.session_state.pop("_club_entries", None)
+            st.session_state["_acc_club"] = _chosen
+            finish_import(_sel)
+        if st.button("Cancel", key="url_club_cancel", use_container_width=True):
+            st.session_state.pop("_club_entries", None)
+            st.rerun()
 
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
