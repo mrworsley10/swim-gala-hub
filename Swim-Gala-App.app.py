@@ -3582,7 +3582,7 @@ elif page_selection == VIEW_TM:
                     st.button("Show or hide the list for the officials", key="rcbtn_offbanner", on_click=_toggle_off, use_container_width=True)
                 if _off_show:
                     with keyed_container("off_list"):
-                        st.caption("Tap a swimmer once the officials have been told. Tap again to undo.")
+                        st.caption("Tap a swimmer once the officials have been told. Tap again to undo. Someone turned up after all? Open the roll call list and tap them under Withdrawn.")
                         for _i, (_, _r) in enumerate(_gone.sort_values(["Officials Told", "Swimmer"]).iterrows()):
                             _nm = _r["Swimmer"]
                             with keyed_container(f"rccard_off_{_i}"):
@@ -3609,20 +3609,20 @@ elif page_selection == VIEW_TM:
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
             
-                if not missing_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
-                    _miss = list(missing_df.iterrows())
-                    if _att_ok: st.caption("Tap a swimmer to check them in or mark them withdrawn.")
-                    roll_grid("ci_grid", "in", _miss, active_session, _swc, _pick_ci if _att_ok else check_in_swimmer)
-
                 _wd_df = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])] if _att_ok else _att_df.iloc[0:0]
                 if not _wd_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · tap to undo</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · turned up? tap to bring back</span></div>", unsafe_allow_html=True)
                     for _i, (_, _r) in enumerate(_wd_df.iterrows()):
                         _nm = _r["Swimmer"]
                         with keyed_container(f"rccard_att_{_i}"):
                             st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
                             st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
+
+                if not missing_df.empty:
+                    st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
+                    _miss = list(missing_df.iterrows())
+                    if _att_ok: st.caption("Tap a swimmer to check them in or mark them withdrawn.")
+                    roll_grid("ci_grid", "in", _miss, active_session, _swc, _pick_ci if _att_ok else check_in_swimmer)
 
                 if _away_map:
                     st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
