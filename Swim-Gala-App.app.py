@@ -2829,10 +2829,10 @@ def wa_event_key(title):
     """'Event 402 Female 09 Yrs/Over 200m IM' -> '200 IM'. None for relays and anything that is not a standard individual event."""
     t = str(title).lower()
     if "relay" in t or re.search(r"\d\s*x\s*\d", t): return None
-    m = re.search(r"(\d{2,4})\s*m?(?:etre|eter)?s?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\.?\s*medley|individual\s+medley|medley|im)\b", t)
+    m = re.search(r"(\d{2,4})\s*m?(?:etre|eter)?s?\s+(free\w*|back\w*|breast\w*|fly|butter\w*|ind\.?\s*medley|individual\s+medley|medl\w*|im)\b", t)
     if not m: return None
     stroke = m.group(2)
-    stroke = "Free" if stroke.startswith("free") else "Back" if stroke.startswith("back") else "Breast" if stroke.startswith("breast") else "Fly" if stroke in ("fly", "butterfly") else "IM"
+    stroke = "Free" if stroke.startswith("free") else "Back" if stroke.startswith("back") else "Breast" if stroke.startswith("breast") else "Fly" if (stroke == "fly" or stroke.startswith("butter")) else "IM"
     return f"{m.group(1)} {stroke}"
 
 def wa_gender(title):
@@ -2869,7 +2869,7 @@ def _read_results_page(link, headers):
             if not (_GALA_ROW.match(row_text) and _GALA_TIME.search(row_text)):   # a heading line, not a swimmer row
                 if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low): recent = (recent + [row_text])[-3:]
                 _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
-                _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\w*\.?\s*medley|medley|im)\b", row_text, re.IGNORECASE)
+                _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butter\w*|ind\w*\.?\s*medley|medl\w*|im)\b", row_text, re.IGNORECASE)
                 if _me: gender = ""
                 if _me: evt_no, is_results = _me.group(1), False
                 if _ms: stroke, is_results = _ms.group(0), False
