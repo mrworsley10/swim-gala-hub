@@ -2892,7 +2892,7 @@ def build_gala_awards(res_df, course, season, host=""):
     d = res_df.copy()
     if d.empty:
         _e = pd.DataFrame()
-        return {"swim": _e, "swimmers": _e, "clubs": _e, "left_out": {}, "label": table["label"]}
+        return {"swim": _e, "swimmers": _e, "clubs": _e, "left_out": {}, "label": table["label"], "medal_swimmers": _e, "medal_clubs": _e}
     d["Key"], d["G"], d["Secs"] = d["Event"].map(wa_event_key), d["Event"].map(wa_gender), d["Time"].map(wa_time_seconds)
     left = {"relays or events without a points table": int(d["Key"].isna().sum()), "event with no men/women in its title": int((d["Key"].notna() & d["G"].isna()).sum()),
             "no readable time": int((d["Key"].notna() & d["G"].notna() & d["Secs"].isna()).sum())}
@@ -2904,8 +2904,19 @@ def build_gala_awards(res_df, course, season, host=""):
     sw = v.groupby(["Swimmer", "Club", "G"]).agg(Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
     cl = v.groupby("Club").agg(Swimmers=("Swimmer", "nunique"), Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
     hk = str(host or "").strip().lower()
-    cl["Host"] = [bool(hk) and (hk in str(c).lower() or str(c).lower() in hk) for c in cl["Club"]]
-    return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"]}
+    _is_host = lambda c: bool(hk) and (hk in str(c).lower() or str(c).lower() in hk)
+    cl["Host"] = [_is_host(c) for c in cl["Club"]]
+    # Medal version: gold 3, silver 2, bronze 1 (individual events only; the place is the place in each age group's results)
+    m = d[d["Key"].notna() & d["G"].notna() & d["Place"].between(1, 3)].copy()
+    m["Gold"], m["Silver"], m["Bronze"] = (m["Place"] == 1).astype(int), (m["Place"] == 2).astype(int), (m["Place"] == 3).astype(int)
+    msw = m.groupby(["Swimmer", "Club", "G"]).agg(Gold=("Gold", "sum"), Silver=("Silver", "sum"), Bronze=("Bronze", "sum")).reset_index()
+    msw["Swims"], msw["Points"] = msw["Gold"] + msw["Silver"] + msw["Bronze"], msw["Gold"] * 3 + msw["Silver"] * 2 + msw["Bronze"]
+    msw = msw.sort_values(["Points", "Gold", "Silver"], ascending=False).reset_index(drop=True)
+    mcl = d.groupby("Club").size().reset_index()[["Club"]].merge(msw.groupby("Club").agg(Swimmers=("Swimmer", "nunique"), Swims=("Swims", "sum"), Gold=("Gold", "sum"), Silver=("Silver", "sum"), Bronze=("Bronze", "sum"), Points=("Points", "sum")).reset_index(), on="Club", how="left").fillna(0)
+    for _c in ["Swimmers", "Swims", "Gold", "Silver", "Bronze", "Points"]: mcl[_c] = mcl[_c].astype(int)
+    mcl = mcl.sort_values(["Points", "Gold", "Silver"], ascending=False).reset_index(drop=True)
+    mcl["Host"] = [_is_host(c) for c in mcl["Club"]]
+    return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"], "medal_swimmers": msw, "medal_clubs": mcl}
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
@@ -3562,28 +3573,40 @@ elif page_selection == VIEW_GALA:
         if len(_aw["swim"]) == 0:
             st.error("No swims with times were read from that link, so there is nothing to total. Open 'What was read' below and send me a screenshot.")
         else:
-            _sw, _cl = _aw["swimmers"], _aw["clubs"]
-            def _gs_card(kind, rows, label_cols):
-                if rows.empty:
-                    st.markdown(f"<div class='gs-card'><div class='k'>{kind}</div><div class='s'>Nobody to show.</div></div>", unsafe_allow_html=True); return
-                top = rows[rows["Points"] == rows["Points"].max()]
-                for _, r in top.iterrows():
-                    st.markdown(f"<div class='gs-card'><div class='k'>{kind}{' (tied)' if len(top) > 1 else ''}</div><span class='p'>{int(r['Points']):,} pts</span><div class='n'>{html_escape(str(r[label_cols[0]]))}</div><div class='s'>{html_escape(str(r[label_cols[1]]))}</div></div>", unsafe_allow_html=True)
-            _gs_card("Top boy", _sw[_sw["G"] == "M"].assign(Sub=lambda d: d["Club"] + " · " + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims")), ("Swimmer", "Sub"))
-            _gs_card("Top girl", _sw[_sw["G"] == "F"].assign(Sub=lambda d: d["Club"] + " · " + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims")), ("Swimmer", "Sub"))
-            _vis = _cl[~_cl["Host"]].assign(Sub=lambda d: d["Swimmers"].astype(str) + (" swimmer · " if (d["Swimmers"] == 1).all() else " swimmers · ") + d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims"))
-            _gs_card("Top visiting club", _vis, ("Club", "Sub"))
-            if (_cl["Host"]).any(): st.caption("Left out of the visiting award as the host: " + ", ".join(_cl[_cl["Host"]]["Club"]))
-            elif str(_gs.get("host", "")).strip(): st.caption(f"The host club '{_gs['host']}' was not found in the results, so every club is counted as visiting.")
-            st.markdown("**All clubs**")
-            _cl_show = _cl.assign(Visiting=lambda d: d["Host"].map({True: "Host", False: "Visiting"}))[["Club", "Visiting", "Swimmers", "Swims", "Points"]]
-            st.dataframe(_cl_show, hide_index=True, use_container_width=True)
-            _tb, _tg = st.columns(2)
-            _tb.markdown("**Top 10 boys**"); _tb.dataframe(_sw[_sw["G"] == "M"].head(10)[["Swimmer", "Club", "Points"]], hide_index=True, use_container_width=True)
-            _tg.markdown("**Top 10 girls**"); _tg.dataframe(_sw[_sw["G"] == "F"].head(10)[["Swimmer", "Club", "Points"]], hide_index=True, use_container_width=True)
-            st.download_button("⬇️ Download swimmers (CSV)", _sw.rename(columns={"G": "Gender"}).to_csv(index=False).encode("utf-8"), file_name="gala_swimmers_points.csv", mime="text/csv", use_container_width=True)
-            st.download_button("⬇️ Download clubs (CSV)", _cl_show.to_csv(index=False).encode("utf-8"), file_name="gala_clubs_points.csv", mime="text/csv", use_container_width=True)
-        st.caption("Points: " + _aw["label"] + ". Whole points, rounded down. If two swimmers tie, both are shown.")
+            def _gs_show(_sw, _cl, noun, key, medals=False):
+                def _gs_card(kind, rows, label_cols):
+                    if rows.empty or rows["Points"].max() == 0:
+                        st.markdown(f"<div class='gs-card'><div class='k'>{kind}</div><div class='s'>Nobody to show.</div></div>", unsafe_allow_html=True); return
+                    top = rows[rows["Points"] == rows["Points"].max()]
+                    for _, r in top.iterrows():
+                        st.markdown(f"<div class='gs-card'><div class='k'>{kind}{' (tied)' if len(top) > 1 else ''}</div><span class='p'>{int(r['Points']):,} pts</span><div class='n'>{html_escape(str(r[label_cols[0]]))}</div><div class='s'>{html_escape(str(r[label_cols[1]]))}</div></div>", unsafe_allow_html=True)
+                def _sub(d):
+                    n = d["Swims"].astype(str) + " " + noun + d["Swims"].map(lambda x: "" if x == 1 else "s")
+                    return d["Club"] + " · " + (d["Gold"].astype(str) + "🥇 " + d["Silver"].astype(str) + "🥈 " + d["Bronze"].astype(str) + "🥉" if medals else n)
+                _gs_card("Top boy", _sw[_sw["G"] == "M"].assign(Sub=_sub), ("Swimmer", "Sub"))
+                _gs_card("Top girl", _sw[_sw["G"] == "F"].assign(Sub=_sub), ("Swimmer", "Sub"))
+                _vis = _cl[~_cl["Host"]].assign(Sub=lambda d: d["Swimmers"].astype(str) + (" swimmer · " if (d["Swimmers"] == 1).all() else " swimmers · ") + (d["Gold"].astype(str) + "🥇 " + d["Silver"].astype(str) + "🥈 " + d["Bronze"].astype(str) + "🥉" if medals else d["Swims"].astype(str) + (" swim" if (d["Swims"] == 1).all() else " swims")))
+                _gs_card("Top visiting club", _vis, ("Club", "Sub"))
+                if (_cl["Host"]).any(): st.caption("Left out of the visiting award as the host: " + ", ".join(_cl[_cl["Host"]]["Club"]))
+                elif str(_gs.get("host", "")).strip(): st.caption(f"The host club '{_gs['host']}' was not found in the results, so every club is counted as visiting.")
+                st.markdown("**All clubs**")
+                _cols = ["Club", "Visiting", "Swimmers", "Swims"] + (["Gold", "Silver", "Bronze"] if medals else []) + ["Points"]
+                _cl_show = _cl.assign(Visiting=lambda d: d["Host"].map({True: "Host", False: "Visiting"}))[_cols]
+                if medals: _cl_show = _cl_show.rename(columns={"Swims": "Medals"})
+                st.dataframe(_cl_show, hide_index=True, use_container_width=True)
+                _tb, _tg = st.columns(2)
+                _t10 = ["Swimmer", "Club"] + (["Gold", "Silver", "Bronze"] if medals else []) + ["Points"]
+                _tb.markdown("**Top 10 boys**"); _tb.dataframe(_sw[_sw["G"] == "M"].head(10)[_t10], hide_index=True, use_container_width=True)
+                _tg.markdown("**Top 10 girls**"); _tg.dataframe(_sw[_sw["G"] == "F"].head(10)[_t10], hide_index=True, use_container_width=True)
+                st.download_button("⬇️ Download swimmers (CSV)", _sw.rename(columns={"G": "Gender"}).to_csv(index=False).encode("utf-8"), file_name=f"gala_swimmers_{key}.csv", mime="text/csv", use_container_width=True, key=f"dl_sw_{key}")
+                st.download_button("⬇️ Download clubs (CSV)", _cl_show.to_csv(index=False).encode("utf-8"), file_name=f"gala_clubs_{key}.csv", mime="text/csv", use_container_width=True, key=f"dl_cl_{key}")
+            _tab_wa, _tab_med = st.tabs(["World Aquatics points", "Medals (3-2-1)"])
+            with _tab_wa:
+                _gs_show(_aw["swimmers"], _aw["clubs"], "swim", "points")
+                st.caption("Points: " + _aw["label"] + ". Whole points, rounded down. Every swim counts. If two swimmers tie, both are shown.")
+            with _tab_med:
+                _gs_show(_aw["medal_swimmers"], _aw["medal_clubs"], "medal", "medals", medals=True)
+                st.caption("Medals: gold 3, silver 2, bronze 1, from the places in each age group's results. Individual events only (relays left out). If two swimmers tie, both are shown.")
         with st.expander("What was read", expanded=False):
             st.write(f"Pages found: {_gd['pages']} · pages with results: {_gd['pages_with_results']} · placed swims read: {len(_gs['rows'])} · swims scored: {len(_aw['swim'])} · clubs: {_aw['clubs']['Club'].nunique() if len(_aw['clubs']) else 0}")
             for _k, _v in _aw["left_out"].items():
