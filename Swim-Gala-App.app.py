@@ -2115,12 +2115,13 @@ elif input_method == "Upload PDF":
         if st.session_state.get("_acc_key") != _k0:
             st.session_state["_acc_key"], st.session_state["_acc_clubs"], st.session_state["_acc_lines"] = _k0, None, None
             try:
-                _f0.seek(0)
-                with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
-                _f0.seek(0)
-                if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
-                    st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
-                    st.session_state["_acc_just_found"] = True
+                with st.spinner("⏳ Reading the PDF, one moment... your clubs will appear here."):
+                    _f0.seek(0)
+                    with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
+                    _f0.seek(0)
+                    if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
+                        st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
+                        st.session_state["_acc_just_found"] = True
             except Exception:
                 pass
         _acc = st.session_state.get("_acc_clubs") or None
