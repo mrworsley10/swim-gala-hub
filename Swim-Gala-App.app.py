@@ -1378,6 +1378,10 @@ def _on_meet_name_change():
 if st.session_state.get("room_pin") and not st.session_state.get("meet_kw") and st.session_state.get("meet_name") not in (None, "", "Swim Gala Live"):
     st.session_state["meet_kw"] = st.session_state["meet_name"]
 _load_box.text_input("Gala name (optional)", placeholder="Filled in from a link. Type it for PDFs.", key="meet_kw", on_change=_on_meet_name_change, help="Shown at the top of the app on every device. A SportSystems link fills this in for you; type it yourself when loading PDFs. Fix a typo here any time and it saves for everyone.")
+if st.session_state.get("room_pin") and str(st.session_state.get("meet_kw", "") or "").strip() and str(st.session_state.get("meet_kw", "")).strip() != st.session_state.get("meet_name"):
+    if _load_box.button("💾 Save gala name", key="save_meet", use_container_width=True, type="primary"):
+        _on_meet_name_change()
+        st.rerun()
 if st.session_state.get("_meet_msg"): _load_box.caption(st.session_state["_meet_msg"])
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
@@ -1418,6 +1422,12 @@ def fetch_url_content(url):
     return response
 
 _GENERIC_MEET_WORDS = ("sportsystems", "results service", "live results", "services", "start list", "session", "heat", "pdf", "results", "welcome", "index", "menu", "untitled")
+
+def acc_meet_name(lines):
+    """The gala's name from an accepted-entries PDF: the heading above the 'Report generated' line on each page."""
+    for _i in range(len(lines) - 1):
+        if str(lines[_i + 1]).strip().lower().startswith("report generated") and str(lines[_i]).strip(): return str(lines[_i]).strip()
+    return ""
 
 def _good_meet_name(txt):
     t = re.sub(r"\s+", " ", str(txt or "")).strip()
@@ -2262,6 +2272,8 @@ elif input_method == "Upload PDF":
             _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
             if _acc_entries:
                 st.session_state["_acc_club"] = _chosen
+                _t = acc_meet_name(st.session_state.get("_acc_lines") or [])
+                if _t and not st.session_state.get("room_pin") and not str(st.session_state.get("meet_kw", "") or "").strip(): st.session_state["meet_name"] = _t
                 finish_import(_acc_entries)
             else:
                 _load_box.warning("⚠️ Nothing was found for that club.")
