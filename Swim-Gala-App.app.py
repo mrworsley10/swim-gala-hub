@@ -3523,7 +3523,13 @@ elif page_selection == VIEW_GALA:
     _g_url = ""
     if _g_df is not None and not _g_df.empty and "gala_url" in _g_df.columns and pd.notna(_g_df["gala_url"].iloc[0]): _g_url = str(_g_df["gala_url"].iloc[0]).strip()
     _g_url = _g_url or st.session_state.get("last_url", "")
-    _gs_url = st.text_input("Results link", value=_g_url, key="gs_url", placeholder="https://...  (the same Sportsystems results link)")
+    _gs_url = _g_url
+    if _g_url:
+        st.caption("Using the gala link already saved in this room. Nothing to paste.")
+        if st.checkbox("Use a different link", key="gs_other"):
+            _gs_url = st.text_input("Results link", value=_g_url, key="gs_url", placeholder="https://...")
+    else:
+        _gs_url = st.text_input("Results link", value="", key="gs_url", placeholder="https://...  (the same Sportsystems link; no room is open, so it is needed here)")
     _gs_course = st.radio("Pool length (required)", ["25m", "50m"], index=None, horizontal=True, key="gs_course")
     _gs_host = st.text_input("Host club (left out of the visiting club award)", value=st.session_state.get("room_club") or "", key="gs_host", placeholder="e.g. Warrington W")
     if st.button("Build gala summary", key="gs_build", use_container_width=True, type="primary"):
