@@ -2831,18 +2831,26 @@ _GALA_ROW = re.compile(r"^\s*(\d+)\.?\s+(?:\d+\s+)?([A-Za-z\-\'\s]+?)\s+(\d{1,2}
 
 def _read_results_page(link, headers):
     """Every placed swim on one results page (all clubs): event, place, name, age, club, time. Same page layout the medal fetch reads."""
-    rows, evt_title, is_results, saw_header = [], "", False, False
+    rows, evt_no, stroke, gender, is_results, saw_header = [], "", "", "", False, False
     try:
         psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, "html.parser")
     except Exception:
-        return rows, False
+        return rows, False, []
+    page_lines = [" ".join(l.split())[:140] for l in psoup.get_text(separator="\n").split("\n") if l.strip()][:30]
     for elem in psoup.find_all(["tr", "pre", "p", "div", "h1", "h2", "h3", "h4"]):
         lines = [" ".join(td.get_text(strip=True) for td in elem.find_all(["td", "th"]))] if elem.name == "tr" else elem.get_text(separator="\n").split("\n")
         for row_text in lines:
             row_text = row_text.strip()
             if not row_text: continue
-            if re.search(r"Event\s+\d+", row_text, re.IGNORECASE) and len(row_text) < 200: evt_title, is_results = row_text, False
             low = row_text.lower()
+            if not _GALA_ROW.match(row_text) and len(row_text) < 250:   # a heading line, not a swimmer row
+                _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
+                _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butterfly|ind\w*\.?\s*medley|medley|im)\b", row_text, re.IGNORECASE)
+                if _me: gender = ""
+                if _me: evt_no, is_results = _me.group(1), False
+                if _ms: stroke, is_results = _ms.group(0), False
+                _mg = wa_gender(row_text)
+                if _mg: gender = {"M": "Male", "F": "Female"}[_mg]
             if not _GALA_TIME.search(row_text):   # a heading row has no time, so a swimmer called Lane or Place is not mistaken for one
                 if re.search(r"\b(place|pos|position|rank)\b", low): is_results = True; saw_header = True; continue
                 if re.search(r"\blane\b", low): is_results = False; continue
@@ -2853,8 +2861,8 @@ def _read_results_page(link, headers):
             mt = _GALA_TIME.search(rest)
             if not mt: continue
             club = re.sub(r"\s+", " ", rest[:mt.start()]).strip(" -")
-            rows.append({"Event": evt_title, "Place": int(m.group(1)), "Swimmer": re.sub(r"\s+", " ", m.group(2)).strip(), "Age": m.group(3), "Club": club, "Time": mt.group(1)})
-    return rows, saw_header
+            rows.append({"Event": f"Event {evt_no} {gender} {stroke}".replace("  ", " ").strip(), "Place": int(m.group(1)), "Swimmer": re.sub(r"\s+", " ", m.group(2)).strip(), "Age": m.group(3), "Club": club, "Time": mt.group(1)})
+    return rows, saw_header, page_lines
 
 def read_gala_results(gala_url):
     """Read the whole results site for the gala (every club). Returns (DataFrame, diagnostics dict)."""
@@ -2872,17 +2880,11 @@ def read_gala_results(gala_url):
             except Exception: continue
     pages = sorted(set(links))
     with ThreadPoolExecutor(max_workers=8) as ex: got = list(ex.map(lambda l: _read_results_page(l, headers), pages))
-    allrows = [r for rows, _ in got for r in rows]
+    allrows = [r for rows, _, _ in got for r in rows]
     df = pd.DataFrame(allrows, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time"])
     df = df.drop_duplicates(subset=["Event", "Swimmer", "Club", "Time"]).reset_index(drop=True)
-    sample = []
-    try:
-        _src = pages[0] if pages else gala_url
-        _t = BeautifulSoup(requests.get(_src, headers=headers, verify=False, timeout=8).text, "html.parser")
-        sample = [" ".join(l.split())[:140] for l in _t.get_text(separator="\n").split("\n") if l.strip()][:25]
-        sample.insert(0, "(page: " + _src + ")")
-    except Exception: pass
-    return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h in got if h), "sample": sample, "start_page_links": len(links)}
+    sample = next((pl for _, h, pl in got if h), [])
+    return df, {"pages": len(pages), "pages_with_results": sum(1 for _, h, _ in got if h), "sample": sample, "start_page_links": len(links)}
 
 def build_gala_awards(res_df, course, season, host=""):
     """Points per swim -> per swimmer and per club. Returns a dict (tables + counts of swims left out)."""
@@ -3587,7 +3589,7 @@ elif page_selection == VIEW_GALA:
             for _k, _v in _aw["left_out"].items():
                 if _v: st.write(f"Left out: {_v} swims ({_k})")
             if len(_gs["rows"]): st.dataframe(_gs["rows"].head(8), hide_index=True, use_container_width=True)
-            if not len(_gs["rows"]) and _gd.get("sample"): st.code("\n".join(_gd["sample"]))
+            if _gd.get("sample") and (not len(_gs["rows"]) or len(_aw["swim"]) == 0): st.code("\n".join(_gd["sample"]))
 
 elif page_selection == VIEW_TM:
     if not df_final.empty:
