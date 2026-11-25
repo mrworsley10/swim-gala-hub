@@ -710,6 +710,29 @@ def load_room_meet(pin):
     except Exception: pass
     return ""
 
+def save_gala_summary(pin, rows, host, course):
+    """Keep the last Gala Summary read with the room (just the swims read; the totals are worked out again on load).
+    Needs the optional gala_settings.gala_summary column; without it this quietly returns False."""
+    import json
+    try:
+        payload = json.dumps({"cols": list(rows.columns), "rows": rows.values.tolist(), "host": str(host or ""), "course": str(course), "built": datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")}, separators=(",", ":"))
+        _ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
+        if _ex.data: supabase.table("gala_settings").update({"gala_summary": payload}).eq("room_pin", str(pin)).execute()
+        else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "gala_summary": payload}).execute()
+        return True
+    except Exception:
+        return False
+
+def load_gala_summary(pin):
+    import json
+    try:
+        r = supabase.table("gala_settings").select("gala_summary").eq("room_pin", str(pin)).execute()
+        if r.data and r.data[0].get("gala_summary"):
+            d = json.loads(r.data[0]["gala_summary"])
+            return pd.DataFrame(d["rows"], columns=d["cols"]), d.get("host", ""), d.get("course", "25m"), d.get("built", "")
+    except Exception: pass
+    return None
+
 def load_room_club(pin):
     try:
         r = supabase.table("gala_settings").select("club_keyword").eq("room_pin", str(pin)).execute()
@@ -3563,13 +3586,23 @@ elif page_selection == VIEW_GALA:
             with st.spinner("⏳ Reading every results page, one moment..."):
                 try:
                     _gs_rows, _gs_diag = read_gala_results(_gs_url.strip())
-                    st.session_state["_gala_sum"] = {"awards": build_gala_awards(_gs_rows, _gs_course, "2026", _gs_host), "rows": _gs_rows, "diag": _gs_diag, "host": _gs_host, "course": _gs_course}
+                    _built = {"awards": build_gala_awards(_gs_rows, _gs_course, "2026", _gs_host), "rows": _gs_rows, "diag": _gs_diag, "host": _gs_host, "course": _gs_course}
+                    if st.session_state.get("room_pin") and len(_gs_rows):
+                        _built["note"] = "Saved to this room, so it shows on any device." if save_gala_summary(st.session_state["room_pin"], _gs_rows, _gs_host, _gs_course) else "Could not save to the room (the database column has not been added yet), so it is only on this device."
+                    st.session_state["_gala_sum"] = _built
                 except Exception as _ge:
                     st.session_state.pop("_gala_sum", None)
                     st.error(f"Couldn't read that link: {_ge}")
+    _gs_pin = st.session_state.get("room_pin")
+    if _gs_pin and "_gala_sum" not in st.session_state and not st.session_state.get("_gs_tried_load"):
+        st.session_state["_gs_tried_load"] = True
+        _saved = load_gala_summary(_gs_pin)
+        if _saved is not None and not _saved[0].empty:
+            st.session_state["_gala_sum"] = {"awards": build_gala_awards(_saved[0], _saved[2], "2026", _saved[1]), "rows": _saved[0], "diag": {"pages": "saved copy", "pages_with_results": "saved copy"}, "host": _saved[1], "course": _saved[2], "note": f"Showing the copy saved in this room (built {_saved[3]}). Press Build gala summary to read the results again."}
     _gs = st.session_state.get("_gala_sum")
     if _gs:
         _aw, _gd = _gs["awards"], _gs["diag"]
+        if _gs.get("note"): st.caption(_gs["note"])
         if len(_aw["swim"]) == 0:
             st.error("No swims with times were read from that link, so there is nothing to total. Open 'What was read' below and send me a screenshot.")
         else:
