@@ -2897,7 +2897,7 @@ def build_gala_awards(res_df, course, season, host=""):
     v = d[d["Key"].notna() & d["G"].notna() & d["Secs"].notna() & (d["Secs"] > 0)].copy()
     _ok = [k in table[g] for k, g in zip(v["Key"], v["G"])]
     left["event distance or stroke not in the points table"] = int(len(v) - sum(_ok))
-    v = v[_ok]
+    v = v.loc[pd.Series(_ok, index=v.index, dtype=bool)]
     v["Points"] = [wa_points(table[g][k], t) for k, g, t in zip(v["Key"], v["G"], v["Secs"])]
     sw = v.groupby(["Swimmer", "Club", "G"]).agg(Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
     cl = v.groupby("Club").agg(Swimmers=("Swimmer", "nunique"), Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
