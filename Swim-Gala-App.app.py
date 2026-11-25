@@ -1188,8 +1188,11 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 _pa0 = st.session_state.get("pending_add")
 _upd_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and pd.to_numeric(_pa0["Heat"], errors="coerce").notna().any())
-if _upd_view:
-    with st.sidebar.expander("🔄 Update this room with the start lists", expanded=True):
+def _render_update_panel():
+    """The start-list summary sits inside the Load box, right under the Process button, so it is seen straight away."""
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### 🔄 Update this room with the start lists")
         _room_now = fetch_room(st.session_state["room_pin"])
         _pl = plan_update(_room_now, _pa0)
         _nup, _nadd, _miss = len(_pl["updates"]), len(_pl["to_add"]), _pl["missing"]
@@ -1206,11 +1209,12 @@ if _upd_view:
                 _left = _miss[~_att.isin(["withdrawn", "noshow"])]
                 if len(_out): st.caption(f"{_out['Swimmer'].nunique()} withdrawn / no-show swimmers are not in the start lists. That is expected. They stay on your Tell the officials list.")
                 if len(_left):
-                    _nm = sorted(_left["Swimmer"].astype(str).unique())
-                    st.warning(f"{len(_nm)} swimmers not marked as withdrawn are missing from the start lists, so they have no heat yet: " + ", ".join(_nm[:12]) + (f" and {len(_nm) - 12} more" if len(_nm) > 12 else "") + ". Check with the officials.")
+                    _sess_of = _left.groupby(_left["Swimmer"].astype(str))["Session"].apply(lambda x: ", ".join(str(int(v)) for v in sorted(set(x)))).to_dict()
+                    _nm = sorted(_sess_of)
+                    _lab = [f"{n} (session {_sess_of[n]})" for n in _nm]
+                    st.warning(f"{len(_nm)} swimmers not marked as withdrawn are missing from the start lists, so they have no heat yet: " + ", ".join(_lab[:12]) + (f" and {len(_nm) - 12} more" if len(_nm) > 12 else "") + ". Check with the officials.")
             for _w in (st.session_state.get("_pdf_empty_files") or []): st.warning(f"No swimmers found in: {_w}")
-        _c1, _c2 = st.columns(2)
-        if _pl["matched"] and _c1.button("✅ Update room", key="confirm_upd"):
+        if _pl["matched"] and st.button("✅ Update room", key="confirm_upd", use_container_width=True, type="primary"):
             with st.spinner("Updating the room..."):
                 _err = apply_room_updates(_pl["updates"]) if _nup else None
                 if not _err and _nadd:
@@ -1225,7 +1229,7 @@ if _upd_view:
                 st.session_state.pop("_pdf_empty_files", None)
                 st.session_state["_add_msg"] = f"Start lists loaded: {_pl['matched']} swims updated" + (f", {_nadd} added" if _nadd else "") + ". Other devices see them after 'Refresh Live Data'."
                 st.rerun()
-        if _c2.button("Cancel", key="cancel_upd"):
+        if st.button("Cancel", key="cancel_upd", use_container_width=True):
             st.session_state.pop("pending_add", None)
             st.session_state.pop("_pdf_empty_files", None)
             st.rerun()
@@ -2176,6 +2180,8 @@ elif input_method == "Paste Text":
                 finish_import(parsed_entries)
             else:
                 _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
+
+if _upd_view: _render_update_panel()
 
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
