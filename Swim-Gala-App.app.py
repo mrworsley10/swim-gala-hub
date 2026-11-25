@@ -1419,6 +1419,12 @@ def fetch_url_content(url):
 
 _GENERIC_MEET_WORDS = ("sportsystems", "results service", "live results", "services", "start list", "session", "heat", "pdf", "results", "welcome", "index", "menu", "untitled")
 
+def acc_meet_name(lines):
+    """The gala's name from an accepted-entries PDF: the heading above the 'Report generated' line on each page."""
+    for _i in range(len(lines) - 1):
+        if str(lines[_i + 1]).strip().lower().startswith("report generated") and str(lines[_i]).strip(): return str(lines[_i]).strip()
+    return ""
+
 def _good_meet_name(txt):
     t = re.sub(r"\s+", " ", str(txt or "")).strip()
     if len(t) < 4 or len(t) > 80: return None
@@ -2262,6 +2268,8 @@ elif input_method == "Upload PDF":
             _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
             if _acc_entries:
                 st.session_state["_acc_club"] = _chosen
+                _t = acc_meet_name(st.session_state.get("_acc_lines") or [])
+                if _t and not st.session_state.get("room_pin") and not str(st.session_state.get("meet_kw", "") or "").strip(): st.session_state["meet_name"] = _t
                 finish_import(_acc_entries)
             else:
                 _load_box.warning("⚠️ Nothing was found for that club.")
