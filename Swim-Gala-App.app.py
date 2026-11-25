@@ -1284,6 +1284,11 @@ if st.session_state.get("_meet_msg"): _load_box.caption(st.session_state["_meet_
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
     _load_box.caption(f"Using this room's club: {club_filter}")
+# Updating a room that only has accepted entries: the swimmers are matched by name against the room, so the club does not have to be spelled the same in the start lists
+_upd_mode = bool(st.session_state.get("room_pin") and st.session_state.get("add_mode") and room_is_prestart(st.session_state.get("gala_df")))
+if _upd_mode:
+    club_filter = ""
+    _load_box.caption("Swimmers are matched to this room by name, so the club spelling doesn't matter.")
 with _load_box:
     help_popover("""**Club Keyword:** your club's name (e.g. Warrington). Only swimmers from that club are brought in. Leave it blank and every club's swimmers are loaded. It is hidden when you upload the accepted-entries PDF (you pick your club from a list instead) and once you are in a room.
 
@@ -2035,7 +2040,17 @@ def finish_import(entries):
     for a preview instead and the room is left alone."""
     new_df, merged = merge_same_swim_events(clean_import(entries))
     st.session_state["_import_merged"] = merged
-    if st.session_state.get("room_pin") and st.session_state.get("add_mode"):
+    if _upd_mode:
+        _have = {_name_key(n) for n in st.session_state["gala_df"]["Swimmer"]}
+        _all_n = len(new_df)
+        new_df = new_df[new_df["Swimmer"].map(_name_key).isin(_have)].reset_index(drop=True)
+        st.session_state["_upd_unmatched"] = _all_n - len(new_df)
+        if new_df.empty:
+            _load_box.warning(f"⚠️ None of the {_all_n} swimmers read match a swimmer in this room, so nothing was changed. Check it is the right gala." if _all_n else "⚠️ No swimmers were read from this link or file.")
+            return
+        st.session_state["pending_add"] = new_df
+        st.session_state["_pending_club"] = ""
+    elif st.session_state.get("room_pin") and st.session_state.get("add_mode"):
         if not (club_filter or "").strip():
             _load_box.warning("Type your Club Keyword (e.g. Warrington) above first. Without it every swimmer from every club would be added to your room. Nothing was added.")
             return
