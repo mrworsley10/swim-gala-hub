@@ -322,9 +322,9 @@ _CSS = """
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
     [class*="st-key-rcbtn_"] > div, [class*="st-key-rcbtn_"] .stButton { height: 100%; }
     [class*="st-key-rcbtn_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
-    [class*="st-key-rcbtnT_"], [class*="st-key-rcbtnN_"] { position: absolute; top: 0; bottom: 0; z-index: 3; }
-    [class*="st-key-rcbtnT_"] { right: 0; width: 64px; z-index: 4; }
-    [class*="st-key-rcbtnN_"] { left: 0; right: 64px; }
+    [class*="st-key-rcbtnT_"], [class*="st-key-rcbtnN_"] { position: absolute !important; top: 0 !important; bottom: 0 !important; z-index: 3; margin: 0 !important; }
+    [class*="st-key-rcbtnT_"] { left: auto !important; right: 0 !important; width: 56px !important; min-width: 56px !important; max-width: 56px !important; z-index: 4; }
+    [class*="st-key-rcbtnN_"] { left: 0 !important; right: auto !important; width: calc(100% - 56px) !important; min-width: 0 !important; max-width: none !important; }
     [class*="st-key-rcbtnT_"] > div, [class*="st-key-rcbtnT_"] .stButton, [class*="st-key-rcbtnN_"] > div, [class*="st-key-rcbtnN_"] .stButton { height: 100%; }
     [class*="st-key-rcbtnT_"] button, [class*="st-key-rcbtnN_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
     .kpi-progress { margin: 14px 0 4px 0; }
@@ -428,6 +428,10 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
+        .st-key-ci_grid .rc-act { display: flex; flex: 0 0 26px; }
+        .st-key-ci_grid .rc-av { flex: 0 0 30px; width: 30px; height: 30px; font-size: 0.8rem; }
+        .st-key-ci_grid .rc-card { gap: 6px; padding: 8px; }
+        .st-key-ci_grid .rc-name { font-size: 0.9rem; }
         .rc-av { flex: 0 0 34px; width: 34px; height: 34px; font-size: 0.85rem; }
         .rc-card { padding: 8px 10px; gap: 8px; }
         /* Summary tiles: two per row on a phone */
