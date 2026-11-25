@@ -322,6 +322,11 @@ _CSS = """
     [class*="st-key-rcbtn_"] { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; }
     [class*="st-key-rcbtn_"] > div, [class*="st-key-rcbtn_"] .stButton { height: 100%; }
     [class*="st-key-rcbtn_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
+    [class*="st-key-rcbtnT_"], [class*="st-key-rcbtnN_"] { position: absolute; top: 0; bottom: 0; z-index: 3; }
+    [class*="st-key-rcbtnT_"] { right: 0; width: 64px; z-index: 4; }
+    [class*="st-key-rcbtnN_"] { left: 0; right: 64px; }
+    [class*="st-key-rcbtnT_"] > div, [class*="st-key-rcbtnT_"] .stButton, [class*="st-key-rcbtnN_"] > div, [class*="st-key-rcbtnN_"] .stButton { height: 100%; }
+    [class*="st-key-rcbtnT_"] button, [class*="st-key-rcbtnN_"] button { height: 100%; width: 100%; min-height: 0; opacity: 0; cursor: pointer; }
     .kpi-progress { margin: 14px 0 4px 0; }
     .kpi-progress-text { color: var(--text-soft); font-size: 0.95rem; margin-bottom: 6px; }
 
@@ -2477,8 +2482,8 @@ def rc_banner_html(kind, big, small, go, icon=None):
 def section_title(text):
     st.markdown(f'<div class="sec-title">{html_escape(text)}</div>', unsafe_allow_html=True)
 
-def roll_grid(grid_key, mode, rows, session, swim_counts, on_click):
-    """Two cards per row; tapping a card (invisible button on top) runs on_click(swimmer, session)."""
+def roll_grid(grid_key, mode, rows, session, swim_counts, on_click, on_name=None):
+    """Two cards per row; tapping a card (invisible button on top) runs on_click(swimmer, session). With on_name, only the tick on the right runs on_click and the rest of the card (the name) runs on_name."""
     with keyed_container(grid_key):
         for _i in range(0, len(rows), 2):
             for _c, (_, _m) in zip(st.columns(2), rows[_i:_i + 2]):
@@ -2486,7 +2491,11 @@ def roll_grid(grid_key, mode, rows, session, swim_counts, on_click):
                     _safe = re.sub(r"[^A-Za-z0-9]", "_", f"{mode}_{session}_{_m['Swimmer']}")
                     with keyed_container(f"rccard_{_safe}"):
                         st.markdown(roll_card_html(_m["Swimmer"], _m["Age"], swim_counts.get(_m["Swimmer"], 0), mode), unsafe_allow_html=True)
-                        st.button("Check in" if mode == "in" else "Check out", key=f"rcbtn_{_safe}", on_click=on_click, args=(_m["Swimmer"], session), use_container_width=True)
+                        if on_name:
+                            st.button("More", key=f"rcbtnN_{_safe}", on_click=on_name, args=(_m["Swimmer"], session), use_container_width=True)
+                            st.button("Check in", key=f"rcbtnT_{_safe}", on_click=on_click, args=(_m["Swimmer"], session), use_container_width=True)
+                        else:
+                            st.button("Check in" if mode == "in" else "Check out", key=f"rcbtn_{_safe}", on_click=on_click, args=(_m["Swimmer"], session), use_container_width=True)
 
 def kpi_grid(group, tiles):
     """A row of cards; tapping a card asks for its detail list (tiles = [(name, card html), ...])."""
@@ -3761,8 +3770,8 @@ elif page_selection == VIEW_TM:
                 if not missing_df.empty:
                     st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
                     _miss = list(missing_df.iterrows())
-                    if _att_ok: st.caption("Tap a swimmer to check them in or mark them withdrawn.")
-                    roll_grid("ci_grid", "in", _miss, active_session, _swc, _pick_ci if _att_ok else check_in_swimmer)
+                    if _att_ok: st.caption("Tap the tick to check someone in. Tap their name to mark them withdrawn.")
+                    roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer, on_name=_pick_ci if _att_ok else None)
 
                 if _away_map:
                     st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
