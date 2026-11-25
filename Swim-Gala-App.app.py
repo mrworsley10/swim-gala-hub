@@ -971,7 +971,7 @@ GUIDE_TABS = [
 1. Open **Load acceptance list / start lists** (left menu), choose **Upload PDF** and add the accepted-entries PDF the chairman sends.
 2. Pick your club from the list and tap **Load this club**.
 3. Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala**. This makes your room.
-4. Open **TM Marshalling Info**. In the roll call, tap **Update attendance** to mark anyone late, withdrawn or who didn't turn up. **Tell the officials** lists the withdrawals to pass on.
+4. Open **TM Marshalling Info**. In the roll call, tap a swimmer to mark them **Withdrawn**. **Tell the officials** lists the withdrawals to pass on.
 
 **When the start lists are published**
 
@@ -3487,6 +3487,7 @@ elif page_selection == VIEW_TM:
         def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
         def _toggle_off(): st.session_state["off_open"] = not st.session_state.get("off_open", False)
         def _pick_att(name): st.session_state["att_pick"] = name
+        def _pick_ci(name, sess): st.session_state["att_pick"] = name
 
         def set_attendance(name, sess, status):
             """status: '' (attending), 'late', 'withdrawn' or 'noshow'. Withdrawn writes WD and no-show writes DNS on the swimmer's events
@@ -3535,9 +3536,17 @@ elif page_selection == VIEW_TM:
             cur = str(rows["Attendance"].iloc[0] or "") if len(rows) else ""
             st.markdown(f"**{name}** · Session {sess}")
             if len(rows): st.caption(att_events_text(rows))
-            for _k, _lab in (("", "✅ Attending"), ("late", "🕒 Running late"), ("withdrawn", "🚫 Withdrawn"), ("noshow", "❌ Didn't turn up")):
-                if st.button(_lab, key=f"att_set_{_k or 'ok'}", use_container_width=True, type="primary" if cur == _k else "secondary"):
-                    set_attendance(name, sess, _k)
+            if cur in ("withdrawn", "noshow"):
+                st.caption("Marked " + ("withdrawn" if cur == "withdrawn" else "as not turning up") + ".")
+                if st.button("↩ Back to attending", key="att_set_ok", use_container_width=True, type="primary"):
+                    set_attendance(name, sess, "")
+                    st.rerun()
+            else:
+                if st.button("✅ Check in", key="att_ci", use_container_width=True, type="primary"):
+                    check_in_swimmer(name, sess)
+                    st.rerun()
+                if st.button("🚫 Withdrawn", key="att_set_wd", use_container_width=True):
+                    set_attendance(name, sess, "withdrawn")
                     st.rerun()
 
         if not _att_ok:
@@ -3563,23 +3572,11 @@ elif page_selection == VIEW_TM:
                             with keyed_container(f"rccard_off_{_i}"):
                                 st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
                                 st.button(f"Told {_nm}", key=f"rcbtn_off_{_i}", on_click=toggle_told, args=(_nm, active_session), use_container_width=True)
-            _pk = st.session_state.pop("att_pick", None)
-            if _pk: attendance_dialog(_pk, active_session)
+        _pk = st.session_state.pop("att_pick", None)
+        if _pk and _att_ok: attendance_dialog(_pk, active_session)
 
         if _rc_show:
             with keyed_container("rc_list"):
-                _att_show = bool(st.session_state.get("att_open"))
-                if _att_ok and not _att_df.empty:
-                    st.button("👥 Update attendance" + (" ‹" if _att_show else " ›"), key="att_toggle", on_click=_toggle_att, use_container_width=True)
-                    if _att_show:
-                        st.caption("Tap a swimmer to mark them late, withdrawn or didn't turn up.")
-                        _order = _att_df.assign(_o=(_att_df["Attendance"] == "").astype(int)).sort_values(["_o", "Swimmer"])
-                        for _i, (_, _r) in enumerate(_order.iterrows()):
-                            _nm = _r["Swimmer"]
-                            _rows = sess_df[sess_df["Swimmer"] == _nm]
-                            with keyed_container(f"rccard_att_{_i}"):
-                                st.markdown(att_row_html(_nm, att_events_text(_rows), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
-                                st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
                 _swc = sess_df.groupby("Swimmer").size().to_dict()
                 # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
                 if rc_df['Checked In'].sum() < len(rc_df):
@@ -3599,7 +3596,17 @@ elif page_selection == VIEW_TM:
                 if not missing_df.empty:
                     st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
                     _miss = list(missing_df.iterrows())
-                    roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer)
+                    if _att_ok: st.caption("Tap a swimmer to check them in or mark them withdrawn.")
+                    roll_grid("ci_grid", "in", _miss, active_session, _swc, _pick_ci if _att_ok else check_in_swimmer)
+
+                _wd_df = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])] if _att_ok else _att_df.iloc[0:0]
+                if not _wd_df.empty:
+                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · tap to undo</span></div>", unsafe_allow_html=True)
+                    for _i, (_, _r) in enumerate(_wd_df.iterrows()):
+                        _nm = _r["Swimmer"]
+                        with keyed_container(f"rccard_att_{_i}"):
+                            st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"])), unsafe_allow_html=True)
+                            st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
 
                 if _away_map:
                     st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
