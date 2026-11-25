@@ -2950,6 +2950,97 @@ def build_gala_awards(res_df, course, season, host=""):
     mcl["Host"] = [_is_host(c) for c in mcl["Club"]]
     return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"], "medal_swimmers": msw, "medal_clubs": mcl, "left_swims": left_swims}
 
+def build_gala_summary_pdf(aw, meet="", course="25m", host="", built=""):
+    """A4 PDF of the Gala Summary: page 1 World Aquatics points, page 2 medals (3-2-1). Needs the 'reportlab' package."""
+    import unicodedata
+    from io import BytesIO
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether
+
+    def T(x):
+        t = "" if x is None else str(x)
+        try: t.encode("latin-1")
+        except UnicodeEncodeError: t = unicodedata.normalize("NFKD", t).encode("latin-1", "ignore").decode("latin-1")
+        return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    NAVY, GOLD, SLATE, LIGHT, LINE = colors.HexColor("#0f172a"), colors.HexColor("#d4a017"), colors.HexColor("#64748b"), colors.HexColor("#f1f5f9"), colors.HexColor("#e2e8f0")
+    W = A4[0] - 2 * 18 * mm
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12, textColor=NAVY)
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=10, spaceAfter=4, keepWithNext=1)
+    small = ParagraphStyle("s", parent=base, fontSize=7.5, leading=10, textColor=SLATE)
+    cell = ParagraphStyle("c", parent=base, fontSize=8, leading=10)
+    meet = meet or "Gala"
+    _ts = 20 if len(meet) <= 28 else (17 if len(meet) <= 45 else 14)
+
+    def band(title, sub):
+        _t = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=_ts, leading=_ts * 1.25, textColor=colors.white, spaceAfter=4)
+        _s = ParagraphStyle("u", parent=base, fontSize=10, leading=13, textColor=colors.HexColor("#fccf14"))
+        b = Table([[[Paragraph(T(title), _t), Paragraph(T(sub), _s)]]], colWidths=[W], hAlign="LEFT")
+        b.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("LEFTPADDING", (0, 0), (-1, -1), 14), ("TOPPADDING", (0, 0), (-1, -1), 14), ("BOTTOMPADDING", (0, 0), (-1, -1), 14)]))
+        return b
+
+    def award(kind, rows, label, sub, medals=False):
+        if rows is None or rows.empty or rows["Points"].max() == 0: return Paragraph(f'<font size="7" color="#64748b">{T(kind)}</font><br/>Nobody to show', cell)
+        top = rows[rows["Points"] == rows["Points"].max()]
+        names = ", ".join(str(x) for x in top[label])
+        detail = sub(top.iloc[0]) if len(top) == 1 else f"tied on {int(top.iloc[0]['Points']):,} pts: " + "; ".join(f"{r['Club'] if 'Club' in top.columns and label != 'Club' else ''}".strip() for _, r in top.iterrows()).strip("; ")
+        tag = " (tied)" if len(top) > 1 else ""
+        return Paragraph(f'<font size="7" color="#64748b">{T(kind.upper() + tag)}</font><br/><font size="12"><b>{T(names)}</b></font><br/><font size="8" color="#475569">{T(detail)}</font>', ParagraphStyle("a", parent=base, leading=13))
+
+    def awards_row(sw, cl, medals):
+        pts = lambda r: f"{int(r['Points']):,} pts"
+        club_of = lambda r: f"{r['Club']} - {pts(r)}"
+        if medals: club_of = lambda r: f"{r['Club']} - {pts(r)} ({int(r['Gold'])}-{int(r['Silver'])}-{int(r['Bronze'])})"
+        vis = cl[~cl["Host"]]
+        boy, girl = award("Top boy", sw[sw["G"] == "M"], "Swimmer", club_of), award("Top girl", sw[sw["G"] == "F"], "Swimmer", club_of)
+        vc = award("Top visiting club", vis, "Club", lambda r: f"{int(r['Points']):,} pts - {int(r['Swimmers'])} swimmer{'s' if r['Swimmers'] != 1 else ''}" + (f" ({int(r['Gold'])}-{int(r['Silver'])}-{int(r['Bronze'])})" if medals else ""))
+        t = Table([[boy, girl], [vc, ""]], colWidths=[W / 2, W / 2], hAlign="LEFT")
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LIGHT), ("BOX", (0, 0), (-1, -1), 0.5, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.white), ("LINEBEFORE", (0, 0), (0, -1), 3, GOLD),
+                               ("SPAN", (0, 1), (1, 1)), ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        return t
+
+    def grid(header, data, widths, right_cols=()):
+        rows = [[Paragraph(f"<b>{T(h)}</b>", cell) for h in header]] + [[Paragraph(T(v), cell) for v in r] for r in data]
+        t = Table(rows, colWidths=widths, repeatRows=1, hAlign="LEFT")
+        st_ = [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")), ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]
+        for i in range(1, len(rows)):
+            if i % 2 == 0: st_.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#f8fafc")))
+        t.setStyle(TableStyle(st_))
+        return t
+
+    def section(title, sw, cl, medals, foot):
+        out = [band(f"{meet}", title), Spacer(1, 10), awards_row(sw, cl, medals), Paragraph("All clubs", h2)]
+        if medals: hdr, widths = ["Club", "", "Swimmers", "Medals", "Gold", "Silver", "Bronze", "Points"], [W * .30, W * .10, W * .12, W * .10, W * .09, W * .09, W * .09, W * .11]
+        else: hdr, widths = ["Club", "", "Swimmers", "Swims", "Points"], [W * .40, W * .12, W * .16, W * .14, W * .18]
+        rows = []
+        for _, r in cl.iterrows():
+            tag = "Host" if r["Host"] else ""
+            rows.append([r["Club"], tag, int(r["Swimmers"]), int(r["Swims"])] + ([int(r["Gold"]), int(r["Silver"]), int(r["Bronze"])] if medals else []) + [f"{int(r['Points']):,}"])
+        out.append(grid(hdr, rows, widths))
+        half = (W - 8) / 2
+        def top10(g, title2):
+            t = sw[sw["G"] == g].head(10)
+            if medals: data = [[i + 1, r["Swimmer"], r["Club"], f"{int(r['Gold'])}-{int(r['Silver'])}-{int(r['Bronze'])}", int(r["Points"])] for i, (_, r) in enumerate(t.iterrows())]; hd, ws = ["#", "Swimmer", "Club", "G-S-B", "Pts"], [half * .10, half * .35, half * .26, half * .17, half * .12]
+            else: data = [[i + 1, r["Swimmer"], r["Club"], f"{int(r['Points']):,}"] for i, (_, r) in enumerate(t.iterrows())]; hd, ws = ["#", "Swimmer", "Club", "Pts"], [half * .10, half * .38, half * .30, half * .22]
+            return [Paragraph(title2, h2), grid(hd, data, ws)]
+        two = Table([[top10("M", "Top 10 boys"), top10("F", "Top 10 girls")]], colWidths=[half + 4, half + 4], hAlign="LEFT")
+        two.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
+        out += [KeepTogether([two]), Spacer(1, 8), Paragraph(T(foot), small)]
+        return out
+
+    left = int(sum(aw.get("left_out", {}).values())) if aw.get("left_out") else 0
+    note = f"Pool: {course}. Whole points, rounded down. Ties are shown together." + (f" Host club ({host}) is left out of the visiting club award." if str(host or "").strip() else "")
+    story = section("World Aquatics points" + (f" - built {built}" if built else ""), aw["swimmers"], aw["clubs"], False,
+                    "Points: " + aw["label"] + ". Every swim counts. Relays, disqualifications and swims with no time are not scored" + (f" ({left} swims left out)." if left else ".") + " " + note)
+    story.append(PageBreak())
+    story += section("Medals: gold 3, silver 2, bronze 1" + (f" - built {built}" if built else ""), aw["medal_swimmers"], aw["medal_clubs"], True,
+                     "Medals are the places in each age group's results (1st, 2nd, 3rd). Individual events only: relays are left out. " + note)
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=f"{meet} Gala Summary").build(story)
+    return buf.getvalue()
+
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
@@ -3657,6 +3748,19 @@ elif page_selection == VIEW_GALA:
             with _tab_med:
                 _gs_show(_aw["medal_swimmers"], _aw["medal_clubs"], "medal", "medals", medals=True)
                 st.caption("Medals: gold 3, silver 2, bronze 1, from the places in each age group's results. Individual events only (relays left out). If two swimmers tie, both are shown.")
+            st.markdown("---")
+            _gs_meet = st.session_state.get("meet_name")
+            _gs_meet = "" if (not _gs_meet or _gs_meet == "Swim Gala Live") else _gs_meet
+            if st.button("📄 Create PDF report", key="gs_make_pdf", use_container_width=True):
+                try:
+                    st.session_state["_gs_pdf"] = build_gala_summary_pdf(_aw, _gs_meet, _gs.get("course", "25m"), _gs.get("host", ""), datetime.now().strftime("%d %b %Y"))
+                except ImportError:
+                    st.error("The PDF tool (reportlab) isn't installed on this app yet. Add 'reportlab' to requirements.txt and reboot the app.")
+                except Exception as _pe:
+                    st.error(f"Couldn't make the report: {_pe}")
+            if st.session_state.get("_gs_pdf"):
+                st.download_button("⬇️ Download PDF report", data=st.session_state["_gs_pdf"], file_name=re.sub(r"[^A-Za-z0-9]+", "-", str(_gs_meet or "gala")).strip("-").lower() + "-gala-summary.pdf", mime="application/pdf", use_container_width=True, key="gs_dl_pdf")
+            st.caption("A two-page printable report: page 1 World Aquatics points, page 2 medals. It uses what is on screen. Tap Create PDF report again after you rebuild the summary.")
         with st.expander("What was read", expanded=False):
             st.write(f"Pages found: {_gd['pages']} · pages with results: {_gd['pages_with_results']} · placed swims read: {len(_gs['rows'])} · swims scored: {len(_aw['swim'])} · clubs: {_aw['clubs']['Club'].nunique() if len(_aw['clubs']) else 0}")
             for _k, _v in _aw["left_out"].items():
