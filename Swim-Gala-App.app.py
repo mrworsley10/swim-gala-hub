@@ -2115,7 +2115,7 @@ elif input_method == "Upload PDF":
         if st.session_state.get("_acc_key") != _k0:
             st.session_state["_acc_key"], st.session_state["_acc_clubs"], st.session_state["_acc_lines"] = _k0, None, None
             try:
-                with st.spinner("⏳ Reading the PDF, one moment... your clubs will appear here."):
+                with _load_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
                     _f0.seek(0)
                     with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
                     _f0.seek(0)
