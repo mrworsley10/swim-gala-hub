@@ -2919,6 +2919,7 @@ def build_gala_awards(res_df, course, season, host=""):
     d["Key"], d["G"], d["Secs"] = d["Event"].map(wa_event_key), d["Event"].map(wa_gender), d["Time"].map(wa_time_seconds)
     left = {"relays or events without a points table": int(d["Key"].isna().sum()), "event with no men/women in its title": int((d["Key"].notna() & d["G"].isna()).sum()),
             "no readable time": int((d["Key"].notna() & d["G"].notna() & d["Secs"].isna()).sum())}
+    left_events = d[d["Key"].isna() | d["G"].isna()].groupby("Event").size().reset_index(name="Swims").sort_values("Swims", ascending=False)
     v = d[d["Key"].notna() & d["G"].notna() & d["Secs"].notna() & (d["Secs"] > 0)].copy()
     _ok = [k in table[g] for k, g in zip(v["Key"], v["G"])]
     left["event distance or stroke not in the points table"] = int(len(v) - sum(_ok))
@@ -2939,7 +2940,7 @@ def build_gala_awards(res_df, course, season, host=""):
     for _c in ["Swimmers", "Swims", "Gold", "Silver", "Bronze", "Points"]: mcl[_c] = mcl[_c].astype(int)
     mcl = mcl.sort_values(["Points", "Gold", "Silver"], ascending=False).reset_index(drop=True)
     mcl["Host"] = [_is_host(c) for c in mcl["Club"]]
-    return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"], "medal_swimmers": msw, "medal_clubs": mcl}
+    return {"swim": v, "swimmers": sw, "clubs": cl, "left_out": left, "label": table["label"], "medal_swimmers": msw, "medal_clubs": mcl, "left_events": left_events}
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
@@ -3644,6 +3645,8 @@ elif page_selection == VIEW_GALA:
             st.write(f"Pages found: {_gd['pages']} · pages with results: {_gd['pages_with_results']} · placed swims read: {len(_gs['rows'])} · swims scored: {len(_aw['swim'])} · clubs: {_aw['clubs']['Club'].nunique() if len(_aw['clubs']) else 0}")
             for _k, _v in _aw["left_out"].items():
                 if _v: st.write(f"Left out: {_v} swims ({_k})")
+            _le = _aw.get("left_events")
+            if _le is not None and len(_le): st.write("Events left out (no men/women or no points table for that event):"); st.dataframe(_le, hide_index=True, use_container_width=True)
             if len(_gs["rows"]): st.dataframe(_gs["rows"].head(8), hide_index=True, use_container_width=True)
             if _gd.get("sample") and (not len(_gs["rows"]) or len(_aw["swim"]) == 0): st.code("\n".join(_gd["sample"]))
 
