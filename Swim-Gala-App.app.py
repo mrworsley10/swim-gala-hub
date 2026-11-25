@@ -2337,6 +2337,9 @@ if _ce:
             st.session_state.pop("_club_entries", None)
             st.rerun()
 
+# The menu above was drawn before a room's data arrived (joining by link or PIN, refreshing). If that changes whether heats exist, draw it again.
+if room_is_prestart(st.session_state.get("gala_df")) != _pre_nav: st.rerun()
+
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
 # ---------------------------------------------------------
