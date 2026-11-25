@@ -1378,6 +1378,10 @@ def _on_meet_name_change():
 if st.session_state.get("room_pin") and not st.session_state.get("meet_kw") and st.session_state.get("meet_name") not in (None, "", "Swim Gala Live"):
     st.session_state["meet_kw"] = st.session_state["meet_name"]
 _load_box.text_input("Gala name (optional)", placeholder="Filled in from a link. Type it for PDFs.", key="meet_kw", on_change=_on_meet_name_change, help="Shown at the top of the app on every device. A SportSystems link fills this in for you; type it yourself when loading PDFs. Fix a typo here any time and it saves for everyone.")
+if st.session_state.get("room_pin") and str(st.session_state.get("meet_kw", "") or "").strip() and str(st.session_state.get("meet_kw", "")).strip() != st.session_state.get("meet_name"):
+    if _load_box.button("💾 Save gala name", key="save_meet", use_container_width=True, type="primary"):
+        _on_meet_name_change()
+        st.rerun()
 if st.session_state.get("_meet_msg"): _load_box.caption(st.session_state["_meet_msg"])
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
