@@ -880,7 +880,8 @@ def plan_update(room_df, new_df):
         if best is not None and best_r >= 0.85 and best_r - runner >= 0.05:
             used.add(best[0]); _fit(best[1], n, h)
             if (str(best[1]["Swimmer"]), str(n["Swimmer"])) not in out["fuzzy"]: out["fuzzy"].append((str(best[1]["Swimmer"]), str(n["Swimmer"])))
-        else: still_add.append(n)
+        elif _name_key(n["Swimmer"]) in {k[0] for k in rows}: still_add.append(n)   # a swimmer we have, in an event the room lacks: add it
+        # (a near-name that fitted nobody is somebody else's swimmer: left out, never added)
     if still_add: out["to_add"] = pd.DataFrame(still_add).reset_index(drop=True)
     miss = [r for k, r in miss if k not in used]
     if miss: out["missing"] = pd.DataFrame(miss).reset_index(drop=True)
@@ -2208,7 +2209,15 @@ def finish_import(entries):
     elif _upd_mode:
         _have = {_name_key(n) for n in st.session_state["gala_df"]["Swimmer"]}
         _all_n = len(new_df)
-        new_df = new_df[new_df["Swimmer"].map(_name_key).isin(_have)].reset_index(drop=True)
+        import difflib
+        _have_l = sorted(_have)
+        _near = {}   # a name spelt slightly differently from a room swimmer is kept too, so the update can match it (plan_update decides)
+        def _is_ours(n):
+            k = _name_key(n)
+            if k in _have: return True
+            if k not in _near: _near[k] = any(difflib.SequenceMatcher(None, k, h).ratio() >= 0.85 for h in _have_l)
+            return _near[k]
+        new_df = new_df[new_df["Swimmer"].map(_is_ours)].reset_index(drop=True)
         st.session_state["_upd_unmatched"] = _all_n - len(new_df)
         if new_df.empty:
             _load_box.warning(f"⚠️ None of the {_all_n} swimmers read match a swimmer in this room, so nothing was changed. Check it is the right gala." if _all_n else "⚠️ No swimmers were read from this link or file.")
