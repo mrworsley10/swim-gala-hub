@@ -891,6 +891,21 @@ def plan_update(room_df, new_df):
     if miss: out["missing"] = pd.DataFrame(miss).reset_index(drop=True)
     return out
 
+def room_gala_url(df):
+    """The link saved in the room: the first non-blank one. (The first row can be blank when the room was built from a PDF.)"""
+    if df is None or df.empty or "gala_url" not in df.columns: return ""
+    u = df["gala_url"].dropna().astype(str).str.strip()
+    u = u[u != ""]
+    return u.iloc[0] if len(u) else ""
+
+def save_room_url(pin, url):
+    """Remember the link on every row of the room that has none, so Official Results and the Gala Summary can find it later."""
+    try:
+        supabase.table("live_gala_data").update({"gala_url": url}).eq("room_pin", str(pin)).is_("gala_url", "null").execute()
+        supabase.table("live_gala_data").update({"gala_url": url}).eq("room_pin", str(pin)).eq("gala_url", "").execute()
+        return None
+    except Exception as e: return str(e)
+
 def apply_room_updates(updates):
     """Save heat/lane/session changes. Rows needing identical changes go in one call. Returns an error text or None."""
     groups = {}
@@ -1365,7 +1380,9 @@ def _render_update_panel():
                 if not _err and _nadd:
                     _url = ""
                     if "gala_url" in _room_now.columns and not _room_now.empty and pd.notna(_room_now["gala_url"].iloc[0]): _url = str(_room_now["gala_url"].iloc[0])
-                    _err = add_rows_to_room(st.session_state["room_pin"], _pl["to_add"], _url)
+                    _err = add_rows_to_room(st.session_state["room_pin"], _pl["to_add"], _url or room_gala_url(_room_now))
+                if not _err and not room_gala_url(_room_now) and st.session_state.get("load_method") == "Web Link (URL)" and str(st.session_state.get("last_url", "")).strip():
+                    save_room_url(st.session_state["room_pin"], str(st.session_state["last_url"]).strip())   # so Official Results can find it later
             if _err:
                 st.error(f"The update did not finish: {_err}. Press Update room again, it is safe to repeat.")
             else:
@@ -2094,9 +2111,7 @@ if st.session_state.get("room_pin"):
         help_popover("Once results are published, fetch the official placements so medals show for your swimmers.")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
-            room_url = ""
-            if "gala_url" in _gdf.columns and not _gdf.empty and pd.notna(_gdf["gala_url"].iloc[0]):
-                room_url = str(_gdf["gala_url"].iloc[0]).strip()
+            room_url = room_gala_url(_gdf)
             if not room_url:
                 room_url = st.session_state.get("last_url", "")
             with st.spinner("Scraping official placements from Sportsystems..."):
@@ -3715,9 +3730,7 @@ elif page_selection == VIEW_GALA:
     st.markdown("### 🏆 Gala Summary")
     st.caption("Awards for the whole gala (every club), from the official results link. Uses World Aquatics (FINA) points: every swim a swimmer does counts.")
     _g_df = st.session_state.get("gala_df")
-    _g_url = ""
-    if _g_df is not None and not _g_df.empty and "gala_url" in _g_df.columns and pd.notna(_g_df["gala_url"].iloc[0]): _g_url = str(_g_df["gala_url"].iloc[0]).strip()
-    _g_url = _g_url or st.session_state.get("last_url", "")
+    _g_url = room_gala_url(_g_df) or st.session_state.get("last_url", "")
     _gs_url = _g_url
     if _g_url:
         st.caption("Using the gala link already saved in this room. Nothing to paste.")
