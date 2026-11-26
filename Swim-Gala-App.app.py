@@ -472,7 +472,7 @@ if "page_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TM, VIEW_GALA] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA]
+_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA]
 if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_TM
 page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
 
