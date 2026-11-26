@@ -3143,7 +3143,10 @@ if page_selection == VIEW_LOGGER:
             # First visit in this session: open on the first race that has no time yet
             if st.session_state.get("active_race_key") is None:
                 _blank_now = live_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
-                if _blank_now.any():
+                _pos_q = str(st.query_params.get("pos", "") or "")
+                if _pos_q and _pos_q in set(live_races["_stable_key"]):
+                    st.session_state.active_race_key = _pos_q   # this phone's page address remembers where it was (survives a reload or the phone sleeping)
+                elif _blank_now.any():
                     st.session_state.active_race_key = live_races.loc[_blank_now, "_stable_key"].iloc[0]            
             # Search for the previously locked key. If it exists in the re-sorted dataframe, snap back to its correct row
             if "active_race_key" in st.session_state and st.session_state.active_race_key is not None:
@@ -3159,6 +3162,7 @@ if page_selection == VIEW_LOGGER:
             
             # Lock this current key into memory for the next screen redraw
             st.session_state.active_race_key = current_race["_stable_key"]
+            if str(st.query_params.get("pos", "")) != str(current_race["_stable_key"]): st.query_params["pos"] = str(current_race["_stable_key"])
             
             original_id = current_race.get("id", None)
             time_key = f"time_{original_id}_{st.session_state.race_idx}"
