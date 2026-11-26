@@ -3220,6 +3220,33 @@ if page_selection == VIEW_LOGGER:
                     st.button("First race" if st.session_state.race_idx == 0 else "‹ Prev swimmer", key="nav_prev", use_container_width=True, disabled=(st.session_state.race_idx == 0), on_click=_step_race, args=(-1,))
                 with nav2:
                     st.button(next_label, key="nav_next", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1), on_click=_step_race, args=(1,))
+                # Skip a whole event at a time: first swimmer of the previous / next event
+                _evs = live_races["_event_num"].tolist()
+                st.session_state["_race_evts"] = _evs
+                _ci = st.session_state.race_idx
+                _has_prev_ev = any(e != _evs[_ci] for e in _evs[:_ci])
+                _has_next_ev = any(e != _evs[_ci] for e in _evs[_ci + 1:])
+                def _step_event(delta):
+                    keys, evs = st.session_state.get("_race_keys") or [], st.session_state.get("_race_evts") or []
+                    cur = st.session_state.get("active_race_key")
+                    if cur not in keys or len(evs) != len(keys): return
+                    i = keys.index(cur)
+                    if delta > 0:
+                        for j in range(i + 1, len(keys)):
+                            if evs[j] != evs[i]:
+                                st.session_state["active_race_key"] = keys[j]; return
+                    else:
+                        k = i
+                        while k >= 0 and evs[k] == evs[i]: k -= 1
+                        if k >= 0:
+                            m = k
+                            while m > 0 and evs[m - 1] == evs[k]: m -= 1
+                            st.session_state["active_race_key"] = keys[m]
+                nav3, nav4 = st.columns(2)
+                with nav3:
+                    st.button("‹ Event", key="ev_prev", use_container_width=True, disabled=not _has_prev_ev, on_click=_step_event, args=(-1,))
+                with nav4:
+                    st.button("Event ›", key="ev_next", use_container_width=True, disabled=not _has_next_ev, on_click=_step_event, args=(1,))
             
             # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
