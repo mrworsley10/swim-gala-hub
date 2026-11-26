@@ -834,11 +834,18 @@ def plan_update(room_df, new_df):
     ticks and times stay. Swims in the room that are not in the start list are left alone (withdrawn swimmers). Swims only in the
     start list are returned to be added. Returns a dict."""
     key = lambda sw, ev: (_name_key(sw), _evt_no(ev) if _evt_no(ev) != -1 else str(ev).strip().lower())
-    out = {"updates": [], "to_add": pd.DataFrame(), "missing": pd.DataFrame(), "matched": 0, "no_heat": 0}
+    out = {"updates": [], "to_add": pd.DataFrame(), "missing": pd.DataFrame(), "matched": 0, "no_heat": 0, "fuzzy": []}
     if new_df is None or new_df.empty or room_df is None or room_df.empty: return out
     rows = {}
     for _, r in room_df.iterrows(): rows.setdefault(key(r["Swimmer"], r["Event"]), r)
     seen, add = set(), []
+    def _fit(r, n, h):
+        out["matched"] += 1
+        f = {}
+        if str(r.get("Heat", "")).strip() != h: f["heat"] = h
+        if safe_int(r.get("Lane"), 0) != safe_int(n.get("Lane"), 0): f["lane"] = safe_int(n.get("Lane"), 0)
+        if safe_int(r.get("Session"), 1) != safe_int(n.get("Session"), 1): f["session"] = safe_int(n.get("Session"), 1)
+        if f and r.get("id") is not None: out["updates"].append((r["id"], f))
     names = {}
     for ev in room_df["Event"]:
         if _evt_no(ev) != -1: names.setdefault(_evt_no(ev), ev)
@@ -850,18 +857,32 @@ def plan_update(room_df, new_df):
         if k in rows:
             r = rows[k]
             if not h.isdigit(): out["no_heat"] += 1; continue
-            out["matched"] += 1
-            f = {}
-            if str(r.get("Heat", "")).strip() != h: f["heat"] = h
-            if safe_int(r.get("Lane"), 0) != safe_int(n.get("Lane"), 0): f["lane"] = safe_int(n.get("Lane"), 0)
-            if safe_int(r.get("Session"), 1) != safe_int(n.get("Session"), 1): f["session"] = safe_int(n.get("Session"), 1)
-            if f and r.get("id") is not None: out["updates"].append((r["id"], f))
+            _fit(r, n, h)
         else:
             n = n.copy()
             if _evt_no(n["Event"]) != -1: n["Event"] = names.get(_evt_no(n["Event"]), n["Event"])
             add.append(n)
-    if add: out["to_add"] = pd.DataFrame(add).reset_index(drop=True)
-    miss = [r for k, r in rows.items() if k not in seen]
+    miss = [(k, r) for k, r in rows.items() if k not in seen]
+    # A name spelt slightly differently in the start list (Jon / John, a typo): same event, nearly the same name, nobody else fits.
+    # Matched to the room's swimmer so attendance stays on them; listed in the summary so it can be checked.
+    import difflib
+    still_add, used = [], set()
+    for n in add:
+        h = str(n.get("Heat", "")).strip()
+        ev_no = _evt_no(n["Event"])
+        best, best_r, runner = None, 0.0, 0.0
+        if ev_no != -1 and h.isdigit():
+            for mk, mr in miss:
+                if mk in used or mk[1] != ev_no: continue
+                ratio = difflib.SequenceMatcher(None, _name_key(n["Swimmer"]), mk[0]).ratio()
+                if ratio > best_r: best, best_r, runner = (mk, mr), ratio, best_r
+                elif ratio > runner: runner = ratio
+        if best is not None and best_r >= 0.85 and best_r - runner >= 0.05:
+            used.add(best[0]); _fit(best[1], n, h)
+            out["fuzzy"].append((str(best[1]["Swimmer"]), str(n["Swimmer"])))
+        else: still_add.append(n)
+    if still_add: out["to_add"] = pd.DataFrame(still_add).reset_index(drop=True)
+    miss = [r for k, r in miss if k not in used]
     if miss: out["missing"] = pd.DataFrame(miss).reset_index(drop=True)
     return out
 
@@ -1315,6 +1336,7 @@ def _render_update_panel():
             st.error("None of the swimmers in this start list match the room. Check it is the right gala and the right club. Nothing was changed.")
         else:
             st.write(f"**{_pl['matched']} swims** now have a heat and lane" + (f" · {_nadd} new swims will be added" if _nadd else ""))
+            if _pl.get("fuzzy"): st.info("Spelt differently in the start list, matched anyway (check these): " + "; ".join(f"{a} → {b}" for a, b in _pl["fuzzy"][:12]) + (f" and {len(_pl['fuzzy']) - 12} more" if len(_pl["fuzzy"]) > 12 else ""))
             st.caption("Your PIN, links and every attendance mark stay exactly as they are.")
             if _nup == 0 and not _nadd: st.info("Everything in the room already has these heats and lanes.")
             if _pl["no_heat"]: st.caption(f"{_pl['no_heat']} swims in the list had no heat number and were skipped.")
