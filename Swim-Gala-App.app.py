@@ -834,7 +834,7 @@ def plan_update(room_df, new_df):
     ticks and times stay. Swims in the room that are not in the start list are left alone (withdrawn swimmers). Swims only in the
     start list are returned to be added. Returns a dict."""
     key = lambda sw, ev: (_name_key(sw), _evt_no(ev) if _evt_no(ev) != -1 else str(ev).strip().lower())
-    out = {"updates": [], "to_add": pd.DataFrame(), "missing": pd.DataFrame(), "matched": 0, "no_heat": 0, "fuzzy": []}
+    out = {"updates": [], "to_add": pd.DataFrame(), "missing": pd.DataFrame(), "matched": 0, "no_heat": 0, "fuzzy": [], "new_swimmers": []}
     if new_df is None or new_df.empty or room_df is None or room_df.empty: return out
     rows = {}
     for _, r in room_df.iterrows(): rows.setdefault(key(r["Swimmer"], r["Event"]), r)
@@ -881,8 +881,12 @@ def plan_update(room_df, new_df):
             used.add(best[0]); _fit(best[1], n, h)
             if (str(best[1]["Swimmer"]), str(n["Swimmer"])) not in out["fuzzy"]: out["fuzzy"].append((str(best[1]["Swimmer"]), str(n["Swimmer"])))
         elif _name_key(n["Swimmer"]) in {k[0] for k in rows}: still_add.append(n)   # a swimmer we have, in an event the room lacks: add it
-        # (a near-name that fitted nobody is somebody else's swimmer: left out, never added)
-    if still_add: out["to_add"] = pd.DataFrame(still_add).reset_index(drop=True)
+        elif bool(n.get("_ours", False)) and h.isdigit(): still_add.append(n)   # in our club in the start list but not on the roll call: added (late entry)
+        # (a near-name from another club that fitted nobody is somebody else's swimmer: left out, never added)
+    if still_add:
+        out["to_add"] = pd.DataFrame(still_add).drop(columns=["_ours"], errors="ignore").reset_index(drop=True)
+        _have_n = {k[0] for k in rows}
+        out["new_swimmers"] = sorted({str(n["Swimmer"]) for n in still_add if _name_key(n["Swimmer"]) not in _have_n})
     miss = [r for k, r in miss if k not in used]
     if miss: out["missing"] = pd.DataFrame(miss).reset_index(drop=True)
     return out
@@ -1338,6 +1342,9 @@ def _render_update_panel():
         else:
             st.write(f"**{_pl['matched']} swims** now have a heat and lane" + (f" · {_nadd} new swims will be added" if _nadd else ""))
             if _pl.get("fuzzy"): st.info("Spelt differently in the start list, matched anyway (check these): " + "; ".join(f"{a} → {b}" for a, b in _pl["fuzzy"][:12]) + (f" and {len(_pl['fuzzy']) - 12} more" if len(_pl["fuzzy"]) > 12 else ""))
+            if _pl.get("new_swimmers"):
+                _ns = _pl["new_swimmers"]
+                st.warning(f"{len(_ns)} new swimmer{'s' if len(_ns) != 1 else ''} in the start list, not on your roll call. They will be added as not checked in: " + ", ".join(_ns[:15]) + (f" and {len(_ns) - 15} more" if len(_ns) > 15 else "") + ". Check this list before you press Update room.")
             st.caption("Your PIN, links and every attendance mark stay exactly as they are.")
             if _nup == 0 and not _nadd: st.info("Everything in the room already has these heats and lanes.")
             if _pl["no_heat"]: st.caption(f"{_pl['no_heat']} swims in the list had no heat number and were skipped.")
@@ -2199,6 +2206,7 @@ def finish_import(entries):
     """End of every import. Normally the new gala replaces the one on screen; with 'Add to the connected room' ticked it is held
     for a preview instead and the room is left alone."""
     new_df, merged = merge_same_swim_events(clean_import(entries))
+    _club_s = new_df["_Club"].fillna("").astype(str).str.strip() if "_Club" in new_df.columns else pd.Series([""] * len(new_df), index=new_df.index)
     new_df = new_df.drop(columns=["_Club"], errors="ignore")
     st.session_state.pop("_need_kw", None)
     st.session_state["_import_merged"] = merged
@@ -2217,7 +2225,17 @@ def finish_import(entries):
             if k in _have: return True
             if k not in _near: _near[k] = any(difflib.SequenceMatcher(None, k, h).ratio() >= 0.85 for h in _have_l)
             return _near[k]
-        new_df = new_df[new_df["Swimmer"].map(_is_ours)].reset_index(drop=True)
+        # The start list is the final word. Our club is whatever club (as the start list spells it) holds the swimmers that exactly match
+        # the room, so it works however the club is written. Anyone else in that club is a swimmer added since the roll call.
+        _ex = new_df["Swimmer"].map(lambda n: _name_key(n) in _have)
+        _cnt = pd.DataFrame({"s": new_df.loc[_ex & (_club_s != ""), "Swimmer"], "c": _club_s[_ex & (_club_s != "")]}).drop_duplicates().groupby("c").size()
+        _top = int(_cnt.max()) if len(_cnt) else 0
+        _our_clubs = {c for c, n in _cnt.items() if n >= max(min(2, _top), 0.5 * _top)} if _top else set()
+        _in_club = _club_s.isin(_our_clubs) if _our_clubs else pd.Series(False, index=new_df.index)
+        new_df["_ours"] = (_ex | _in_club).astype(bool)
+        st.session_state["_upd_clubs"] = sorted(_our_clubs)
+        _keep = new_df["Swimmer"].map(_is_ours) | _in_club
+        new_df = new_df[_keep].reset_index(drop=True)
         st.session_state["_upd_unmatched"] = _all_n - len(new_df)
         if new_df.empty:
             _load_box.warning(f"⚠️ None of the {_all_n} swimmers read match a swimmer in this room, so nothing was changed. Check it is the right gala." if _all_n else "⚠️ No swimmers were read from this link or file.")
