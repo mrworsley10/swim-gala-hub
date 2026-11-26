@@ -879,7 +879,7 @@ def plan_update(room_df, new_df):
                 elif ratio > runner: runner = ratio
         if best is not None and best_r >= 0.85 and best_r - runner >= 0.05:
             used.add(best[0]); _fit(best[1], n, h)
-            out["fuzzy"].append((str(best[1]["Swimmer"]), str(n["Swimmer"])))
+            if (str(best[1]["Swimmer"]), str(n["Swimmer"])) not in out["fuzzy"]: out["fuzzy"].append((str(best[1]["Swimmer"]), str(n["Swimmer"])))
         else: still_add.append(n)
     if still_add: out["to_add"] = pd.DataFrame(still_add).reset_index(drop=True)
     miss = [r for k, r in miss if k not in used]
