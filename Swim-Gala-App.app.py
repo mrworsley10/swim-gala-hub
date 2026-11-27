@@ -3559,10 +3559,12 @@ elif page_selection == VIEW_OVERVIEW:
                     
                         if ov_suspect:
                             st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
+                        # The swimmer's name is the table's index: the index column is always frozen, so the name stays on screen while scrolling sideways
+                        # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
                         edited_edf = st.data_editor(
-                            edf[display_cols],
-                            column_config=cfg,
-                            hide_index=True,
+                            edf[display_cols].set_index("Swimmer"),
+                            column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
+                            hide_index=False,
                             use_container_width=True,
                             key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
                         )
