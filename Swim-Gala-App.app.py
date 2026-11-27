@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlparse
 from datetime import datetime, timedelta, time, timezone, date
 import urllib3
 import random
+from concurrent.futures import ThreadPoolExecutor
 from html import escape as html_escape
 from supabase import create_client, Client
 
@@ -977,6 +978,7 @@ def add_rows_to_room(pin, df, gala_url=""):
         return str(e)
 
 def fetch_room(pin):
+    flush_saves()
     try:
         response = supabase.table("live_gala_data").select("*").eq("room_pin", str(pin)).execute()
         data = response.data
@@ -1001,49 +1003,88 @@ def fetch_room_targets(pin):
     except: pass
     return pd.DataFrame()
 
-def safe_update_db(row_id, field, value, quiet=False):
-    """Save one field to the cloud. A failed save is remembered and replayed as soon as any later save works."""
-    if st.session_state.get("room_pin") and row_id is not None:
-        rid = safe_int(row_id, -1)
-        if rid < 0: return True
-        pending = st.session_state.setdefault("pending_writes", {})
+# --- SAVING IN THE BACKGROUND -------------------------------------------------------------------------------------------
+# A tap changes the screen straight away (the app keeps its own copy of the gala), and the save to the cloud is sent off in
+# the background, one at a time and in order, so the next tap never waits for it. A save that fails is kept in
+# "pending_writes" exactly as before (the red "not saved - tap to retry" banner). Anything that READS the cloud calls
+# flush_saves() first so it never reads a half-saved gala.
+def _save_pool():
+    if st.session_state.get("_save_pool") is None:
+        st.session_state["_save_pool"] = ThreadPoolExecutor(max_workers=1, thread_name_prefix="save")
+        st.session_state["_save_futs"] = []
+    return st.session_state["_save_pool"]
+
+def _save_later(fn, *args):
+    pool = _save_pool()
+    futs = st.session_state["_save_futs"]
+    futs[:] = [f for f in futs if not f.done()]
+    futs.append(pool.submit(fn, *args))
+
+def flush_saves(timeout=20):
+    """Wait for any saves still on their way to the cloud (normally a fraction of a second)."""
+    futs = st.session_state.get("_save_futs") or []
+    for f in list(futs):
+        try: f.result(timeout=timeout)
+        except Exception: pass
+    futs[:] = [f for f in futs if not f.done()]
+
+def _store_one(client, pending, rid, field, value):
+    """Save one field for one row (runs in the background). True if stored; on failure it is remembered in pending."""
+    try:
+        res = client.table("live_gala_data").update({field: value}).eq("id", rid).execute()
+        if not res.data: raise RuntimeError("save not stored")  # the database refused it without an error (e.g. wrong key)
+        pending.pop((rid, field), None)
+    except Exception:
+        pending[(rid, field)] = value
+        return False
+    # A save just worked, so the connection is back: replay anything that failed earlier
+    for (p_rid, p_field), p_val in list(pending.items()):
         try:
-            res = supabase.table("live_gala_data").update({field: value}).eq("id", rid).execute()
-            if not res.data: raise RuntimeError("save not stored")  # the database refused it without an error (e.g. wrong key)
-            pending.pop((rid, field), None)
+            p_res = client.table("live_gala_data").update({p_field: p_val}).eq("id", p_rid).execute()
+            if not p_res.data: raise RuntimeError("save not stored")
+            pending.pop((p_rid, p_field), None)
         except Exception:
-            pending[(rid, field)] = value
-            if not quiet: st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
-            return False
-        # A save just worked, so the connection is back: replay anything that failed earlier
-        for (p_rid, p_field), p_val in list(pending.items()):
-            try:
-                p_res = supabase.table("live_gala_data").update({p_field: p_val}).eq("id", p_rid).execute()
-                if not p_res.data: raise RuntimeError("save not stored")
-                pending.pop((p_rid, p_field), None)
-            except Exception:
-                break
+            break
     return True
 
-def retry_pending_writes():
-    for (rid, field), value in list(st.session_state.get("pending_writes", {}).items()):
-        safe_update_db(rid, field, value, quiet=True)
-
-def safe_bulk_update(ids, field, value):
-    """Save one field for many rows in a single call. If it fails, every row is queued so it retries later (same as safe_update_db)."""
-    if not st.session_state.get("room_pin"): return True
-    ids = [int(i) for i in ids if i is not None]
-    if not ids: return True
-    pending = st.session_state.setdefault("pending_writes", {})
+def _store_many(client, pending, ids, field, value):
     try:
-        res = supabase.table("live_gala_data").update({field: value}).in_("id", ids).execute()
+        res = client.table("live_gala_data").update({field: value}).in_("id", ids).execute()
         if len(res.data or []) < len(set(ids)): raise RuntimeError("save not stored")  # some rows were refused without an error
         for i in ids: pending.pop((i, field), None)
         return True
     except Exception:
         for i in ids: pending[(i, field)] = value
-        st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
         return False
+
+def safe_update_db(row_id, field, value, quiet=False, wait=False):
+    """Save one field to the cloud (in the background unless wait=True). A failed save is remembered and replayed as soon as any later save works."""
+    if st.session_state.get("room_pin") and row_id is not None:
+        rid = safe_int(row_id, -1)
+        if rid < 0: return True
+        pending = st.session_state.setdefault("pending_writes", {})
+        if not wait:
+            _save_later(_store_one, supabase, pending, rid, field, value)
+            return True
+        flush_saves()
+        ok = _store_one(supabase, pending, rid, field, value)
+        if not ok and not quiet: st.toast("Couldn't save to the cloud - it will retry. Check your connection.", icon="⚠️")
+        return ok
+    return True
+
+def retry_pending_writes():
+    flush_saves()
+    for (rid, field), value in list(st.session_state.get("pending_writes", {}).items()):
+        safe_update_db(rid, field, value, quiet=True, wait=True)
+
+def safe_bulk_update(ids, field, value):
+    """Save one field for many rows in a single call (in the background). If it fails, every row is queued so it retries later (same as safe_update_db)."""
+    if not st.session_state.get("room_pin"): return True
+    ids = [int(i) for i in ids if i is not None]
+    if not ids: return True
+    pending = st.session_state.setdefault("pending_writes", {})
+    _save_later(_store_many, supabase, pending, ids, field, value)
+    return True
 
 def gala_csv(df):
     """Whole gala as CSV text (every session, ignoring any search filter): a keep-safe copy of the times before a room is wiped.
@@ -1931,6 +1972,7 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
                 continue
 
         # Match everything in one go against the room's rows, then save each badge with one bulk update
+        flush_saves()
         res = supabase.table("live_gala_data").select("id,swimmer,event,official_placement").eq("room_pin", str(room_pin)).execute()
         matched, to_update = match_placements(res.data or [], found)
         for badge, ids in to_update.items():
@@ -2091,6 +2133,7 @@ def plan_official_times(room_rows, official):
 
 def publish_official_times(room_pin, official):
     """Save official times / DQs from results PDFs to the room's swims (see plan_official_times). Returns the summary."""
+    flush_saves()
     res = supabase.table("live_gala_data").select("id,swimmer,event,achieved_time,coach_notes").eq("room_pin", str(room_pin)).execute()
     updates, summary = plan_official_times(res.data or [], official)
     by_value = {}
@@ -2106,6 +2149,7 @@ def _get_ev(e):
 
 def publish_results_found(room_pin, found, list_unmatched=True):
     """Match results to this room's swimmers and save the placements. Returns (matched count, unmatched [(name, event, place)])."""
+    flush_saves()
     res = supabase.table("live_gala_data").select("id,swimmer,event,official_placement").eq("room_pin", str(room_pin)).execute()
     rows = res.data or []
     matched, to_update = match_placements(rows, [f[:4] for f in found])
