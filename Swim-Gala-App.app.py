@@ -3502,15 +3502,14 @@ elif page_selection == VIEW_OVERVIEW:
 
         cfg = {
             "id": None, 
-            "Heat · Lane": st.column_config.TextColumn("H · L", disabled=True, width="small"),
-            "Age": st.column_config.TextColumn("Age", disabled=True, width="small"), 
-            "Entry Time": st.column_config.TextColumn("Entry Time", disabled=True, width="small"), 
-            "Achieved Time": st.column_config.TextColumn("Achieved Time", width="small"), 
+            "Heat · Lane": st.column_config.TextColumn("H·L", disabled=True, width="small"),
+            "Entry Time": st.column_config.TextColumn("Entry", disabled=True, width="small"), 
+            "Achieved Time": st.column_config.TextColumn("Time", width="small"), 
             "Swimmer": _swimmer_col,
             "vs Entry": st.column_config.TextColumn("vs Entry", disabled=True, width="small"),
-            "vs County": st.column_config.TextColumn("vs County", disabled=True, width="small"),
-            "vs Regional": st.column_config.TextColumn("vs Regional", disabled=True, width="small"),
-            "Coach Notes": st.column_config.TextColumn("Coach Notes", width="medium")
+            "vs County": st.column_config.TextColumn("County", disabled=True, width="small"),
+            "vs Regional": st.column_config.TextColumn("Region", disabled=True, width="small"),
+            "Coach Notes": st.column_config.TextColumn("Notes", width="medium")
         }
         
         for sess in sorted(df_final["Session"].unique()):
@@ -3544,7 +3543,7 @@ elif page_selection == VIEW_OVERVIEW:
                     with st.expander("Show times and notes", expanded=ov_open):
                     
                         # Most-used columns first so they are visible without sideways scrolling on a phone
-                        display_cols = ["Swimmer", "Heat · Lane", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Age", "Coach Notes"]
+                        display_cols = ["Swimmer", "Heat · Lane", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Coach Notes"]
                         # Add ID column only if the database is online and connected
                         if "id" in edf.columns:
                             display_cols.insert(0, "id")
@@ -3553,8 +3552,11 @@ elif page_selection == VIEW_OVERVIEW:
                             st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
                         # The swimmer's name is the table's index: the index column is always frozen, so the name stays on screen while scrolling sideways
                         # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
+                        # Age goes after the name ("Conrad Chan (11)") so the table has one column less and fits the screen better
+                        _grid = edf[display_cols].copy()
+                        _grid["Swimmer"] = [f"{n} ({a})" if str(a).strip() not in ("", "nan", "None") else str(n) for n, a in zip(edf["Swimmer"], edf["Age"])]
                         edited_edf = st.data_editor(
-                            edf[display_cols].set_index("Swimmer"),
+                            _grid.set_index("Swimmer"),
                             column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
                             hide_index=False,
                             use_container_width=True,
