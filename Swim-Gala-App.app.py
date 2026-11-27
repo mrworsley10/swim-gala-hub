@@ -1660,6 +1660,14 @@ def _acc_year(yy):
     yy = int(yy)
     return 2000 + yy if yy <= 40 else 1900 + yy
 
+def _fix_entry_time(t, desc):
+    """The accepted-entries report can run the end of the Comp.No into the time (Comp.No 10 + 1:24.33 reads as 11:24.33). Up to 400m a
+    time never has two-digit minutes, so the extra leading digit is dropped. 800m and 1500m times are left as they are."""
+    m = re.match(r"^(\d{2}):(\d\d\.\d\d)$", (t or "").strip())
+    d = re.search(r"(\d+)\s*m\b", str(desc or ""), re.IGNORECASE)
+    if m and d and int(d.group(1)) <= 400: return f"{int(m.group(1)[1])}:{m.group(2)}"
+    return (t or "").strip()
+
 def acc_clubs(lines):
     """Club headings in an accepted-entries list with how many swimmers each has: {club: swimmers}."""
     club, seen = None, {}
@@ -1706,7 +1714,7 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
             age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
         except Exception:
             age = ""
-        t = (t or "").strip()
+        t = _fix_entry_time(t, desc)
         if t.startswith("0:"): t = t[2:]
         entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
                         "Entry Time": t if t else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
