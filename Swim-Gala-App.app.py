@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import streamlit.components.v1 as components
 import pdfplumber
@@ -26,7 +27,13 @@ VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
-st.set_page_config(page_title="Swim Gala Hub", page_icon="⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+_ASSETS = os.path.join(os.path.dirname(os.path.abspath(globals().get("__file__", ""))), "assets")
+_ICON = os.path.join(_ASSETS, "icon.png")
+st.set_page_config(page_title="Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+try:
+    if os.path.exists(os.path.join(_ASSETS, "logo.png")): st.logo(os.path.join(_ASSETS, "logo.png"), icon_image=_ICON, size="large")
+except Exception:
+    pass   # an older Streamlit without st.logo: the app simply shows no logo
 
 # --- CENTRAL COLOUR PALETTE (dark / light) ---
 # The theme is fixed in .streamlit/config.toml, so read it from there. Asking the browser (st.context.theme) is not
