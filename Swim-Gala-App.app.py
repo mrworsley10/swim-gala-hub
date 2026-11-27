@@ -3500,16 +3500,20 @@ elif page_selection == VIEW_OVERVIEW:
         except TypeError:
             _swimmer_col = st.column_config.TextColumn("Swimmer", disabled=True, width="medium")
 
+        # Exact pixel widths (Streamlit 1.40+) so the three "vs" columns show their full values; older versions fall back to "small"
+        try: _px_ok = tuple(int(x) for x in str(st.__version__).split(".")[:2]) >= (1, 40)
+        except Exception: _px_ok = False
+        def _cw(px, word="small"): return px if _px_ok else word
         cfg = {
             "id": None, 
-            "Heat · Lane": st.column_config.TextColumn("H·L", disabled=True, width="small"),
-            "Entry Time": st.column_config.TextColumn("Entry", disabled=True, width="small"), 
-            "Achieved Time": st.column_config.TextColumn("Time", width="small"), 
+            "Heat · Lane": st.column_config.TextColumn("H·L", disabled=True, width=_cw(66)),
+            "Entry Time": st.column_config.TextColumn("Entry", disabled=True, width=_cw(76)), 
+            "Achieved Time": st.column_config.TextColumn("Time", width=_cw(80)), 
             "Swimmer": _swimmer_col,
-            "vs Entry": st.column_config.TextColumn("vs Entry", disabled=True, width="small"),
-            "vs County": st.column_config.TextColumn("County", disabled=True, width="small"),
-            "vs Regional": st.column_config.TextColumn("Region", disabled=True, width="small"),
-            "Coach Notes": st.column_config.TextColumn("Notes", width="medium")
+            "vs Entry": st.column_config.TextColumn("vs Entry", disabled=True, width=_cw(92)),
+            "vs County": st.column_config.TextColumn("County", disabled=True, width=_cw(92)),
+            "vs Regional": st.column_config.TextColumn("Region", disabled=True, width=_cw(92)),
+            "Coach Notes": st.column_config.TextColumn("Notes", width=_cw(110, "medium"))
         }
         
         for sess in sorted(df_final["Session"].unique()):
