@@ -267,8 +267,9 @@ _CSS = """
     .rc-banner.info .ico { background: var(--info); }
     .rc-banner.info .go { color: var(--info); }
     .st-key-rc_list, .st-key-bc_panel { background: var(--chip-bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin: 4px 0 12px 0; }
-    .st-key-undo_bar button { border: 1.5px dashed var(--accent) !important; background: transparent !important; border-radius: 12px !important; }
-    .st-key-undo_bar button p { color: var(--accent-text) !important; font-weight: 700; }
+    .st-key-undo_bar { position: fixed !important; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: min(94vw, 560px) !important; z-index: 999990; filter: drop-shadow(0 6px 16px rgba(0,0,0,0.45)); }
+    .st-key-undo_bar button { border: 2px solid var(--accent) !important; background: var(--surface) !important; border-radius: 14px !important; min-height: 3rem; }
+    .st-key-undo_bar button p { color: var(--accent-text) !important; font-weight: 800; }
     .rc-banner.slim { padding: 9px 12px; gap: 10px; margin-bottom: 8px; }
     .rc-banner.slim .ico { flex: 0 0 26px; height: 26px; font-size: 0.85rem; }
     .rc-banner.slim .big { font-size: 0.92rem; }
