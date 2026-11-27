@@ -1708,13 +1708,30 @@ def _acc_year(yy):
     yy = int(yy)
     return 2000 + yy if yy <= 40 else 1900 + yy
 
-def _fix_entry_time(t, desc):
-    """The accepted-entries report can run the end of the Comp.No into the time (Comp.No 10 + 1:24.33 reads as 11:24.33). Up to 400m a
-    time never has two-digit minutes, so the extra leading digit is dropped. 800m and 1500m times are left as they are."""
-    m = re.match(r"^(\d{2}):(\d\d\.\d\d)$", (t or "").strip())
+def _fix_entry_time(t, desc, comp=""):
+    """The accepted-entries report can run the Comp.No and the time together, in either direction.
+    Up to 400m a time never has two-digit minutes, so an extra leading digit (Comp.No 10 + 1:24.33 read as 11:24.33) is dropped.
+    From 800m a time is never faster than about 7:30 (800m) or 14:00 (1500m), so a time shorter than that has lost its first digit to the
+    Comp.No (Comp.No 261 + 1:24.60 is Comp.No 26 + 11:24.60; Comp.No 91 + 0:38.89 is 10:38.89): the Comp.No's last digit goes back on the time."""
+    tt = (t or "").strip()
     d = re.search(r"(\d+)\s*m\b", str(desc or ""), re.IGNORECASE)
-    if m and d and int(d.group(1)) <= 400: return f"{int(m.group(1)[1])}:{m.group(2)}"
-    return (t or "").strip()
+    dist = int(d.group(1)) if d else 0
+    m = re.match(r"^(\d{2}):(\d\d\.\d\d)$", tt)
+    if m and dist and dist <= 400: return f"{int(m.group(1)[1])}:{m.group(2)}"
+    if dist >= 800 and tt:
+        def _secs(x):
+            q = re.match(r"^(?:(\d{1,2}):)?(\d{1,2}):?(\d\d\.\d\d)?$", x)
+            mm = re.match(r"^(\d{1,2}):(\d\d\.\d\d)$", x)
+            if mm: return int(mm.group(1)) * 60 + float(mm.group(2))
+            return float(x) if re.match(r"^\d{1,3}\.\d\d$", x) else None
+        lo = 840 if dist >= 1500 else 450
+        sec = _secs(tt)
+        last = re.sub(r"\D", "", str(comp or ""))[-1:]
+        if sec is not None and sec < lo and last:
+            cand = last + tt
+            cs = _secs(cand)
+            if cs is not None and lo <= cs < 2400: return cand
+    return tt
 
 def acc_clubs(lines):
     """Club headings in an accepted-entries list with how many swimmers each has: {club: swimmers}."""
@@ -1762,7 +1779,7 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
             age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
         except Exception:
             age = ""
-        t = _fix_entry_time(t, desc)
+        t = _fix_entry_time(t, desc, _comp)
         if t.startswith("0:"): t = t[2:]
         entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
                         "Entry Time": t if t else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
