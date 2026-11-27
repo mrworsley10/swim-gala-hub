@@ -4094,6 +4094,8 @@ elif page_selection == VIEW_TM:
                 if has_id_col:
                     for _rid in g.loc[mask, "id"].dropna().tolist():
                         safe_update_db(_rid, "away_since", _restore)
+            elif item["kind"] == "attendance":
+                set_attendance(item["swimmer"], item["session"], item.get("prev", ""), _record=False)
             else:  # "coach": put back only the swimmers that the button changed
                 mask = (g["Session"] == item["session"]) & (g["Event"] == item["event"]) & (g["Swimmer"].isin(item["swimmers"]))
                 g.loc[mask, "Seen Coach"] = False
@@ -4102,6 +4104,22 @@ elif page_selection == VIEW_TM:
             stack.remove(item)
             st.session_state['redraw_counter'] += 1
             st.toast("Undone ✓")
+
+        # --- UNDO BAR: at the very top so a wrong tap can be reversed without hunting for it ---
+        _undo_stack = st.session_state.get("undo_stack", [])
+        if _undo_stack:
+            _u0 = _undo_stack[0]
+            with keyed_container("undo_bar"):
+                st.button(f"↩ Undo last tap: {_u0['label']}", key=f"undo_{_u0['uid']}", use_container_width=True, on_click=run_undo, args=(_u0["uid"],), help="Reverses your most recent tap")
+            if len(_undo_stack) > 1:
+                def _toggle_undo_more(): st.session_state["undo_more"] = not st.session_state.get("undo_more", False)
+                _um = bool(st.session_state.get("undo_more"))
+                with keyed_container("undo_more"):
+                    st.button(f"Earlier taps ({len(_undo_stack) - 1}) {'‹' if _um else '›'}", key="undo_more_btn", on_click=_toggle_undo_more)
+                if _um:
+                    with keyed_container("undo_list"):
+                        for _u in _undo_stack[1:]:
+                            st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
 
         # ---------------------------------------------------------
         # 1. ROLL CALL 
@@ -4211,7 +4229,7 @@ elif page_selection == VIEW_TM:
         def _pick_att(name): st.session_state["att_pick"] = name
         def _pick_ci(name, sess): st.session_state["att_pick"] = name
 
-        def set_attendance(name, sess, status):
+        def set_attendance(name, sess, status, _record=True):
             """status: '' (attending), 'late', 'withdrawn' or 'noshow'. Withdrawn writes WD and no-show writes DNS on the swimmer's events
             that have no result yet, so the roll call, marshalling and results all treat them as out. Going back to attending only
             clears the WD / DNS that this button wrote."""
@@ -4233,6 +4251,9 @@ elif page_selection == VIEW_TM:
                 g.loc[setm, "Achieved Time"] = new_code
                 if has_id_col: safe_bulk_update(g.loc[setm, "id"].dropna().astype(int).tolist(), "achieved_time", new_code)
             now = datetime.now(timezone.utc).isoformat() if status else None
+            if _record:
+                _what = {"withdrawn": "withdrawn", "noshow": "no-show", "late": "late", "": "back to attending"}.get(status, status or "attending")
+                push_undo({"kind": "attendance", "session": sess, "swimmer": name, "prev": prev if prev in ("late", "withdrawn", "noshow") else "", "label": f"{name} · {_what}"})
             g.loc[mask, "Attendance"] = status
             g.loc[mask, "Attendance At"] = now
             g.loc[mask, "Officials Told"] = False
@@ -4365,21 +4386,6 @@ elif page_selection == VIEW_TM:
         # 2. ACTION REQUIRED HUB (UNIFIED LIST)
         # ---------------------------------------------------------
         section_title("Action Required")
-
-        _undo_stack = st.session_state.get("undo_stack", [])
-        if _undo_stack:
-            _u0 = _undo_stack[0]
-            with keyed_container("undo_bar"):
-                st.button(f"↩ Undo: {_u0['label']}", key=f"undo_{_u0['uid']}", use_container_width=True, on_click=run_undo, args=(_u0["uid"],), help="Undo the last tick")
-            if len(_undo_stack) > 1:
-                def _toggle_undo_more(): st.session_state["undo_more"] = not st.session_state.get("undo_more", False)
-                _um = bool(st.session_state.get("undo_more"))
-                with keyed_container("undo_more"):
-                    st.button(f"Earlier ticks ({len(_undo_stack) - 1}) {'‹' if _um else '›'}", key="undo_more_btn", on_click=_toggle_undo_more)
-                if _um:
-                    with keyed_container("undo_list"):
-                        for _u in _undo_stack[1:]:
-                            st.button(f"↩ {_u['label']}", key=f"undo_{_u['uid']}", use_container_width=True, on_click=run_undo, args=(_u["uid"],))
 
         # Group data by event
         _pre_gala = bool((df_final["Heat"].astype(str).str.strip() == "").all())
