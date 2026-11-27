@@ -3009,7 +3009,7 @@ def _read_results_page(link, headers):
             if not row_text: continue
             low = row_text.lower()
             if not (_GALA_ROW.match(row_text) and _GALA_TIME.search(row_text)):   # a heading line, not a swimmer row
-                if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low): recent = (recent + [row_text])[-3:]
+                if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low) and not re.match(r"^\d{2,4}m\s+\d", row_text): recent = (recent + [row_text])[-3:]   # split-time lines (50m 33.32 ...) are not headings
                 _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
                 _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butter\w*|ind\w*\.?\s*medl\w*|medl\w*|im)\b", row_text, re.IGNORECASE)
                 if _me: gender = ""
@@ -3877,7 +3877,7 @@ elif page_selection == VIEW_MEDALS:
                 _eg = _top[_top["Event"] == _ev]
                 _html = f"<div class='md-ev'><div class='t'>{html_escape(str(_ev))}</div>"
                 for _hd, _g in _eg.groupby("Heading", sort=False):
-                    _lab = str(_hd).split(" | ")[-1] if _hd else ""
+                    _lab = re.sub(r"\s*-\s*Full Results\s*$", "", str(_hd).split(" | ")[-1], flags=re.IGNORECASE) if _hd else ""
                     _html += f"<div class='md-grp'><div class='h'>{html_escape(_lab[:90])}</div>"
                     for _, _r in _g.sort_values("Place").iterrows():
                         _html += (f"<div class='md-row'><span class='m'>{_medal_icon.get(int(_r['Place']), '')}</span><span class='n'>{html_escape(str(_r['Swimmer']))}"
