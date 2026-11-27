@@ -564,7 +564,7 @@ def time_check(achieved, entry, limit=0.25):
     return int(abs(off) * 100), ("faster" if off < 0 else "slower")
 
 # One-tap coaching comments in the Logger notes drawer (edit these to suit your squad)
-QUICK_NOTES = ["Great swim", "Good turns", "Strong finish", "Went out too fast"]
+QUICK_NOTES = ["Great swim", "Good turns", "Strong finish", "Went out too fast", "Missed fly kicks", "Breaststroke underwater phase"]
 
 # One-tap messages for the TM "Broadcast to Parents" box (button label -> text put in the box). Edit to suit.
 QUICK_BROADCASTS = {
