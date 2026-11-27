@@ -54,20 +54,20 @@ PALETTES = {
         "accent": "#facc15", "accent-ink": "#0b0b0b", "accent-text": "#facc15",
         "surface": "#1e293b", "surface-hover": "#334155", "border": "#334155",
         "text-strong": "#ffffff", "text-soft": "#cbd5e1", "muted": "#94a3b8",
-        "success": "#4ade80", "danger": "#ef4444", "warn": "#f97316", "info": "#60a5fa",
+        "success": "#4ade80", "danger": "#ef4444", "warn": "#f97316", "amber": "#fbbf24", "info": "#60a5fa",
         "county": "#3b82f6", "regional": "#8b5cf6",
         "gold": "#fbbf24", "silver": "#cbd5e1", "bronze": "#d97706",
-        "card-upcoming": "#1e293b", "card-raced": "#064e3b", "card-dq": "#450a0a", "card-dns": "#334155",
+        "card-upcoming": "#1e293b", "card-raced": "#064e3b", "card-amber": "#78350f", "card-dq": "#450a0a", "card-dns": "#334155",
         "chip-bg": "rgba(0,0,0,0.3)", "line": "rgba(255,255,255,0.12)", "shadow": "rgba(0,0,0,0.3)",
     },
     "light": {
         "accent": "#facc15", "accent-ink": "#0b0b0b", "accent-text": "#a16207",
         "surface": "#f1f5f9", "surface-hover": "#e2e8f0", "border": "#cbd5e1",
         "text-strong": "#0f172a", "text-soft": "#334155", "muted": "#475569",
-        "success": "#15803d", "danger": "#b91c1c", "warn": "#c2410c", "info": "#1d4ed8",
+        "success": "#15803d", "danger": "#b91c1c", "warn": "#c2410c", "amber": "#b45309", "info": "#1d4ed8",
         "county": "#2563eb", "regional": "#7c3aed",
         "gold": "#a16207", "silver": "#64748b", "bronze": "#92400e",
-        "card-upcoming": "#e2e8f0", "card-raced": "#bbf7d0", "card-dq": "#fecaca", "card-dns": "#cbd5e1",
+        "card-upcoming": "#e2e8f0", "card-raced": "#bbf7d0", "card-amber": "#fde68a", "card-dq": "#fecaca", "card-dns": "#cbd5e1",
         "chip-bg": "rgba(0,0,0,0.06)", "line": "rgba(0,0,0,0.12)", "shadow": "rgba(0,0,0,0.15)",
     },
 }
@@ -3337,14 +3337,18 @@ if page_selection == VIEW_LOGGER:
             else:
                 card_bg, badge, status_col = "var(--card-upcoming)", "UPCOMING", "var(--info)"
 
-            # Flag on the badge once a good time is logged: Regional! > County! > PB! (faster than entry time)
+            # Flag on the badge once a good time is logged: Regional! > County! > PB! (faster than entry time).
+            # Colour key: grey = DNS / withdrawn, red = DQ, green = PB (or a County / Regional time), amber = swam on the entry time or slower.
             if not is_dq and not is_dns and ach_val and ach_val not in ["NAN", "NONE"]:
                 _ach_s, _ent_s = time_to_seconds(current_race.get("Achieved Time")), time_to_seconds(current_race.get("Entry Time"))
                 _cty_s, _reg_s = target_seconds(current_race, st.session_state["target_df"])
                 if _ach_s is not None:
+                    _good = True
                     if _reg_s and _ach_s <= _reg_s: badge += " · Regional!"
                     elif _cty_s and _ach_s <= _cty_s: badge += " · County!"
                     elif _ent_s and _ach_s < _ent_s: badge += " · PB!"
+                    elif _ent_s: _good = False   # on the entry time or slower: amber
+                    if not _good: card_bg, status_col = "var(--card-amber)", "var(--amber)"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div><div class='lg-tgt'>{target_str}</div></div>" if target_str else ""
