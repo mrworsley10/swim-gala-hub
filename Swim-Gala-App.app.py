@@ -3297,33 +3297,21 @@ if page_selection == VIEW_LOGGER:
                     st.button("First race" if st.session_state.race_idx == 0 else "‹ Prev swimmer", key="nav_prev", use_container_width=True, disabled=(st.session_state.race_idx == 0), on_click=_step_race, args=(-1,))
                 with nav2:
                     st.button(next_label, key="nav_next", type="primary", use_container_width=True, disabled=(st.session_state.race_idx == len(live_races) - 1), on_click=_step_race, args=(1,))
-                # Skip a whole event at a time: first swimmer of the previous / next event
-                _evs = live_races["_event_num"].tolist()
-                st.session_state["_race_evts"] = _evs
-                _ci = st.session_state.race_idx
-                _has_prev_ev = any(e != _evs[_ci] for e in _evs[:_ci])
-                _has_next_ev = any(e != _evs[_ci] for e in _evs[_ci + 1:])
-                def _step_event(delta):
-                    keys, evs = st.session_state.get("_race_keys") or [], st.session_state.get("_race_evts") or []
-                    cur = st.session_state.get("active_race_key")
-                    if cur not in keys or len(evs) != len(keys): return
-                    i = keys.index(cur)
-                    if delta > 0:
-                        for j in range(i + 1, len(keys)):
-                            if evs[j] != evs[i]:
-                                st.session_state["active_race_key"] = keys[j]; return
-                    else:
-                        k = i
-                        while k >= 0 and evs[k] == evs[i]: k -= 1
-                        if k >= 0:
-                            m = k
-                            while m > 0 and evs[m - 1] == evs[k]: m -= 1
-                            st.session_state["active_race_key"] = keys[m]
-                nav3, nav4 = st.columns(2)
-                with nav3:
-                    st.button("‹ Event", key="ev_prev", use_container_width=True, disabled=not _has_prev_ev, on_click=_step_event, args=(-1,))
-                with nav4:
-                    st.button("Event ›", key="ev_next", use_container_width=True, disabled=not _has_next_ev, on_click=_step_event, args=(1,))
+                # Heat buttons for this event: one tap jumps to the first swimmer of that heat (events are chosen with "Jump to event" in the sidebar)
+                _cur_row = live_races.iloc[st.session_state.race_idx]
+                _ev_rows = live_races[(live_races["_event_num"] == _cur_row["_event_num"]) & (live_races["Session"] == _cur_row["Session"])]
+                _heat_first = {}
+                for _hk, _hv in zip(_ev_rows["_stable_key"], _ev_rows["Heat"]):
+                    _heat_first.setdefault(str(_hv).strip(), _hk)
+                def _go_heat(key): st.session_state["active_race_key"] = key
+                if len(_heat_first) > 1:
+                    _hl = list(_heat_first.items())
+                    _cur_heat = str(_cur_row["Heat"]).strip()
+                    for _r0 in range(0, len(_hl), 6):
+                        _chunk = _hl[_r0:_r0 + 6]
+                        for _hc, (_hn, _hkey) in zip(st.columns(6 if len(_hl) > 6 else len(_chunk)), _chunk):
+                            with _hc:
+                                st.button(f"H{_hn}", key=f"heat_nav_{_hn}", use_container_width=True, type="primary" if _hn == _cur_heat else "secondary", on_click=_go_heat, args=(_hkey,))
             
             # --- 2. LOCAL STATUS DETERMINATION ---
             ach_val = str(current_race.get('Achieved Time', '')).strip().upper()
