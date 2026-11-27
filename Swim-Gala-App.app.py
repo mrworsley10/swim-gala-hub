@@ -21,9 +21,10 @@ VIEW_SUMMARY = "📈 Team Summary"
 VIEW_WALL = "📋 Swimmer Wall Planner"
 VIEW_TM = "🚩 TM Marshalling Info"
 VIEW_GALA = "🏆 Gala Summary"
+VIEW_MEDALS = "🏅 Medal Table"
 
 # --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
-VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM, "gala": VIEW_GALA}
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS}
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
@@ -481,7 +482,7 @@ if "page_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA]
+_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA, VIEW_MEDALS]
 if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_TM
 page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
 
@@ -589,7 +590,7 @@ def short_name(name, max_first=10):
     first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
-icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🏆 GALA" if page_selection == VIEW_GALA else "🚩 TRACKER"
+icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "🚩 TRACKER"
 _header_slot = st.empty()
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
@@ -3826,6 +3827,64 @@ elif page_selection == VIEW_WALL:
 
 
 # --- 🚩 TM MARSHALLING INFO VIEW ---
+elif page_selection == VIEW_MEDALS:
+    st.markdown("""<style>
+    .md-ev { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+    .md-ev .t { color: var(--text-strong); font-weight: 800; font-size: 1.05rem; }
+    .md-grp { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+    .md-grp .h { color: var(--muted); font-size: 0.74rem; font-weight: 700; margin-bottom: 3px; }
+    .md-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; color: var(--text-soft); font-size: 0.95rem; }
+    .md-row .m { width: 1.6rem; flex: none; }
+    .md-row .n { color: var(--text-strong); font-weight: 700; flex: 1; }
+    .md-row .c { color: var(--muted); font-size: 0.85rem; }
+    .md-row .x { font-variant-numeric: tabular-nums; font-weight: 700; }
+    @media print { section[data-testid="stSidebar"], header, .stButton, .app-header { display: none !important; } }
+    </style>""", unsafe_allow_html=True)
+    st.markdown("### 🏅 Medal Table")
+    st.caption("Gold, silver and bronze for every event and age group (all clubs), read from the official results link. Press Refresh when new results are published.")
+    _md_url = room_gala_url(st.session_state.get("gala_df")) or st.session_state.get("last_url", "")
+    if not _md_url:
+        _md_url = st.text_input("Results link", value="", key="md_url", placeholder="https://...  (the Sportsystems results link; no room is open, so it is needed here)").strip()
+    def _md_read():
+        try:
+            _r, _d = read_gala_results(_md_url)
+            st.session_state["_medals"] = {"df": _r, "at": datetime.now().strftime("%H:%M:%S")}
+            st.session_state.pop("_medals_err", None)
+        except Exception as _e:
+            st.session_state["_medals_err"] = str(_e)
+    _md_c1, _md_c2 = st.columns([1, 1])
+    with _md_c1:
+        _md_refresh = st.button("🔄 Refresh results", key="md_refresh", use_container_width=True, type="primary", disabled=not _md_url)
+    with _md_c2:
+        _md_latest = st.checkbox("Latest events first", value=True, key="md_latest")
+    if _md_url and (_md_refresh or "_medals" not in st.session_state):
+        with st.spinner("⏳ Reading the results, one moment..."): _md_read()
+    if st.session_state.get("_medals_err"): st.error(f"Couldn't read the results link: {st.session_state['_medals_err']}")
+    _md = st.session_state.get("_medals")
+    if _md is not None:
+        _mdf = _md["df"]
+        _q = str(st.session_state.get("search_query", "") or "").strip().lower()
+        _top = _mdf[_mdf["Place"].between(1, 3)].copy() if len(_mdf) else _mdf
+        if _q and len(_top): _top = _top[_top.apply(lambda r: _q in f"{r['Event']} {r['Swimmer']} {r['Club']}".lower(), axis=1)]
+        st.caption(f"Read at {_md['at']} · {len(_mdf)} placed swims on the results site" + (f" · filtered by '{_q}'" if _q else ""))
+        if _top.empty:
+            st.info("No medal places to show yet. Results appear here once they are published at the results link.")
+        else:
+            _top["_en"] = _top["Event"].map(get_event_num)
+            _evs = sorted(_top["Event"].unique(), key=get_event_num, reverse=bool(_md_latest))
+            _medal_icon = {1: "🥇", 2: "🥈", 3: "🥉"}
+            for _ev in _evs:
+                _eg = _top[_top["Event"] == _ev]
+                _html = f"<div class='md-ev'><div class='t'>{html_escape(str(_ev))}</div>"
+                for _hd, _g in _eg.groupby("Heading", sort=False):
+                    _lab = str(_hd).split(" | ")[-1] if _hd else ""
+                    _html += f"<div class='md-grp'><div class='h'>{html_escape(_lab[:90])}</div>"
+                    for _, _r in _g.sort_values("Place").iterrows():
+                        _html += (f"<div class='md-row'><span class='m'>{_medal_icon.get(int(_r['Place']), '')}</span><span class='n'>{html_escape(str(_r['Swimmer']))}"
+                                  f" <span class='c'>({html_escape(str(_r['Age']))})</span></span><span class='c'>{html_escape(str(_r['Club']))}</span><span class='x'>{html_escape(str(_r['Time']))}</span></div>")
+                    _html += "</div>"
+                st.markdown(_html + "</div>", unsafe_allow_html=True)
+
 elif page_selection == VIEW_GALA:
     st.markdown("""<style>
     .gs-card { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
