@@ -3344,12 +3344,11 @@ if page_selection == VIEW_LOGGER:
                 _ach_s, _ent_s = time_to_seconds(current_race.get("Achieved Time")), time_to_seconds(current_race.get("Entry Time"))
                 _cty_s, _reg_s = target_seconds(current_race, st.session_state["target_df"])
                 if _ach_s is not None:
-                    _good = True
                     if _reg_s and _ach_s <= _reg_s: badge += " · Regional!"
                     elif _cty_s and _ach_s <= _cty_s: badge += " · County!"
                     elif _ent_s and _ach_s < _ent_s: badge += " · PB!"
-                    elif _ent_s: _good = False   # on the entry time or slower: amber
-                    if not _good: card_bg, status_col = "var(--card-amber)", "var(--amber)"
+                    # Colour follows the PB only: on the entry time or slower is amber, even if a County/Regional time was hit
+                    if _ent_s and _ach_s >= _ent_s: card_bg, status_col = "var(--card-amber)", "var(--amber)"
             
             target_str = get_target_analysis(current_race, st.session_state["target_df"], not st.session_state["target_df"].empty, multiline=True)
             target_html = f"<div><div class='lg-tgt'>{target_str}</div></div>" if target_str else ""
