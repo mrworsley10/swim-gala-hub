@@ -3009,7 +3009,7 @@ def _read_results_page(link, headers):
             if not row_text: continue
             low = row_text.lower()
             if not (_GALA_ROW.match(row_text) and _GALA_TIME.search(row_text)):   # a heading line, not a swimmer row
-                if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low) and not re.match(r"^\d{2,4}m\s+\d", row_text): recent = (recent + [row_text])[-3:]   # split-time lines (50m 33.32 ...) are not headings
+                if len(row_text) < 120 and not re.search(r"\b(place|pos|lane)\b", low) and not re.match(r"^\d{2,4}m\b", row_text): recent = (recent + [row_text])[-3:]   # split-time lines ("50m 33.32 ..." and "1250m - 1300m - ... 18:37.17") are not headings
                 _me = re.search(r"Event\s+(\d+)", row_text, re.IGNORECASE)
                 _ms = re.search(r"(\d{2,4})\s*m?\s+(free\w*|back\w*|breast\w*|fly|butter\w*|ind\w*\.?\s*medl\w*|medl\w*|im)\b", row_text, re.IGNORECASE)
                 if _me: gender = ""
