@@ -3565,6 +3565,7 @@ elif page_selection == VIEW_OVERVIEW:
                             column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
                             hide_index=False,
                             use_container_width=True,
+                            height=min(40 + 35 * len(_grid), 2600),   # as tall as its rows, so the table never traps a phone swipe (the page scrolls instead)
                             key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
                         )
                     
