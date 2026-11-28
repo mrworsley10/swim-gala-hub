@@ -114,20 +114,34 @@ try {
         return th ? (th.textContent || '').trim() : '';
     };
     // One tap on a Time cell opens its editor (normally the first tap only selects and a second tap opens it).
-    // Done inside the tap itself, so phones still allow the keyboard to appear.
+    // The grid updates its "selected cell" a moment after the tap, so we remember what was selected BEFORE the tap and only open
+    // a cell once the selection is different (or, if nothing changed, shortly afterwards if no editor has opened).
     if (!window.parent.__gridOneTapBound) {
         window.parent.__gridOneTapBound = true;
-        pdoc.addEventListener('click', (e) => {
-            if (window.parent.__gridOpening) return;
-            const g = e.target && e.target.closest ? e.target.closest('[data-testid="stDataFrame"], [data-testid="stDataEditor"]') : null;
-            if (!g) return;
-            window.parent.__lastGrid = g;
-            if (pdoc.querySelector('.gdg-clip-region')) return;   // an editor is already open
-            const td = g.querySelector('td[role="gridcell"][aria-selected="true"]');
+        const gridOf = (e) => (e.target && e.target.closest) ? e.target.closest('[data-testid="stDataFrame"], [data-testid="stDataEditor"]') : null;
+        const selectedCell = (g) => g ? g.querySelector('td[role="gridcell"][aria-selected="true"]') : null;
+        const openIfTime = (g) => {
+            if (!g || pdoc.querySelector('.gdg-clip-region')) return;            // an editor is already open
+            const td = selectedCell(g);
             if (!td || td.getAttribute('aria-readonly') === 'true') return;
             if (activeGridColumn() !== 'Time') return;
             window.parent.__gridOpening = true;
             try { td.click(); } finally { window.parent.__gridOpening = false; }
+        };
+        pdoc.addEventListener('pointerdown', (e) => {
+            const g = gridOf(e);
+            const td = selectedCell(g);
+            window.parent.__selBeforeTap = td ? td.id : '';
+        }, true);
+        pdoc.addEventListener('click', (e) => {
+            if (window.parent.__gridOpening) return;
+            const g = gridOf(e);
+            if (!g) return;
+            window.parent.__lastGrid = g;
+            const td = selectedCell(g);
+            const now = td ? td.id : '';
+            if (now && now !== window.parent.__selBeforeTap) { openIfTime(g); return; }   // selection already moved to the tapped cell
+            setTimeout(() => openIfTime(g), 70);                                          // selection not updated yet: look again in a moment
         });
     }
     const tagTimeInputs = () => {
