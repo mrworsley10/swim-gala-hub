@@ -113,6 +113,23 @@ try {
         const th = g.querySelector('th[role="columnheader"][aria-colindex="' + td.getAttribute('aria-colindex') + '"]');
         return th ? (th.textContent || '').trim() : '';
     };
+    // One tap on a Time cell opens its editor (normally the first tap only selects and a second tap opens it).
+    // Done inside the tap itself, so phones still allow the keyboard to appear.
+    if (!window.parent.__gridOneTapBound) {
+        window.parent.__gridOneTapBound = true;
+        pdoc.addEventListener('click', (e) => {
+            if (window.parent.__gridOpening) return;
+            const g = e.target && e.target.closest ? e.target.closest('[data-testid="stDataFrame"], [data-testid="stDataEditor"]') : null;
+            if (!g) return;
+            window.parent.__lastGrid = g;
+            if (pdoc.querySelector('.gdg-clip-region')) return;   // an editor is already open
+            const td = g.querySelector('td[role="gridcell"][aria-selected="true"]');
+            if (!td || td.getAttribute('aria-readonly') === 'true') return;
+            if (activeGridColumn() !== 'Time') return;
+            window.parent.__gridOpening = true;
+            try { td.click(); } finally { window.parent.__gridOpening = false; }
+        });
+    }
     const tagTimeInputs = () => {
         pdoc.querySelectorAll('input[aria-label="Logged Time"]').forEach(el => {
             if (el.getAttribute('inputmode') !== 'decimal') {
