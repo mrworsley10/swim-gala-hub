@@ -97,9 +97,34 @@ keepAwake();
 // Numeric keypad for the Logged Time box (phones show digits instead of the full keyboard)
 try {
     const pdoc = window.parent.document;
+    // Coach overview table: remember which table was touched last, so we can tell which column its cell editor belongs to
+    if (!window.parent.__gridPtrBound) {
+        window.parent.__gridPtrBound = true;
+        pdoc.addEventListener('pointerdown', (e) => {
+            const g = e.target && e.target.closest ? e.target.closest('[data-testid="stDataFrame"], [data-testid="stDataEditor"]') : null;
+            if (g) window.parent.__lastGrid = g;
+        }, true);
+    }
+    const activeGridColumn = () => {
+        const g = window.parent.__lastGrid;
+        if (!g) return '';
+        const td = g.querySelector('td[role="gridcell"][aria-selected="true"]');
+        if (!td) return '';
+        const th = g.querySelector('th[role="columnheader"][aria-colindex="' + td.getAttribute('aria-colindex') + '"]');
+        return th ? (th.textContent || '').trim() : '';
+    };
     const tagTimeInputs = () => {
         pdoc.querySelectorAll('input[aria-label="Logged Time"]').forEach(el => {
             if (el.getAttribute('inputmode') !== 'decimal') {
+                el.setAttribute('inputmode', 'decimal');
+                el.setAttribute('enterkeyhint', 'done');
+            }
+        });
+        // Digit pad only while the "Time" cell of an overview table is being edited (Notes keeps the full keyboard)
+        pdoc.querySelectorAll('.gdg-clip-region textarea.gdg-input, .gdg-clip-region input.gdg-input').forEach(el => {
+            if (el.getAttribute('data-numpad-checked')) return;
+            el.setAttribute('data-numpad-checked', '1');
+            if (activeGridColumn() === 'Time') {
                 el.setAttribute('inputmode', 'decimal');
                 el.setAttribute('enterkeyhint', 'done');
             }
