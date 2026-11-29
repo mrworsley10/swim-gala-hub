@@ -601,10 +601,18 @@ QUICK_BROADCASTS = {
     "🏆 Presentations": "Presentations are about to start.",
 }
 
+def target_age(row):
+    """Age used to look up County/Regional times: the swimmer's age at the championship cut-off (31 Dec of the gala year),
+    when the room holds it ('County Age', worked out from the date of birth in the accepted-entries report). Otherwise their age on the day."""
+    try: ca = row.get("County Age", "")
+    except Exception: ca = ""
+    ca = safe_int(ca, -1) if str(ca).strip() not in ("", "nan", "None") else -1
+    return ca if ca > 0 else safe_int(row.get("Age"), -1)
+
 def target_seconds(row, target_df):
     """(county_seconds, regional_seconds) for this swimmer's event, or (None, None) when there is no matching target."""
     if target_df is None or target_df.empty: return None, None
-    match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == safe_int(row.get('Age'), -1)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
+    match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == target_age(row)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
     if match.empty: return None, None
     return time_to_seconds(match.iloc[0].get('County_Time', "")), time_to_seconds(match.iloc[0].get('Regional_Time', ""))
 
@@ -821,6 +829,8 @@ def room_records(df, pin, gala_url=""):
             "in_marshalling": safe_bool(row.get("In Marshalling")),
             "official_placement": ""
         })
+        _ca = safe_str(row.get("County Age")).strip() if "County Age" in df.columns else ""
+        if _ca: records[-1]["county_age"] = _ca
     return records
 
 def create_room(df, gala_url=""):
@@ -1018,7 +1028,7 @@ def fetch_room(pin):
         data = response.data
         if not data: return pd.DataFrame()
         
-        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told"})
+        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told", "county_age": "County Age"})
         st.session_state["_away_ok"] = "Away Since" in df.columns   # False until the away_since column exists in Supabase
         st.session_state["_att_ok"] = "Attendance" in df.columns    # False until the attendance columns exist in Supabase
         
@@ -1804,11 +1814,12 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
             d0 = date(_acc_year(dob[6:8]), int(dob[3:5]), int(dob[0:2]))
             g = date(_acc_year(yy), int(mm), int(dd))
             age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
+            county_age = str(g.year - d0.year)   # age on 31 Dec of the gala year (the County/Regional cut-off)
         except Exception:
-            age = ""
+            age, county_age = "", ""
         t = _fix_entry_time(t, desc, _comp)
         if t.startswith("0:"): t = t[2:]
-        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
+        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "County Age": county_age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
                         "Entry Time": t if t else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     if entries:
         st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
@@ -1862,7 +1873,7 @@ def get_target_analysis(row, target_df, has_targets, multiline=True):
     ach_sec, ent_sec = time_to_seconds(row.get('Achieved Time')), time_to_seconds(row.get('Entry Time'))
     c_sec, r_sec = None, None
     if has_targets:
-        match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == safe_int(row.get('Age'), -1)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
+        match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == target_age(row)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
         if not match.empty:
             c_sec = time_to_seconds(match.iloc[0].get('County_Time', ""))
             r_sec = time_to_seconds(match.iloc[0].get('Regional_Time', ""))
@@ -1923,7 +1934,7 @@ def target_parts(row, target_df, has_targets):
     ach_sec, ent_sec = time_to_seconds(row.get('Achieved Time')), time_to_seconds(row.get('Entry Time'))
     c_sec, r_sec = None, None
     if has_targets:
-        match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == safe_int(row.get('Age'), -1)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
+        match = target_df[(target_df['Gender'] == extract_gender(row.get('Event', ''))) & (target_df['Age'] == target_age(row)) & (target_df['Event'].str.lower() == extract_standard_event(row.get('Event', '')).lower())]
         if not match.empty:
             c_sec = time_to_seconds(match.iloc[0].get('County_Time', ""))
             r_sec = time_to_seconds(match.iloc[0].get('Regional_Time', ""))
@@ -2834,7 +2845,7 @@ def build_gala_report(df, target_df, meet="", full_names=False):
             faster.append((ent - ach, nm(r["Swimmer"]), evt, r["Entry Time"], r["Achieved Time"])); bucket[0] += 1
         else: notfaster += 1; bucket[1] += 1
         if has_t and ach is not None:
-            m = target_df[(target_df["Gender"] == extract_gender(r["Event"])) & (target_df["Age"] == safe_int(r["Age"] if "Age" in d.columns else None, -1)) & (target_df["Event"].str.lower() == (extract_standard_event(r["Event"]) or "").lower())]
+            m = target_df[(target_df["Gender"] == extract_gender(r["Event"])) & (target_df["Age"] == target_age(r)) & (target_df["Event"].str.lower() == (extract_standard_event(r["Event"]) or "").lower())]
             if not m.empty:
                 c_sec, r_sec = time_to_seconds(m.iloc[0].get("County_Time", "")), time_to_seconds(m.iloc[0].get("Regional_Time", ""))
                 if c_sec and ach <= c_sec: n_cou += 1
@@ -3584,7 +3595,8 @@ elif page_selection == VIEW_OVERVIEW:
                         # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
                         # Age goes after the name ("Conrad Chan (11)") so the table has one column less and fits the screen better
                         _grid = edf[display_cols].copy()
-                        _grid["Swimmer"] = [f"{n} ({a})" if str(a).strip() not in ("", "nan", "None") else str(n) for n, a in zip(edf["Swimmer"], edf["Age"])]
+                        _cas = edf["County Age"] if "County Age" in edf.columns else [""] * len(edf)
+                        _grid["Swimmer"] = [(f"{n} ({a} · C{c})" if str(c).strip() not in ("", "nan", "None") and str(c).strip() != str(a).strip() else f"{n} ({a})") if str(a).strip() not in ("", "nan", "None") else str(n) for n, a, c in zip(edf["Swimmer"], edf["Age"], _cas)]
                         edited_edf = st.data_editor(
                             _grid.set_index("Swimmer"),
                             column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
