@@ -2637,6 +2637,9 @@ Tap **Download example file** to get a ready-made template to fill in, then uplo
             if _ca_has < len(_ca_room):
                 _ca_missing = len(_ca_room) - _ca_has
                 if st.checkbox(f"Fill in missing birth years ({_ca_missing} swim{'s' if _ca_missing != 1 else ''})", key="ca_fill"):
+                    _ca_blank = _ca_room["Birth Year"].astype(str).str.strip().replace({"nan": "", "None": ""}) == "" if "Birth Year" in _ca_room.columns else _ca_room["Swimmer"].astype(bool)
+                    _ca_who = sorted(_ca_room.loc[_ca_blank, "Swimmer"].astype(str).unique())
+                    st.caption("No birth year (they use today's age): " + ", ".join(_ca_who))
                     _ca_f = st.file_uploader("Accepted-entries PDF (to fill in birth years)", type=["pdf"], key="ca_up")
                     if _ca_f is not None:
                         try:
