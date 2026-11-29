@@ -1287,21 +1287,6 @@ if st.session_state.get("room_pin"):
         st.session_state["gala_df"] = pd.DataFrame()
         st.session_state["target_df"] = pd.DataFrame()
         st.rerun()
-        
-    with st.sidebar.expander("🔗 Role links", expanded=False):
-        try: _host = st.context.headers.get("Host", "")
-        except Exception: _host = ""
-        _scheme = "http" if _host.startswith(("localhost", "127.")) else "https"
-        _base = f"{_scheme}://{_host}/" if _host else "/"
-        help_popover("Save one on each person's home screen. Each link joins this room and opens their screen.")
-        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Wall Planner", "wall")]:
-            st.caption(_label)
-            st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
-        st.caption("Parents - paste into the parents' WhatsApp group")
-        _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
-        if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
-        else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
-
 else:
     st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
     
@@ -1363,8 +1348,27 @@ elif "room" in st.query_params:
     del st.query_params["room"]
 
 st.sidebar.divider()
+# Sidebar order, top to bottom: ... Official Results, Load Data Source, (Add to this room), Role links, Owner Tools. Streamlit places things in the
+# order they are created, so these empty slots reserve the places for expanders whose content is filled in further down the script.
+_pre_slot = st.sidebar.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load acceptance list / start lists" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+_add_slot = st.sidebar.container()
+_role_slot = st.sidebar.container()
+if st.session_state.get("room_pin"):
+    with _role_slot.expander("🔗 Role links", expanded=False):
+        try: _host = st.context.headers.get("Host", "")
+        except Exception: _host = ""
+        _scheme = "http" if _host.startswith(("localhost", "127.")) else "https"
+        _base = f"{_scheme}://{_host}/" if _host else "/"
+        help_popover("Save one on each person's home screen. Each link joins this room and opens their screen.")
+        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Wall Planner", "wall")]:
+            st.caption(_label)
+            st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+        st.caption("Parents - paste into the parents' WhatsApp group")
+        _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
+        if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
+        else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
 _gdf_now = st.session_state.get("gala_df")
 if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.empty:
     _g_url = ""
@@ -1475,7 +1479,7 @@ def _render_update_panel():
             st.rerun()
 if st.session_state.get("room_pin"):
     if st.session_state.get("pending_add") is not None and not _upd_view and not _acc_view:
-        with st.sidebar.expander("➕ Add to this room", expanded=True):
+        with _add_slot.expander("➕ Add to this room", expanded=True):
             _pa = st.session_state["pending_add"]
             _room_now = fetch_room(st.session_state["room_pin"])
             _to_add, _skipped = plan_add(_room_now, _pa)
@@ -2214,7 +2218,7 @@ def publish_results_found(room_pin, found, list_unmatched=True):
     return matched, unmatched
 
 if st.session_state.get("room_pin"):
-    with st.sidebar.expander("🏅 Official Results", expanded=False):
+    with _pre_slot.expander("🏅 Official Results", expanded=False):
         help_popover("Once results are published, fetch the official placements so medals show for your swimmers.")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
