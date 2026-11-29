@@ -287,6 +287,7 @@ _CSS = """
     .rc-away-tag { color: var(--warn); font-weight: 800; }
     .rc-away-tag.late { color: var(--danger); }
     .rc-sub.wrap { white-space: normal; }
+    .rc-sub b { color: var(--text-strong); font-weight: 800; font-size: 0.85rem; }
     .rc-banner.red { background: rgba(239,68,68,0.13); border: 1px solid rgba(239,68,68,0.55); border-left: 5px solid var(--danger); }
     .rc-banner.red .ico { background: var(--danger); }
     [class*="st-key-rcbtnA_"], [class*="st-key-rcbtnB_"] { position: absolute; bottom: 0; height: 40px; width: 50%; z-index: 3; }
@@ -2768,13 +2769,13 @@ def away_grid(away_list, session, on_back):
                         st.markdown(away_card_html(_nm, _mn), unsafe_allow_html=True)
                         st.button("Back", key=f"rcbtn_{_safe}", on_click=on_back, args=(_nm, session), use_container_width=True)
 
-def heat_card_html(name, lane, age, away_min=None):
-    """A marshalling card: big coloured lane number, the swimmer's name and age. Tap = into marshalling."""
+def heat_card_html(name, lane, age, away_min=None, heat=None):
+    """A marshalling card: the swimmer's name, then Heat and Lane in plain bold text, and age. Tap = into marshalling."""
     ln = str(lane).strip()
-    col = _AVATAR_COLOURS[safe_int(ln, 0) % len(_AVATAR_COLOURS)]
-    sub = f"Lane {html_escape(ln)}" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
+    hl = (f"Heat {html_escape(str(heat).strip())} · " if heat is not None and str(heat).strip() not in ("", "nan", "None") else "") + f"Lane {html_escape(ln)}"
+    sub = f"<b>{hl}</b>" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
     if away_min is not None: sub += f' · <span class="rc-away-tag{" late" if away_min >= AWAY_ALERT_MIN else ""}">Away {away_min} min</span>'
-    return (f'<div class="rc-card" title="{html_escape(str(name))}"><div class="rc-av rc-lane" style="background:{col}">{html_escape(ln)}</div>'
+    return (f'<div class="rc-card" title="{html_escape(str(name))}">'
             f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub wrap">{sub}</div></div>'
             f'<div class="rc-act">→</div></div>')
 
@@ -4801,7 +4802,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
 
                                         _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
                                         with keyed_container(f"rccard_{_hsafe}"):
-                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
+                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"]), sw.get("Heat", "")), unsafe_allow_html=True)
                                             st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
                         if len(_sent_df):
                             with st.expander(f"✓ Sent to marshalling ({len(_sent_df)})"):
