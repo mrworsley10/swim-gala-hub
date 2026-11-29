@@ -266,6 +266,9 @@ _CSS = """
     [data-testid="stExpander"] summary:hover { background: var(--surface-hover); }
     /* Search is a full-width rounded bar */
     .st-key-search_row [data-testid="stButton"] button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
+    [class*="st-key-sent_rows_"] div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; border-bottom: 1px solid var(--border); }
+    [class*="st-key-sent_rows_"] div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
+    [class*="st-key-sent_rows_"] div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 92px !important; width: 92px !important; min-width: 92px !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 108px !important; width: 108px !important; min-width: 108px !important; }
@@ -2769,10 +2772,12 @@ def away_grid(away_list, session, on_back):
                         st.markdown(away_card_html(_nm, _mn), unsafe_allow_html=True)
                         st.button("Back", key=f"rcbtn_{_safe}", on_click=on_back, args=(_nm, session), use_container_width=True)
 
-def heat_card_html(name, lane, age, away_min=None, heat=None):
+def heat_card_html(name, lane, age, away_min=None, heat=None, entry=None):
     """A marshalling card: the swimmer's name, then Heat and Lane in plain bold text, and age. Tap = into marshalling."""
     ln = str(lane).strip()
     hl = (f"Heat {html_escape(str(heat).strip())} · " if heat is not None and str(heat).strip() not in ("", "nan", "None") else "") + f"Lane {html_escape(ln)}"
+    _en = str(entry).strip() if entry is not None else ""
+    if _en and _en.upper() not in ("NT", "N/A", "NAN", "NONE"): hl += f" · Entry {html_escape(_en)}"
     sub = f"<b>{hl}</b>" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
     if away_min is not None: sub += f' · <span class="rc-away-tag{" late" if away_min >= AWAY_ALERT_MIN else ""}">Away {away_min} min</span>'
     return (f'<div class="rc-card" title="{html_escape(str(name))}">'
@@ -4693,14 +4698,25 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
             events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
             action_items_exist = False
         
-            def _sent_rows_html(sdf):
-                """Swimmers already sent to marshalling, with heat and lane in plain sight (so the TM can read it out when a child comes back and asks)."""
-                _out = ""
-                for _, _sw in sdf.sort_values(by=["_sort_heat", "_sort_lane"]).iterrows():
-                    _out += (f"<div style='display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--border);'>"
-                             f"<span style='font-weight:700;color:var(--text-strong);'>✓ {html_escape(str(_sw['Swimmer']))}</span>"
-                             f"<span style='font-weight:800;color:var(--text-strong);white-space:nowrap;'>Heat {html_escape(str(_sw['Heat']))} · Lane {html_escape(str(_sw['Lane']))}</span></div>")
-                return _out
+            def unsend_marsh(s_, e_, n_, h_, db_id):
+                """Took a swimmer by mistake: put them back in the list (the same change the Undo bar makes)."""
+                _g = st.session_state["gala_df"]
+                _m = (_g["Session"] == s_) & (_g["Event"] == e_) & (_g["Swimmer"] == n_) & (_g["Heat"].astype(str) == str(h_))
+                _g.loc[_m, "In Marshalling"] = False
+                if has_id_col and pd.notna(db_id): safe_update_db(db_id, "in_marshalling", False)
+                st.session_state['redraw_counter'] += 1
+
+            def _render_sent_rows(sdf, kprefix):
+                """Swimmers already sent to marshalling: name, then Heat, Lane and entry time in plain bold text, and an Undo for a tap made by accident."""
+                with keyed_container("sent_rows_" + re.sub(r"[^A-Za-z0-9]", "_", str(kprefix))):
+                    for _, _sw in sdf.sort_values(by=["_sort_heat", "_sort_lane"]).iterrows():
+                        _ent = str(_sw.get("Entry Time", "") or "").strip()
+                        _ent_txt = f" · Entry {html_escape(_ent)}" if _ent and _ent.upper() not in ("NT", "N/A", "NAN", "NONE") else ""
+                        _c1, _c2 = st.columns([4, 1.4])
+                        _c1.markdown(f"<div style='padding:4px 2px;'><div style='font-weight:700;color:var(--text-strong);'>✓ {html_escape(str(_sw['Swimmer']))}</div>"
+                                     f"<div style='font-weight:800;color:var(--text-strong);font-size:0.9rem;'>Heat {html_escape(str(_sw['Heat']))} · Lane {html_escape(str(_sw['Lane']))}{_ent_txt}</div></div>", unsafe_allow_html=True)
+                        _uk = re.sub(r"[^A-Za-z0-9]", "_", f"unsend_{_sw['Session']}_{_sw['Event']}_{_sw['Heat']}_{_sw['Swimmer']}")
+                        _c2.button("↩ Undo", key=_uk, use_container_width=True, on_click=unsend_marsh, args=(_sw["Session"], _sw["Event"], _sw["Swimmer"], _sw["Heat"], _sw.get("id")))
 
             for evt_raw in events_in_session:
                 evt_df = sess_df[sess_df["Event"] == evt_raw]
@@ -4741,7 +4757,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
                                 f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
                     with st.expander(f"✓ Sent to marshalling ({len(active_evt_df)})"):
-                        st.markdown(_sent_rows_html(active_evt_df), unsafe_allow_html=True)
+                        _render_sent_rows(active_evt_df, f"{active_session}_{evt_raw}_all")
                     continue
 
                 action_items_exist = True
@@ -4802,11 +4818,11 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
 
                                         _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
                                         with keyed_container(f"rccard_{_hsafe}"):
-                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"]), sw.get("Heat", "")), unsafe_allow_html=True)
+                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"]), sw.get("Heat", ""), sw.get("Entry Time", "")), unsafe_allow_html=True)
                                             st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
                         if len(_sent_df):
                             with st.expander(f"✓ Sent to marshalling ({len(_sent_df)})"):
-                                st.markdown(_sent_rows_html(_sent_df), unsafe_allow_html=True)
+                                _render_sent_rows(_sent_df, f"{active_session}_{evt_raw}_{_hnum}")
 
             if _pre_gala:
                 st.markdown("<div class='sess-done'><div class='b'>📋</div><div class='h'>Waiting for the start lists</div><div class='t'>These swimmers come from the accepted-entries list, so there are no heats or lanes yet. Load the start lists when they are published and the marshalling cards appear here.</div></div>", unsafe_allow_html=True)
