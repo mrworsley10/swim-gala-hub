@@ -601,8 +601,12 @@ QUICK_BROADCASTS = {
     "🏆 Presentations": "Presentations are about to start.",
 }
 
+# County/Regional times are for the age the swimmer will be on 31 December of this year (change it each season; the sidebar step
+# "Add county ages to this room" then refreshes a room). 2027 = age on 31 Dec 2027.
+COUNTY_CUTOFF_YEAR = 2027
+
 def target_age(row):
-    """Age used to look up County/Regional times: the swimmer's age at the championship cut-off (31 Dec of the gala year),
+    """Age used to look up County/Regional times: the swimmer's age at the championship cut-off (31 Dec COUNTY_CUTOFF_YEAR),
     when the room holds it ('County Age', worked out from the date of birth in the accepted-entries report). Otherwise their age on the day."""
     try: ca = row.get("County Age", "")
     except Exception: ca = ""
@@ -1814,7 +1818,7 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
             d0 = date(_acc_year(dob[6:8]), int(dob[3:5]), int(dob[0:2]))
             g = date(_acc_year(yy), int(mm), int(dd))
             age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
-            county_age = str(g.year - d0.year)   # age on 31 Dec of the gala year (the County/Regional cut-off)
+            county_age = str(COUNTY_CUTOFF_YEAR - d0.year)   # age on 31 Dec of the cut-off year (the County/Regional age)
         except Exception:
             age, county_age = "", ""
         t = _fix_entry_time(t, desc, _comp)
@@ -2579,7 +2583,7 @@ else:
 _ca_room = st.session_state.get("gala_df")
 if st.session_state.get("room_pin") and _ca_room is not None and not _ca_room.empty:
     with st.sidebar.expander("🎂 Add county ages to this room"):
-        st.caption("County and Regional times then use each swimmer's age at 31 Dec of the gala year, not their age today. Upload the accepted-entries PDF (the one with dates of birth). Safe to repeat.")
+        st.caption(f"County and Regional times then use the age each swimmer will be on 31 Dec {COUNTY_CUTOFF_YEAR}, not their age today. Upload the accepted-entries PDF (the one with dates of birth). Safe to repeat.")
         _ca_f = st.file_uploader("Accepted-entries PDF", type=["pdf"], key="ca_up")
         if _ca_f is not None:
             try:
