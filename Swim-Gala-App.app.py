@@ -265,6 +265,10 @@ _CSS = """
     [data-testid="stExpander"] summary:hover { background: var(--surface-hover); }
     /* Search is a full-width rounded bar */
     .st-key-search_row button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
+    .st-key-hv_rows div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
+    .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
+    .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 108px !important; width: 108px !important; min-width: 108px !important; }
+    .st-key-hv_rows input { text-align: center; font-weight: 800; font-size: 1.15rem; }
     .st-key-search_row [data-baseweb="select"] > div, .st-key-search_row input { border-radius: 999px !important; background: var(--surface) !important; min-height: 2.6rem; }
     .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rc-here { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--success); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px var(--shadow); }
@@ -3322,6 +3326,94 @@ def build_gala_summary_pdf(aw, meet="", course="25m", host="", built=""):
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=f"{meet} Gala Summary").build(story)
     return buf.getvalue()
 
+def render_heat_view(all_races, current_race):
+    """Logger alternative to the one-swimmer card: every swimmer of the current heat on one screen, a time box each, one Save button.
+    Only this club's swimmers are in the data, so a heat shows 1 to 4 rows. Rows take the same colours as the logger card once saved."""
+    sess, evt = current_race["Session"], current_race["Event"]
+    heat = str(current_race["Heat"]).strip()
+    ev_rows = all_races[(all_races["Session"] == sess) & (all_races["Event"] == evt)]
+    heat_first = {}
+    for _hk, _hv in zip(ev_rows["_stable_key"], ev_rows["Heat"]): heat_first.setdefault(str(_hv).strip(), _hk)
+    def _go(key): st.session_state["active_race_key"] = key
+    if len(heat_first) > 1:
+        _hl = list(heat_first.items())
+        for _r0 in range(0, len(_hl), 6):
+            _chunk = _hl[_r0:_r0 + 6]
+            for _hc, (_hn, _hkey) in zip(st.columns(6 if len(_hl) > 6 else len(_chunk)), _chunk):
+                with _hc:
+                    st.button(f"H{_hn}", key=f"hv_nav_{_hn}", use_container_width=True, type="primary" if _hn == heat else "secondary", on_click=_go, args=(_hkey,))
+    mates = ev_rows[ev_rows["Heat"].astype(str).str.strip() == heat].sort_values("_sort_lane")
+    _em = re.search(r"Event\s+(\d+)", str(evt), re.IGNORECASE)
+    _short = extract_standard_event(evt) or str(evt)
+    st.markdown(f"<div style='margin:6px 0 8px;'><div style='font-weight:800;font-size:1.05rem;color:var(--text-strong);'>Event {_em.group(1) if _em else ''} · {html_escape(_short)}</div>"
+                f"<div style='font-size:0.8rem;color:var(--muted);'>Session {sess} · Heat {html_escape(heat)} · {len(mates)} of ours</div></div>", unsafe_allow_html=True)
+    tdf = st.session_state["target_df"]
+    has_t = not tdf.empty
+    meta = []
+    with keyed_container("hv_rows"):
+        for _, r in mates.iterrows():
+            rid = r.get("id")
+            saved = str(r.get("Achieved Time", "") or "").strip()
+            if saved.upper() in ("NAN", "NONE"): saved = ""
+            key = "hv_t_" + str(rid) + "_" + re.sub(r"[^A-Za-z0-9]", "_", saved)
+            au = saved.upper()
+            is_dq = "DQ" in au
+            is_dns = any(x in au for x in ["DNS", "WD", "DNC", "WITHDRAWN"])
+            badge = ""
+            if is_dq: card_bg, status_col, badge = "var(--card-dq)", "var(--danger)", "DQ"
+            elif is_dns: card_bg, status_col, badge = "var(--card-dns)", "var(--muted)", "DNS / WD"
+            elif saved:
+                card_bg, status_col, badge = "var(--card-raced)", "var(--success)", "RACED"
+                _a, _e = time_to_seconds(saved), time_to_seconds(r.get("Entry Time"))
+                _c, _g = target_seconds(r, tdf)
+                if _a is not None:
+                    if _g and _a <= _g: badge += " · Regional!"
+                    elif _c and _a <= _c: badge += " · County!"
+                    elif _e and _a < _e: badge += " · PB!"
+                    if _e and _a >= _e: card_bg, status_col = "var(--card-amber)", "var(--amber)"
+            else: card_bg, status_col = "var(--card-upcoming)", "var(--info)"
+            ent = str(r.get("Entry Time", "") or "").strip() or "NT"
+            cty, reg = target_seconds(r, tdf)
+            tgt = " · ".join(x for x in [f"Entry {ent}", f"County {seconds_to_time(cty)}" if cty else "", f"Region {seconds_to_time(reg)}" if reg else ""] if x)
+            ana = get_target_analysis(r, tdf, has_t, multiline=False) if (saved and not is_dq and not is_dns) else ""
+            off = time_check(saved, r.get("Entry Time")) if (saved and not is_dq and not is_dns) else None
+            _by = str(r.get("Birth Year", "") or "").strip()
+            _cage = f" · C{target_age(r)}" if _by not in ("", "nan", "None") and str(target_age(r)) != str(r.get("Age", "")).strip() else ""
+            warn = f"<div style='font-size:0.75rem;color:var(--danger);font-weight:700;'>⚠️ {off[0]}% {off[1]} than entry. Check it.</div>" if off else ""
+            badge_html = f"<span style='font-size:0.68rem;font-weight:800;border:2px solid {status_col};border-radius:999px;padding:1px 8px;color:var(--text-strong);background:var(--chip-bg);white-space:nowrap;'>{html_escape(badge)}</span>" if badge else ""
+            c1, c2 = st.columns([3, 1.4])
+            c1.markdown(f"<div style='background:{card_bg};border-left:6px solid {status_col};border-radius:12px;padding:8px 10px;'>"
+                        f"<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'><span style='font-weight:900;background:var(--chip-bg);border-radius:8px;padding:1px 8px;color:var(--text-strong);'>L{html_escape(str(r.get('Lane', '')))}</span>"
+                        f"<b style='color:var(--text-strong);'>{html_escape(str(r.get('Swimmer', '')))}</b><span style='color:var(--muted);font-size:0.8rem;'>({html_escape(str(r.get('Age', '')))}{_cage})</span>{badge_html}</div>"
+                        f"<div style='font-size:0.75rem;color:var(--muted);margin-top:2px;'>{html_escape(tgt)}</div>"
+                        + (f"<div style='font-size:0.78rem;color:var(--text-strong);margin-top:2px;'>{ana}</div>" if ana else "") + warn + "</div>", unsafe_allow_html=True)
+            with c2:
+                st.text_input("Logged Time", value=saved, placeholder="Time", label_visibility="collapsed", key=key)
+            meta.append((rid, key, saved))
+    def _save_heat(meta_rows, next_key=None):
+        n = 0
+        for rid, key, saved in meta_rows:
+            typed = str(st.session_state.get(key, "") or "").strip()
+            if typed == saved: continue
+            up = typed.upper()
+            val = up if up in ("DQ", "DNS", "WD", "DNC") else format_time_input(typed)
+            safe_update_db(rid, "achieved_time", val)
+            mask = st.session_state["gala_df"]["id"].astype(str) == str(rid)
+            st.session_state["gala_df"].loc[mask, "Achieved Time"] = val
+            n += 1
+        if next_key: st.session_state["active_race_key"] = next_key
+        if n: st.toast(f"Saved {n} time{'s' if n != 1 else ''}")
+    if meta:
+        dirty = sum(1 for rid, key, saved in meta if str(st.session_state.get(key, "") or "").strip() != saved)
+        last = int(mates.index.max())
+        next_key = all_races["_stable_key"].iloc[last + 1] if last + 1 < len(all_races) else None
+        b1, b2 = st.columns(2)
+        b1.button(f"Save heat {heat}" + (f" ({dirty})" if dirty else ""), key="hv_save", type="primary", use_container_width=True, on_click=_save_heat, args=(meta,))
+        if next_key: b2.button("Save & next heat ›", key="hv_save_next", use_container_width=True, on_click=_save_heat, args=(meta, next_key))
+        st.caption("Type each time (digits only is fine, e.g. 12391), then Save. Moving to another heat without saving drops what you typed.")
+        _n_unsaved = len(st.session_state.get("pending_writes", {}))
+        if _n_unsaved: st.button(f"⚠️ {_n_unsaved} not saved to the cloud - tap to retry", key="retry_pending_hv", use_container_width=True, on_click=retry_pending_writes)
+
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
     
@@ -3431,6 +3523,11 @@ if page_selection == VIEW_LOGGER:
                 if cur in keys:
                     i = keys.index(cur) + delta
                     if 0 <= i < len(keys): st.session_state["active_race_key"] = keys[i]
+            # Swimmer card (one at a time) or Heat view (everyone in the heat on one screen)
+            st.radio("Logger view", ["🏊 Swimmer", "👥 Heat"], horizontal=True, key="logger_mode", label_visibility="collapsed")
+            if st.session_state.get("logger_mode") == "👥 Heat":
+                render_heat_view(all_races, current_race)
+                st.stop()
             with keyed_container("nav_row"):
                 nav1, nav2 = st.columns(2)
                 with nav1:
