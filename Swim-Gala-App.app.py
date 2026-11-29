@@ -2609,10 +2609,12 @@ if st.session_state.get("room_pin") and _ca_room is not None and not _ca_room.em
                         _k = _name_key(_r["Swimmer"])
                         if _k in _ca_map:
                             _ca_have.add(_k)
-                            if str(_r.get("County Age", "") or "").strip() != _ca_map[_k] and _r.get("id") is not None: _ca_upd.append((_r["id"], {"county_age": _ca_map[_k]}))
+                            if _r.get("id") is not None and not pd.isna(_r.get("id")): _ca_upd.append((_r["id"], {"county_age": _ca_map[_k]}))
                         else:
                             _ca_none.add(str(_r["Swimmer"]))
-                    st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims to update")
+                    st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims will be saved")
+                    _ca_cur = _ca_now["County Age"].astype(str).str.strip().replace({"nan": "", "None": ""}) if "County Age" in _ca_now.columns else None
+                    st.caption("Saved in the room now: " + (f"{int((_ca_cur != '').sum())} of {len(_ca_now)} swims" if _ca_cur is not None else "the county_age column was not found (run the SQL in Supabase)"))
                     if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
                     if _ca_upd and st.button("✅ Save county ages", key="ca_save", type="primary", use_container_width=True):
                         with st.spinner("Saving..."):
