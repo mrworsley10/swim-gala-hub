@@ -3786,6 +3786,89 @@ elif page_selection == VIEW_OVERVIEW:
             "Coach Notes": st.column_config.TextColumn("Notes", width=_cw(110, "medium"))
         }
         
+        @st.fragment
+        def _ov_event_card(sess, event, edf, ov_open, _ov_n):
+            """One event card. A fragment: typing a time re-draws only this card, not the whole page (that is what made entry slow)."""
+            edf = edf.copy()
+            if "id" in edf.columns:
+                _gd = st.session_state["gala_df"]
+                _gmap = {c: dict(zip(_gd["id"].astype(str), _gd[c])) for c in ("Achieved Time", "Coach Notes")}
+                for _c in ("Achieved Time", "Coach Notes"):
+                    edf[_c] = [_gmap[_c].get(str(i), v) for i, v in zip(edf["id"], edf[_c])]
+            _parts = [target_parts(r, st.session_state["target_df"], not st.session_state["target_df"].empty) for _, r in edf.iterrows()]
+            edf["vs Entry"] = [x[0] for x in _parts]
+            edf["vs County"] = [x[1] for x in _parts]
+            edf["vs Regional"] = [x[2] for x in _parts]
+            ov_suspect = sum(1 for x in _parts if x[3])
+            ov_done = count_logged(edf["Achieved Time"])
+            _pt = [x.strip() for x in tm_event_label(event).split(" · ")]
+            _num, _nm, _cat = (_pt[0], _pt[1], " · ".join(_pt[2:])) if len(_pt) >= 2 and _pt[0].isdigit() else ("", tm_event_label(event), "")
+            _st = "done" if (len(edf) and ov_done >= len(edf)) else ("part" if ov_done else "none")
+            _pct = int(100 * ov_done / len(edf)) if len(edf) else 0
+            edf["Heat · Lane"] = ["H" + str(h) + " · L" + str(l) for h, l in zip(edf["Heat"], edf["Lane"])]
+            with keyed_container(f"ovc_{_st}_{_ov_n}_{sess}"):
+                st.markdown(f"<div class='ov-t'><div class='ov-n'>{html_escape(_num or '#')}</div><div><div class='ov-nm'>{html_escape(_nm)}</div><div class='ov-cat'>{html_escape(_cat)}</div></div><div class='ov-pl {_st}'>{'✓ ' if _st == 'done' else ''}{ov_done}/{len(edf)}</div></div><div class='ov-card-bar {_st}'><i style='width:{_pct}%'></i></div>", unsafe_allow_html=True)
+                with st.expander("Show times and notes", expanded=ov_open):
+            
+                    # Most-used columns first so they are visible without sideways scrolling on a phone
+                    display_cols = ["Swimmer", "Heat · Lane", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Coach Notes"]
+                    # Add ID column only if the database is online and connected
+                    if "id" in edf.columns:
+                        display_cols.insert(0, "id")
+            
+                    if ov_suspect:
+                        st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
+                    # The swimmer's name is the table's index: the index column is always frozen, so the name stays on screen while scrolling sideways
+                    # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
+                    # Age goes after the name ("Conrad Chan (11)") so the table has one column less and fits the screen better
+                    _grid = edf[display_cols].copy()
+                    _cas = [str(target_age(_rr)) if str(_rr.get("Birth Year", "")).strip() not in ("", "nan", "None") else "" for _, _rr in edf.iterrows()]
+                    _grid["Swimmer"] = [(f"{n} ({a} · C{c})" if str(c).strip() not in ("", "nan", "None") and str(c).strip() != str(a).strip() else f"{n} ({a})") if str(a).strip() not in ("", "nan", "None") else str(n) for n, a, c in zip(edf["Swimmer"], edf["Age"], _cas)]
+                    edited_edf = st.data_editor(
+                        _grid.set_index("Swimmer"),
+                        column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
+                        hide_index=False,
+                        use_container_width=True,
+                        height=min(40 + 35 * len(_grid), 2600),   # as tall as its rows, so the table never traps a phone swipe (the page scrolls instead)
+                        key=f"grid_{sess}_{event}_{st.session_state.setdefault('_ov_rc', {}).get(f'{sess}_{event}', 0)}"   # per-event counter: only this card resets after a save
+                    )
+            
+                    # Track if we need to force a screen refresh
+                    grid_changes = False
+            
+                    # Use database ID lock-and-key method to prevent random row swapping
+                    for idx, r in edited_edf.iterrows():
+                        row_id = r.get("id")
+                        if pd.isna(row_id): continue
+                
+                        mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
+                        if not mask.any(): continue
+                
+                        orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
+                        new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
+                
+                        orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
+                        new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
+                
+                        if new_time != orig_time and new_time != "nan":
+                            formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
+                            st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
+                            safe_update_db(row_id, "achieved_time", formatted)
+                            grid_changes = True
+                    
+                        if new_notes != orig_notes and new_notes != "nan":
+                            st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
+                            safe_update_db(row_id, "coach_notes", new_notes)
+                            grid_changes = True
+            
+                    # Force the PB math to recalculate and display instantly
+                    if grid_changes:
+                        st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
+                        _rc = st.session_state.setdefault("_ov_rc", {})
+                        _rc[f"{sess}_{event}"] = _rc.get(f"{sess}_{event}", 0) + 1
+                        try: st.rerun(scope="fragment")
+                        except Exception: st.rerun()
+
         for sess in sorted(df_final["Session"].unique()):
             sess_df = df_final[df_final["Session"] == sess]
             _s_done, _s_tot = count_logged(sess_df["Achieved Time"]), len(sess_df)
@@ -3795,83 +3878,13 @@ elif page_selection == VIEW_OVERVIEW:
             
             for event in sorted(sess_df["Event"].unique(), key=get_event_num):
                 edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-                _parts = [target_parts(r, st.session_state["target_df"], not st.session_state["target_df"].empty) for _, r in edf.iterrows()]
-                edf["vs Entry"] = [x[0] for x in _parts]
-                edf["vs County"] = [x[1] for x in _parts]
-                edf["vs Regional"] = [x[2] for x in _parts]
-                ov_suspect = sum(1 for x in _parts if x[3])
-                
                 ov_done = count_logged(edf["Achieved Time"])
                 ov_auto_open = (ov_exp_mode is None) and (not ov_first_open_taken) and ov_done < len(edf)
                 if ov_auto_open: ov_first_open_taken = True
                 ov_open = ov_searching or ov_exp_mode == "all" or ov_auto_open or st.session_state.get("last_edit_evt") == f"ov_{sess}_{event}"
                 
                 _ov_n += 1
-                _pt = [x.strip() for x in tm_event_label(event).split(" · ")]
-                _num, _nm, _cat = (_pt[0], _pt[1], " · ".join(_pt[2:])) if len(_pt) >= 2 and _pt[0].isdigit() else ("", tm_event_label(event), "")
-                _st = "done" if (len(edf) and ov_done >= len(edf)) else ("part" if ov_done else "none")
-                _pct = int(100 * ov_done / len(edf)) if len(edf) else 0
-                edf["Heat · Lane"] = ["H" + str(h) + " · L" + str(l) for h, l in zip(edf["Heat"], edf["Lane"])]
-                with keyed_container(f"ovc_{_st}_{_ov_n}_{sess}"):
-                    st.markdown(f"<div class='ov-t'><div class='ov-n'>{html_escape(_num or '#')}</div><div><div class='ov-nm'>{html_escape(_nm)}</div><div class='ov-cat'>{html_escape(_cat)}</div></div><div class='ov-pl {_st}'>{'✓ ' if _st == 'done' else ''}{ov_done}/{len(edf)}</div></div><div class='ov-card-bar {_st}'><i style='width:{_pct}%'></i></div>", unsafe_allow_html=True)
-                    with st.expander("Show times and notes", expanded=ov_open):
-                    
-                        # Most-used columns first so they are visible without sideways scrolling on a phone
-                        display_cols = ["Swimmer", "Heat · Lane", "Achieved Time", "vs Entry", "vs County", "vs Regional", "Entry Time", "Coach Notes"]
-                        # Add ID column only if the database is online and connected
-                        if "id" in edf.columns:
-                            display_cols.insert(0, "id")
-                    
-                        if ov_suspect:
-                            st.caption(f"⚠️ {ov_suspect} time{'s are' if ov_suspect != 1 else ' is'} more than 25% away from the entry time - worth a check.")
-                        # The swimmer's name is the table's index: the index column is always frozen, so the name stays on screen while scrolling sideways
-                        # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
-                        # Age goes after the name ("Conrad Chan (11)") so the table has one column less and fits the screen better
-                        _grid = edf[display_cols].copy()
-                        _cas = [str(target_age(_rr)) if str(_rr.get("Birth Year", "")).strip() not in ("", "nan", "None") else "" for _, _rr in edf.iterrows()]
-                        _grid["Swimmer"] = [(f"{n} ({a} · C{c})" if str(c).strip() not in ("", "nan", "None") and str(c).strip() != str(a).strip() else f"{n} ({a})") if str(a).strip() not in ("", "nan", "None") else str(n) for n, a, c in zip(edf["Swimmer"], edf["Age"], _cas)]
-                        edited_edf = st.data_editor(
-                            _grid.set_index("Swimmer"),
-                            column_config={k: v for k, v in cfg.items() if k != "Swimmer"},
-                            hide_index=False,
-                            use_container_width=True,
-                            height=min(40 + 35 * len(_grid), 2600),   # as tall as its rows, so the table never traps a phone swipe (the page scrolls instead)
-                            key=f"grid_{sess}_{event}_{st.session_state['redraw_counter']}" 
-                        )
-                    
-                        # Track if we need to force a screen refresh
-                        grid_changes = False
-                    
-                        # Use database ID lock-and-key method to prevent random row swapping
-                        for idx, r in edited_edf.iterrows():
-                            row_id = r.get("id")
-                            if pd.isna(row_id): continue
-                        
-                            mask = st.session_state["gala_df"]["id"].astype(str) == str(row_id)
-                            if not mask.any(): continue
-                        
-                            orig_time = str(st.session_state["gala_df"].loc[mask, "Achieved Time"].values[0])
-                            new_time = str(r["Achieved Time"]) if pd.notna(r["Achieved Time"]) else ""
-                        
-                            orig_notes = str(st.session_state["gala_df"].loc[mask, "Coach Notes"].values[0])
-                            new_notes = str(r["Coach Notes"]) if pd.notna(r["Coach Notes"]) else ""
-                        
-                            if new_time != orig_time and new_time != "nan":
-                                formatted = format_time_input(new_time) if new_time.upper() not in ["DQ", "DNS", "WD", "DNC"] else new_time.upper()
-                                st.session_state["gala_df"].loc[mask, "Achieved Time"] = formatted
-                                safe_update_db(row_id, "achieved_time", formatted)
-                                grid_changes = True
-                            
-                            if new_notes != orig_notes and new_notes != "nan":
-                                st.session_state["gala_df"].loc[mask, "Coach Notes"] = new_notes
-                                safe_update_db(row_id, "coach_notes", new_notes)
-                                grid_changes = True
-                    
-                        # Force the PB math to recalculate and display instantly
-                        if grid_changes:
-                            st.session_state["last_edit_evt"] = f"ov_{sess}_{event}"
-                            st.session_state['redraw_counter'] += 1
-                            st.rerun()
+                _ov_event_card(sess, event, edf, ov_open, _ov_n)
     else:
         if st.session_state.get("search_query", ""):
             st.warning(f"No races found matching '{st.session_state['search_query']}'.")
