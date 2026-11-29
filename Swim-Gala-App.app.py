@@ -121,6 +121,10 @@ try {
                 el.setAttribute('enterkeyhint', 'done');
             }
         });
+        // Heat view event drop-down: tapping it opens the list without the phone keyboard
+        pdoc.querySelectorAll('.st-key-hv_events input').forEach(el => {
+            if (el.getAttribute('inputmode') !== 'none') { el.setAttribute('inputmode', 'none'); el.setAttribute('readonly', 'readonly'); }
+        });
         // Digit pad only while the "Time" cell of an overview table is being edited (Notes keeps the full keyboard)
         pdoc.querySelectorAll('.gdg-clip-region textarea.gdg-input, .gdg-clip-region input.gdg-input').forEach(el => {
             if (el.getAttribute('data-numpad-checked')) return;
