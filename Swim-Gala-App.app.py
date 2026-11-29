@@ -3232,7 +3232,9 @@ def build_gala_awards(res_df, course, season, host=""):
     sw = v.groupby(["Swimmer", "Club", "G"]).agg(Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
     cl = v.groupby("Club").agg(Swimmers=("Swimmer", "nunique"), Swims=("Points", "size"), Points=("Points", "sum")).reset_index().sort_values("Points", ascending=False).reset_index(drop=True)
     hk = str(host or "").strip().lower()
-    _is_host = lambda c: bool(hk) and (hk in str(c).lower() or str(c).lower() in hk)
+    # An exact club name wins ("Warrington W" is the host, the separate "Warrington" club is not); otherwise match loosely as before
+    _exact = bool(hk) and any(str(c).strip().lower() == hk for c in cl["Club"])
+    _is_host = (lambda c: str(c).strip().lower() == hk) if _exact else (lambda c: bool(hk) and (hk in str(c).lower() or str(c).lower() in hk))
     cl["Host"] = [_is_host(c) for c in cl["Club"]]
     # Medal version: gold 3, silver 2, bronze 1 (individual events only; the place is the place in each age group's results)
     m = d[d["Key"].notna() & d["G"].notna() & d["Place"].between(1, 3)].copy()
