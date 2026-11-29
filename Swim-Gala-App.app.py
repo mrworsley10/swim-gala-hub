@@ -18,13 +18,14 @@ from supabase import create_client, Client
 VIEW_LOGGER = "⏱ Live Race Logger"
 VIEW_OVERVIEW = "📊 Coach Overview"
 VIEW_SUMMARY = "📈 Team Summary"
-VIEW_WALL = "📋 Swimmer Wall Planner"
-VIEW_TM = "🚩 TM Marshalling Info"
+VIEW_WALL = "📋 Swimmer Race Info"
+VIEW_ROLL = "✅ Roll Call"
+VIEW_TM = "🚩 TM Marshalling"
 VIEW_GALA = "🏆 Gala Summary"
 VIEW_MEDALS = "🏅 Medal Table"
 
 # --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
-VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS}
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "roll": VIEW_ROLL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS}
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
@@ -514,8 +515,8 @@ if "page_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_SUMMARY, VIEW_WALL, VIEW_TM, VIEW_GALA, VIEW_MEDALS]
-if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_TM
+_nav_views = [VIEW_ROLL, VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_ROLL, VIEW_TM, VIEW_WALL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_ROLL if _pre_nav else VIEW_TM
 page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
 
 # Keep the address bar in step with the chosen view so any screen can be saved as a link
@@ -664,7 +665,7 @@ def short_name(name, max_first=10):
     first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
-icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 PLANNER" if page_selection == VIEW_WALL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "🚩 TRACKER"
+icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "🚩 MARSHALLING"
 _header_slot = st.empty()
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
@@ -1213,24 +1214,24 @@ GUIDE_TABS = [
 1. Open **Load acceptance list / start lists** (left menu), choose **Upload PDF** and add the accepted-entries PDF the chairman sends.
 2. Pick your club from the list and tap **Load this club**.
 3. Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala**. This makes your room.
-4. Open **TM Marshalling Info**. In the roll call, tap a swimmer to mark them **Withdrawn**. **Tell the officials** lists the withdrawals to pass on.
+4. Open **Roll Call**. Tap a swimmer to mark them **Withdrawn**. **Tell the officials** lists the withdrawals to pass on.
 
 **When the start lists are published**
 
 1. Open **Load acceptance list / start lists** while connected to your room. **Update this room with the start lists** is already ticked.
 2. Paste the **Sportsystems link** or upload the PDFs, then tap **Process**.
 3. Check the summary, then tap **Update room**. Heats and lanes are added. Your PIN, links and attendance marks stay as they are. Withdrawn swimmers stay on the Tell the officials list.
-4. The Logger, Overview and Wall Planner appear in the menu. Optional: open **Room Target Times** to add county / regional qualifying times.
+4. The Logger, Overview and Swimmer Race Info appear in the menu. Optional: open **Room Target Times** to add county / regional qualifying times.
 
 **No acceptance list?** Open **Load Data Source**, paste the link or upload the PDFs, pick your club from the list, then tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
 """),
     ("🚩 Team manager", """**On the day**
 
-1. Open **TM Marshalling Info** and choose the session.
-2. In **Roll Call**, tap swimmers in as they arrive. **Check All In** does everyone at once. The *Not here yet* line shows who is missing.
+1. Open **Roll Call** and choose the session.
+2. Tap swimmers in as they arrive. **Check All In** does everyone at once. The *Not here yet* line shows who is missing.
 3. When a swimmer is finished for the session, tap their name under **Ready to check out**.
-4. **Action Required** lists each event by heat. Tick each swimmer as they are marshalled. **✅ All seen coach** marks a whole event as briefed by the coach.
-5. **Broadcast to Parents**: tap a ready-made message (or write your own) and push it.
+4. Open **TM Marshalling**. **Action Required** lists each event by heat. Tick each swimmer as they are marshalled. **✅ All seen coach** marks a whole event as briefed by the coach.
+5. **Broadcast to Parents** (on TM Marshalling): tap a ready-made message (or write your own) and push it.
 6. Ticked the wrong swimmer? Use **Undo a tick**, or open the *Full register* to fix it."""),
     ("⏱ Coaches", """**Race Logger**
 
@@ -1246,7 +1247,7 @@ GUIDE_TABS = [
 The full heat sheet: every event with its swimmers, heats, lanes and times as they come in. Use **Expand all / Collapse all**. A ⚠️ means a time looks more than 25% away from the entry time, so it is worth a check."""),
     ("👪 Parents", """Open the parents' link from the WhatsApp group to follow your swimmer's races and times, and to read announcements from the team manager.
 
-**Swimmer Wall Planner** (in the left menu): type a name to see that swimmer's races, and print or download the full schedule."""),
+**Swimmer Race Info** (in the left menu): type a name to see that swimmer's races, and print or download the full schedule."""),
     ("🏅 Results posted", """**When the official results are published**
 
 Open **Official Results** (left menu).
@@ -1384,7 +1385,7 @@ if st.session_state.get("room_pin"):
         _scheme = "http" if _host.startswith(("localhost", "127.")) else "https"
         _base = f"{_scheme}://{_host}/" if _host else "/"
         help_popover("Save one on each person's home screen. Each link joins this room and opens their screen.")
-        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Wall Planner", "wall")]:
+        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")]:
             st.caption(_label)
             st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
         st.caption("Parents - paste into the parents' WhatsApp group")
@@ -4234,101 +4235,104 @@ elif page_selection == VIEW_GALA:
             if len(_gs["rows"]): st.dataframe(_gs["rows"].head(8), hide_index=True, use_container_width=True)
             if _gd.get("sample") and (not len(_gs["rows"]) or len(_aw["swim"]) == 0): st.code("\n".join(_gd["sample"]))
 
-elif page_selection == VIEW_TM:
+elif page_selection in (VIEW_TM, VIEW_ROLL):
     if not df_final.empty:
+        _is_roll = page_selection == VIEW_ROLL   # Roll Call and TM Marshalling share the session buttons and the undo bar
+        _is_tm = not _is_roll
         
         has_id_col = "id" in st.session_state["gala_df"].columns
         
-        # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
-        section_title("Broadcast to Parents")
+        if _is_tm:
+            # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
+            section_title("Broadcast to Parents")
         
-        # The key="broadcast_text" allows us to clear the box automatically
-        # What parents see right now (read once per room, then kept in step with Push / Remove)
-        _bpin = str(st.session_state.get("room_pin") or "")
-        if _bpin and st.session_state.get("live_broadcast_pin") != _bpin:
-            st.session_state["live_broadcast_pin"] = _bpin
-            st.session_state["live_broadcast"] = None
-            st.session_state["live_broadcast_time"] = None
-        if _bpin and st.session_state.get("live_broadcast") is None:
-            try:
-                _bres = supabase.table("gala_settings").select("announcement").eq("room_pin", _bpin).execute()
-                st.session_state["live_broadcast"] = (_bres.data[0].get("announcement") or "") if _bres.data else ""
-            except Exception:
-                st.session_state["live_broadcast"] = False
-        _live_msg = st.session_state.get("live_broadcast")
-        if _live_msg:
-            _pushed_at = st.session_state.get("live_broadcast_time")
-            _when = ""
-            if _pushed_at:
-                _mins = int((datetime.now() - _pushed_at).total_seconds() // 60)
-                _when = " · pushed just now" if _mins < 1 else f" · pushed {_mins} min ago"
-            st.markdown(f'<div class="live-banner"><div class="live-banner-label">📢 Parents currently see{_when}</div><div>{html_escape(str(_live_msg))}</div></div>', unsafe_allow_html=True)
-        elif _live_msg == "":
-            st.caption("No announcement is live for parents right now.")
+            # The key="broadcast_text" allows us to clear the box automatically
+            # What parents see right now (read once per room, then kept in step with Push / Remove)
+            _bpin = str(st.session_state.get("room_pin") or "")
+            if _bpin and st.session_state.get("live_broadcast_pin") != _bpin:
+                st.session_state["live_broadcast_pin"] = _bpin
+                st.session_state["live_broadcast"] = None
+                st.session_state["live_broadcast_time"] = None
+            if _bpin and st.session_state.get("live_broadcast") is None:
+                try:
+                    _bres = supabase.table("gala_settings").select("announcement").eq("room_pin", _bpin).execute()
+                    st.session_state["live_broadcast"] = (_bres.data[0].get("announcement") or "") if _bres.data else ""
+                except Exception:
+                    st.session_state["live_broadcast"] = False
+            _live_msg = st.session_state.get("live_broadcast")
+            if _live_msg:
+                _pushed_at = st.session_state.get("live_broadcast_time")
+                _when = ""
+                if _pushed_at:
+                    _mins = int((datetime.now() - _pushed_at).total_seconds() // 60)
+                    _when = " · pushed just now" if _mins < 1 else f" · pushed {_mins} min ago"
+                st.markdown(f'<div class="live-banner"><div class="live-banner-label">📢 Parents currently see{_when}</div><div>{html_escape(str(_live_msg))}</div></div>', unsafe_allow_html=True)
+            elif _live_msg == "":
+                st.caption("No announcement is live for parents right now.")
 
-        def _use_quick_broadcast(msg):
-            st.session_state["broadcast_text"] = msg
+            def _use_quick_broadcast(msg):
+                st.session_state["broadcast_text"] = msg
 
-        if st.session_state.pop("_clear_broadcast_box", False):
-            st.session_state["broadcast_text"] = ""
+            if st.session_state.pop("_clear_broadcast_box", False):
+                st.session_state["broadcast_text"] = ""
 
-        def _toggle_bc(): st.session_state["bc_open"] = not st.session_state.get("bc_open", False)
-        _bc_show = bool(st.session_state.get("bc_open"))
-        with keyed_container("rccard_bc"):
-            st.markdown(rc_banner_html("info", "Write an announcement", "Send a message to every parent's screen", "Close ‹" if _bc_show else "Open ›", icon="✎"), unsafe_allow_html=True)
-            st.button("Show or hide the announcement box", key="rcbtn_bc", on_click=_toggle_bc, use_container_width=True)
-        if _bc_show:
-            with keyed_container("bc_panel"):
-                st.caption("Tap a message to fill the box, change it if you like, then push it.")
-                with keyed_container("notes_grid"):
-                    _bcols = st.columns(2)
-                    for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
-                        with _bcols[_bi % 2]:
-                            st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
-                announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
+            def _toggle_bc(): st.session_state["bc_open"] = not st.session_state.get("bc_open", False)
+            _bc_show = bool(st.session_state.get("bc_open"))
+            with keyed_container("rccard_bc"):
+                st.markdown(rc_banner_html("info", "Write an announcement", "Send a message to every parent's screen", "Close ‹" if _bc_show else "Open ›", icon="✎"), unsafe_allow_html=True)
+                st.button("Show or hide the announcement box", key="rcbtn_bc", on_click=_toggle_bc, use_container_width=True)
+            if _bc_show:
+                with keyed_container("bc_panel"):
+                    st.caption("Tap a message to fill the box, change it if you like, then push it.")
+                    with keyed_container("notes_grid"):
+                        _bcols = st.columns(2)
+                        for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
+                            with _bcols[_bi % 2]:
+                                st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
+                    announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
 
-                _pushed_ok = False
-                col1, col2 = st.columns(2)
-                with col1:
-                    if st.button("Push Announcement", type="primary", use_container_width=True):
-                        if st.session_state.get("room_pin"):
-                            try:
-                                supabase.table("gala_settings").upsert({
-                                    "room_pin": str(st.session_state["room_pin"]),
-                                    "announcement": announcement_text
-                                }).execute()
-                                st.session_state["live_broadcast"] = announcement_text
-                                st.session_state["live_broadcast_time"] = datetime.now()
-                                _pushed_ok = True
-                            except Exception as e:
-                                st.error(f"Failed to push announcement: {e}")
-                        else:
-                            st.warning("You must be connected to a live room (PIN) to broadcast.")
+                    _pushed_ok = False
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        if st.button("Push Announcement", type="primary", use_container_width=True):
+                            if st.session_state.get("room_pin"):
+                                try:
+                                    supabase.table("gala_settings").upsert({
+                                        "room_pin": str(st.session_state["room_pin"]),
+                                        "announcement": announcement_text
+                                    }).execute()
+                                    st.session_state["live_broadcast"] = announcement_text
+                                    st.session_state["live_broadcast_time"] = datetime.now()
+                                    _pushed_ok = True
+                                except Exception as e:
+                                    st.error(f"Failed to push announcement: {e}")
+                            else:
+                                st.warning("You must be connected to a live room (PIN) to broadcast.")
                     
-                with col2:
-                    if st.button("Remove Broadcast", use_container_width=True):
-                        if st.session_state.get("room_pin"):
-                            try:
-                                supabase.table("gala_settings").upsert({
-                                    "room_pin": str(st.session_state["room_pin"]),
-                                    "announcement": ""
-                                }).execute()
-                                st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
-                                st.session_state["live_broadcast"] = ""
-                                st.session_state["live_broadcast_time"] = None
-                                st.success("Broadcast removed from parent screens!")
-                                st.rerun() # Refreshes the UI instantly
-                            except Exception as e:
-                                st.error(f"Failed to clear announcement: {e}")
-                        else:
-                            st.warning("You must be connected to a live room (PIN) to broadcast.")
-                if _pushed_ok:
-                    st.toast("Announcement pushed to all parent devices ✓")
-                    st.rerun()
+                    with col2:
+                        if st.button("Remove Broadcast", use_container_width=True):
+                            if st.session_state.get("room_pin"):
+                                try:
+                                    supabase.table("gala_settings").upsert({
+                                        "room_pin": str(st.session_state["room_pin"]),
+                                        "announcement": ""
+                                    }).execute()
+                                    st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
+                                    st.session_state["live_broadcast"] = ""
+                                    st.session_state["live_broadcast_time"] = None
+                                    st.success("Broadcast removed from parent screens!")
+                                    st.rerun() # Refreshes the UI instantly
+                                except Exception as e:
+                                    st.error(f"Failed to clear announcement: {e}")
+                            else:
+                                st.warning("You must be connected to a live room (PIN) to broadcast.")
+                    if _pushed_ok:
+                        st.toast("Announcement pushed to all parent devices ✓")
+                        st.rerun()
 
-        st.divider()
+            st.divider()
 
-        section_title("Active Swimmers Hub")
+        section_title("Active Swimmers Hub" if _is_tm else "Roll Call")
         _tm_unsaved = len(st.session_state.get("pending_writes", {}))
         if _tm_unsaved:
             st.button(f"⚠️ {_tm_unsaved} not saved to the cloud - tap to retry", key="retry_pending_tm", use_container_width=True, on_click=retry_pending_writes)
@@ -4493,354 +4497,355 @@ elif page_selection == VIEW_TM:
                 _vals = [m for m in (away_minutes(v) for v in _grp["Away Since"]) if m is not None]
                 if _vals: _away_map[_nm] = max(_vals)
 
-        _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
-        _rc_pct = round(100 * _rc_in / _rc_all) if _rc_all else 0
-        def _toggle_rc(): st.session_state["rc_open"] = not st.session_state.get("rc_open", False)
-        _rc_show = bool(st.session_state.get("rc_open") or st.session_state.get("search_query", ""))
-        _go = "Hide list ‹" if _rc_show else "Show list ›"
-        section_title("Roll Call")
-        st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Swimmers arrived</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
-        if not missing_df.empty:
-            _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
-            _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
-            if _att_bits: _shown += f" · {_att_bits}"
-            with keyed_container("rccard_banner"):
-                st.markdown(rc_banner_html("warn", f"{len(_names)} not here yet", _shown, _go), unsafe_allow_html=True)
-                st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
-        elif _rc_all:
-            with keyed_container("rccard_banner"):
-                st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in" + (f" · {_att_bits}" if _att_bits else ""), _go), unsafe_allow_html=True)
-                st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
-        if _away_map:
-            _worst = max(_away_map.items(), key=lambda kv: kv[1])
-            _late = _worst[1] >= AWAY_ALERT_MIN
-            with keyed_container("rccard_awaybanner"):
-                st.markdown(rc_banner_html("red slim" if _late else "warn slim", f"{len(_away_map)} away with parents", f"Longest: {short_name(_worst[0])} · {_worst[1]} min", "", icon="!"), unsafe_allow_html=True)
-                st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
+        if _is_roll:
+            _rc_in, _rc_all = int(rc_df["Checked In"].fillna(False).astype(bool).sum()), len(rc_df)
+            _rc_pct = round(100 * _rc_in / _rc_all) if _rc_all else 0
+            def _toggle_rc(): st.session_state["rc_open"] = not st.session_state.get("rc_open", False)
+            _rc_show = bool(st.session_state.get("rc_open") or st.session_state.get("search_query", ""))
+            _go = "Hide list ‹" if _rc_show else "Show list ›"
+            st.markdown(f'<div class="rc-panel"><div class="rc-prog"><div class="rc-prog-top"><span>Swimmers arrived</span><span>{_rc_in} of {_rc_all} checked in · {_rc_pct}%</span></div><div class="rc-prog-bar"><div class="rc-prog-fill" style="width:{_rc_pct}%"></div></div></div></div>', unsafe_allow_html=True)
+            if not missing_df.empty:
+                _names = [short_name(n) for n in missing_df["Swimmer"].tolist()]
+                _shown = ", ".join(_names[:4]) + (f" +{len(_names) - 4} more" if len(_names) > 4 else "")
+                if _att_bits: _shown += f" · {_att_bits}"
+                with keyed_container("rccard_banner"):
+                    st.markdown(rc_banner_html("warn", f"{len(_names)} not here yet", _shown, _go), unsafe_allow_html=True)
+                    st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
+            elif _rc_all:
+                with keyed_container("rccard_banner"):
+                    st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in" + (f" · {_att_bits}" if _att_bits else ""), _go), unsafe_allow_html=True)
+                    st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
+            if _away_map:
+                _worst = max(_away_map.items(), key=lambda kv: kv[1])
+                _late = _worst[1] >= AWAY_ALERT_MIN
+                with keyed_container("rccard_awaybanner"):
+                    st.markdown(rc_banner_html("red slim" if _late else "warn slim", f"{len(_away_map)} away with parents", f"Longest: {short_name(_worst[0])} · {_worst[1]} min", "", icon="!"), unsafe_allow_html=True)
+                    st.button("Show or hide the roll call list", key="rcbtn_awaybanner", on_click=_toggle_rc, use_container_width=True)
 
-        # --- ATTENDANCE: late / withdrawn / no-show, and the "tell the officials" list ---
-        def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
-        def _open_rc(): st.session_state["rc_open"] = True
-        def _pick_att(name): st.session_state["att_pick"] = name
-        def _pick_ci(name, sess): st.session_state["att_pick"] = name
+            # --- ATTENDANCE: late / withdrawn / no-show, and the "tell the officials" list ---
+            def _toggle_att(): st.session_state["att_open"] = not st.session_state.get("att_open", False)
+            def _open_rc(): st.session_state["rc_open"] = True
+            def _pick_att(name): st.session_state["att_pick"] = name
+            def _pick_ci(name, sess): st.session_state["att_pick"] = name
 
-        def set_attendance(name, sess, status, _record=True):
-            """status: '' (attending), 'late', 'withdrawn' or 'noshow'. Withdrawn writes WD and no-show writes DNS on the swimmer's events
-            that have no result yet, so the roll call, marshalling and results all treat them as out. Going back to attending only
-            clears the WD / DNS that this button wrote."""
-            g = st.session_state["gala_df"]
-            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
-            if not mask.any(): return
-            prev = str(g.loc[mask, "Attendance"].iloc[0] or "").strip().lower()
-            ach = g["Achieved Time"].astype(str).str.strip()
-            blank = ach.isin(["", "nan", "None", "NaN", "NA"])
-            old_code = {"withdrawn": "WD", "noshow": "DNS"}.get(prev)
-            new_code = {"withdrawn": "WD", "noshow": "DNS"}.get(status)
-            if old_code and old_code != new_code:
-                clear = mask & (ach == old_code)
-                g.loc[clear, "Achieved Time"] = ""
-                if has_id_col: safe_bulk_update(g.loc[clear, "id"].dropna().astype(int).tolist(), "achieved_time", "")
-                ach = g["Achieved Time"].astype(str).str.strip(); blank = ach.isin(["", "nan", "None", "NaN", "NA"])
-            if new_code:
-                setm = mask & blank
-                g.loc[setm, "Achieved Time"] = new_code
-                if has_id_col: safe_bulk_update(g.loc[setm, "id"].dropna().astype(int).tolist(), "achieved_time", new_code)
-            now = datetime.now(timezone.utc).isoformat() if status else None
-            if _record:
-                _what = {"withdrawn": "withdrawn", "noshow": "no-show", "late": "late", "": "back to attending"}.get(status, status or "attending")
-                push_undo({"kind": "attendance", "session": sess, "swimmer": name, "prev": prev if prev in ("late", "withdrawn", "noshow") else "", "label": f"{name} · {_what}"})
-            g.loc[mask, "Attendance"] = status
-            g.loc[mask, "Attendance At"] = now
-            g.loc[mask, "Officials Told"] = False
-            if has_id_col:
-                _ids = g.loc[mask, "id"].dropna().astype(int).tolist()
-                safe_bulk_update(_ids, "attendance", status)
-                safe_bulk_update(_ids, "attendance_at", now)
-                safe_bulk_update(_ids, "officials_told", False)
-            st.session_state["redraw_counter"] += 1
+            def set_attendance(name, sess, status, _record=True):
+                """status: '' (attending), 'late', 'withdrawn' or 'noshow'. Withdrawn writes WD and no-show writes DNS on the swimmer's events
+                that have no result yet, so the roll call, marshalling and results all treat them as out. Going back to attending only
+                clears the WD / DNS that this button wrote."""
+                g = st.session_state["gala_df"]
+                mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+                if not mask.any(): return
+                prev = str(g.loc[mask, "Attendance"].iloc[0] or "").strip().lower()
+                ach = g["Achieved Time"].astype(str).str.strip()
+                blank = ach.isin(["", "nan", "None", "NaN", "NA"])
+                old_code = {"withdrawn": "WD", "noshow": "DNS"}.get(prev)
+                new_code = {"withdrawn": "WD", "noshow": "DNS"}.get(status)
+                if old_code and old_code != new_code:
+                    clear = mask & (ach == old_code)
+                    g.loc[clear, "Achieved Time"] = ""
+                    if has_id_col: safe_bulk_update(g.loc[clear, "id"].dropna().astype(int).tolist(), "achieved_time", "")
+                    ach = g["Achieved Time"].astype(str).str.strip(); blank = ach.isin(["", "nan", "None", "NaN", "NA"])
+                if new_code:
+                    setm = mask & blank
+                    g.loc[setm, "Achieved Time"] = new_code
+                    if has_id_col: safe_bulk_update(g.loc[setm, "id"].dropna().astype(int).tolist(), "achieved_time", new_code)
+                now = datetime.now(timezone.utc).isoformat() if status else None
+                if _record:
+                    _what = {"withdrawn": "withdrawn", "noshow": "no-show", "late": "late", "": "back to attending"}.get(status, status or "attending")
+                    push_undo({"kind": "attendance", "session": sess, "swimmer": name, "prev": prev if prev in ("late", "withdrawn", "noshow") else "", "label": f"{name} · {_what}"})
+                g.loc[mask, "Attendance"] = status
+                g.loc[mask, "Attendance At"] = now
+                g.loc[mask, "Officials Told"] = False
+                if has_id_col:
+                    _ids = g.loc[mask, "id"].dropna().astype(int).tolist()
+                    safe_bulk_update(_ids, "attendance", status)
+                    safe_bulk_update(_ids, "attendance_at", now)
+                    safe_bulk_update(_ids, "officials_told", False)
+                st.session_state["redraw_counter"] += 1
 
-        def toggle_told(name, sess):
-            g = st.session_state["gala_df"]
-            mask = (g["Session"] == sess) & (g["Swimmer"] == name)
-            if not mask.any(): return
-            new = not bool(g.loc[mask, "Officials Told"].iloc[0])
-            g.loc[mask, "Officials Told"] = new
-            if has_id_col: safe_bulk_update(g.loc[mask, "id"].dropna().astype(int).tolist(), "officials_told", new)
+            def toggle_told(name, sess):
+                g = st.session_state["gala_df"]
+                mask = (g["Session"] == sess) & (g["Swimmer"] == name)
+                if not mask.any(): return
+                new = not bool(g.loc[mask, "Officials Told"].iloc[0])
+                g.loc[mask, "Officials Told"] = new
+                if has_id_col: safe_bulk_update(g.loc[mask, "id"].dropna().astype(int).tolist(), "officials_told", new)
 
-        @st.dialog("Update swimmer")
-        def attendance_dialog(name, sess):
-            g = st.session_state["gala_df"]
-            rows = g[(g["Session"] == sess) & (g["Swimmer"] == name)]
-            cur = str(rows["Attendance"].iloc[0] or "") if len(rows) else ""
-            st.markdown(f"**{name}** · Session {sess}")
-            if len(rows): st.caption(att_events_text(rows))
-            if cur in ("withdrawn", "noshow"):
-                st.caption("Marked " + ("withdrawn" if cur == "withdrawn" else "as not turning up") + ".")
-                _told = bool(rows["Officials Told"].iloc[0]) if len(rows) else False
-                if st.button("↩ Undo: officials not told" if _told else "✅ Officials have been told", key="att_told", use_container_width=True, type="secondary" if _told else "primary"):
-                    toggle_told(name, sess)
-                    st.rerun()
-                if st.button("↩ Back to attending (turned up)", key="att_set_ok", use_container_width=True):
-                    set_attendance(name, sess, "")
-                    st.rerun()
-            else:
-                if st.button("✅ Check in", key="att_ci", use_container_width=True, type="primary"):
-                    check_in_swimmer(name, sess)
-                    st.rerun()
-                if st.button("🚫 Withdrawn", key="att_set_wd", use_container_width=True):
-                    set_attendance(name, sess, "withdrawn")
-                    st.rerun()
-
-        if not _att_ok:
-            st.caption("Attendance (late / withdrawn / no-show) needs three extra columns adding in Supabase. Ask whoever looks after the database.")
-        elif not _att_df.empty:
-            _gone = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])]
-            if not _gone.empty:
-                _untold = _gone[~_gone["Officials Told"]]
-                _off_show = _rc_show
-                if _untold.empty:
-                    _obanner = rc_banner_html("ok", "Officials told", f"{len(_gone)} withdrawal{'s' if len(_gone) != 1 else ''} passed on", "" if _off_show else "Show ›")
+            @st.dialog("Update swimmer")
+            def attendance_dialog(name, sess):
+                g = st.session_state["gala_df"]
+                rows = g[(g["Session"] == sess) & (g["Swimmer"] == name)]
+                cur = str(rows["Attendance"].iloc[0] or "") if len(rows) else ""
+                st.markdown(f"**{name}** · Session {sess}")
+                if len(rows): st.caption(att_events_text(rows))
+                if cur in ("withdrawn", "noshow"):
+                    st.caption("Marked " + ("withdrawn" if cur == "withdrawn" else "as not turning up") + ".")
+                    _told = bool(rows["Officials Told"].iloc[0]) if len(rows) else False
+                    if st.button("↩ Undo: officials not told" if _told else "✅ Officials have been told", key="att_told", use_container_width=True, type="secondary" if _told else "primary"):
+                        toggle_told(name, sess)
+                        st.rerun()
+                    if st.button("↩ Back to attending (turned up)", key="att_set_ok", use_container_width=True):
+                        set_attendance(name, sess, "")
+                        st.rerun()
                 else:
-                    _un = ", ".join(short_name(n) for n in _untold["Swimmer"].tolist()[:3]) + (f" +{len(_untold) - 3} more" if len(_untold) > 3 else "")
-                    _obanner = rc_banner_html("warn", f"{len(_untold)} to tell the officials", _un, "" if _off_show else "Show ›")
-                with keyed_container("rccard_offbanner"):
-                    st.markdown(_obanner, unsafe_allow_html=True)
-                    st.button("Open the roll call list", key="rcbtn_offbanner", on_click=_open_rc, use_container_width=True)
+                    if st.button("✅ Check in", key="att_ci", use_container_width=True, type="primary"):
+                        check_in_swimmer(name, sess)
+                        st.rerun()
+                    if st.button("🚫 Withdrawn", key="att_set_wd", use_container_width=True):
+                        set_attendance(name, sess, "withdrawn")
+                        st.rerun()
 
-        _pk = st.session_state.pop("att_pick", None)
-        if _pk and _att_ok: attendance_dialog(_pk, active_session)
+            if not _att_ok:
+                st.caption("Attendance (late / withdrawn / no-show) needs three extra columns adding in Supabase. Ask whoever looks after the database.")
+            elif not _att_df.empty:
+                _gone = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])]
+                if not _gone.empty:
+                    _untold = _gone[~_gone["Officials Told"]]
+                    _off_show = _rc_show
+                    if _untold.empty:
+                        _obanner = rc_banner_html("ok", "Officials told", f"{len(_gone)} withdrawal{'s' if len(_gone) != 1 else ''} passed on", "" if _off_show else "Show ›")
+                    else:
+                        _un = ", ".join(short_name(n) for n in _untold["Swimmer"].tolist()[:3]) + (f" +{len(_untold) - 3} more" if len(_untold) > 3 else "")
+                        _obanner = rc_banner_html("warn", f"{len(_untold)} to tell the officials", _un, "" if _off_show else "Show ›")
+                    with keyed_container("rccard_offbanner"):
+                        st.markdown(_obanner, unsafe_allow_html=True)
+                        st.button("Open the roll call list", key="rcbtn_offbanner", on_click=_open_rc, use_container_width=True)
 
-        if _rc_show:
-            with keyed_container("rc_list"):
-                _swc = sess_df.groupby("Swimmer").size().to_dict()
-                # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
-                if rc_df['Checked In'].sum() < len(rc_df):
-                    if st.button("✅ Check All In", key=f"rc_all_{active_session}", use_container_width=True):
-                        visible_swimmers = rc_df["Swimmer"].tolist()
-                        mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"].isin(visible_swimmers))
-                        st.session_state["gala_df"].loc[mask, "Checked In"] = True
+            _pk = st.session_state.pop("att_pick", None)
+            if _pk and _att_ok: attendance_dialog(_pk, active_session)
+
+            if _rc_show:
+                with keyed_container("rc_list"):
+                    _swc = sess_df.groupby("Swimmer").size().to_dict()
+                    # --- NEW: CHECK ALL IN BUTTON (RESPECTS SEARCH FILTER) ---
+                    if rc_df['Checked In'].sum() < len(rc_df):
+                        if st.button("✅ Check All In", key=f"rc_all_{active_session}", use_container_width=True):
+                            visible_swimmers = rc_df["Swimmer"].tolist()
+                            mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"].isin(visible_swimmers))
+                            st.session_state["gala_df"].loc[mask, "Checked In"] = True
                     
-                        if has_id_col and st.session_state.get("room_pin"):
-                            ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
-                            if ids_to_update:
-                                safe_bulk_update(ids_to_update, "checked_in", True)
+                            if has_id_col and st.session_state.get("room_pin"):
+                                ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
+                                if ids_to_update:
+                                    safe_bulk_update(ids_to_update, "checked_in", True)
                                 
+                            st.session_state['redraw_counter'] += 1
+                            st.rerun()
+            
+                    _wd_df = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])] if _att_ok else _att_df.iloc[0:0]
+                    if not _wd_df.empty:
+                        st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
+                        for _i, (_, _r) in enumerate(_wd_df.iterrows()):
+                            _nm = _r["Swimmer"]
+                            with keyed_container(f"rccard_att_{_i}"):
+                                st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
+                                st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
+
+                    if not missing_df.empty:
+                        st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
+                        _miss = list(missing_df.iterrows())
+                        if _att_ok: st.caption("Tap a swimmer to check them in. Tap their circle to mark them withdrawn.")
+                        roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer, on_name=_pick_ci if _att_ok else None)
+
+                    if _away_map:
+                        st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
+                        away_grid(sorted(_away_map.items(), key=lambda kv: -kv[1]), active_session, mark_back)
+
+                    _here_df = ready_out_df[~ready_out_df["Swimmer"].isin(_away_map)]
+                    if not _here_df.empty:
+                        st.markdown(f"<div class='rc-heat'>{'Here now' if _away_ok else 'Ready to check out'} <span class='n'>{len(_here_df)}</span></div>", unsafe_allow_html=True)
+                        _ro = list(_here_df.iterrows())
+                        if _away_ok:
+                            here_grid(_ro, active_session, _swc, mark_away, check_out_swimmer)
+                        else:
+                            roll_grid("co_grid", "out", _ro, active_session, _swc, check_out_swimmer)
+                    if not _away_ok:
+                        st.caption("Away tracking needs one extra setting in Supabase (the away_since column). Until it is added, only Check out is available.")
+
+                    _show_reg = st.toggle("Edit full register (fix mistakes)", value=bool(st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
+                    if _show_reg:
+                        edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
+                        rc_changes = False
+                        for _, r in edited_rc.iterrows():
+                            mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
+                            if mask.any():
+                                if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
+                                    st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
+                                    if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_in", bool(r["Checked In"]))
+                                    rc_changes = True
+                                if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
+                                    st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
+                                    if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_out", bool(r["Checked Out"]))
+                                    rc_changes = True
+                        if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
+
+            st.divider()
+
+        if _is_tm:
+            # ---------------------------------------------------------
+            # 2. ACTION REQUIRED HUB (UNIFIED LIST)
+            # ---------------------------------------------------------
+            section_title("Action Required")
+
+            # Group data by event
+            _pre_gala = bool((df_final["Heat"].astype(str).str.strip() == "").all())
+            events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
+            action_items_exist = False
+        
+            for evt_raw in events_in_session:
+                evt_df = sess_df[sess_df["Event"] == evt_raw]
+
+                # Filter out swimmers who have already swum, withdrawn, or checked out
+                active_mask = evt_df["Achieved Time"].astype(str).str.strip().str.upper().isin(["", "NAN", "NONE", "NA"]) & \
+                              ~evt_df["Checked Out"] & \
+                              ~evt_df["Achieved Time"].astype(str).str.strip().str.upper().str.contains("DNS|WD")
+
+                active_evt_df = evt_df[active_mask]
+                if active_evt_df.empty:
+                    # Everyone in this event has a result (or has left): keep it on the list as a slim "Completed" line
+                    _cm = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
+                    _cs = extract_standard_event(evt_raw) or str(evt_raw)
+                    _cn = f"Event {_cm.group(1)} - {_cs}" if _cm else _cs
+                    st.markdown(f"<div class='evt-strip compact'><span>✓</span><b>{html_escape(_cn)}</b><span class='r'>Completed · {len(evt_df)} swim{'s' if len(evt_df) != 1 else ''}</span></div>", unsafe_allow_html=True)
+                    continue
+
+                needs_coach = not active_evt_df["Seen Coach"].all()
+                unmarshalled_df = active_evt_df[~active_evt_df["In Marshalling"]]
+                _n_act = len(active_evt_df)
+                _n_in = _n_act - len(unmarshalled_df)
+                _all_in = unmarshalled_df.empty
+
+                e_match = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
+                e_num = e_match.group(1) if e_match else ""
+                short_evt = extract_standard_event(evt_raw) or str(evt_raw)
+                evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
+                _evt_tag = f"E{e_num}" if e_num else short_evt
+                _plural = "s" if _n_act != 1 else ""
+                def _evt_head(_chip_html):
+                    _badge = f"<span class='evt-num'>{html_escape(e_num)}</span>" if e_num else ""
+                    return f"<div class='evt-head'>{_badge}<span class='evt-title'>{html_escape(short_evt)}</span>{_chip_html}</div>"
+                _sent_txt = "Swimmer sent to marshalling" if _n_act == 1 else f"All {_n_act} swimmers sent to marshalling"
+
+                # Finished events stay on screen as a slim green strip instead of vanishing
+                if _all_in and not needs_coach:
+                    st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
+                                f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
+                    continue
+
+                action_items_exist = True
+                _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{('Sent to marshalling' if _n_act == 1 else 'All sent to marshalling') if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
+                st.markdown(_evt_head(_chip), unsafe_allow_html=True)
+                if _all_in:
+                    st.markdown(f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b></div>", unsafe_allow_html=True)
+
+                if needs_coach:
+                    def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
+                        g = st.session_state["gala_df"]
+                        mask = (g["Session"] == s) & (g["Event"] == e)
+                        changed = mask & ~g["Seen Coach"].fillna(False).astype(bool)
+                        changed_swimmers = g.loc[changed, "Swimmer"].tolist()
+                        changed_ids = g.loc[changed, "id"].dropna().astype(int).tolist() if has_id_col else []
+                        g.loc[mask, "Seen Coach"] = True
+
+                        # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
+                        if has_id_col:
+                            ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
+                            if ids_to_update and st.session_state.get("room_pin"):
+                                safe_bulk_update(ids_to_update, "seen_coach", True)
+
+                        if changed_swimmers:
+                            push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
+                        st.session_state['redraw_counter'] += 1
+
+                    _csafe = re.sub(r"[^A-Za-z0-9]", "_", f"coach_{active_session}_{evt_raw}")
+                    with keyed_container(f"rccard_{_csafe}"):
+                        st.markdown(rc_banner_html("warn slim", "Coach hasn't seen this event", "Tap to mark everyone as seen", "Mark seen ›"), unsafe_allow_html=True)
+                        st.button("Mark seen by coach", key=f"rcbtn_{_csafe}", use_container_width=True, on_click=mark_event_coach)
+                else:
+                    st.markdown("<div class='evt-strip'><span>✓</span><b>Coach briefed</b></div>", unsafe_allow_html=True)
+
+                # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
+                if not unmarshalled_df.empty:
+                    for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
+                        _nh = len(heat_df)
+                        st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
+                        _hrows = list(heat_df.iterrows())
+                        with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
+                            for _hi in range(0, len(_hrows), 2):
+                                for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
+                                    with _hc:
+                                        def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
+                                            mask = (st.session_state["gala_df"]["Session"] == s) & \
+                                                   (st.session_state["gala_df"]["Event"] == e) & \
+                                                   (st.session_state["gala_df"]["Swimmer"] == n) & \
+                                                   (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
+                                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
+                                            if has_id_col and pd.notna(db_id):
+                                                safe_update_db(db_id, "in_marshalling", True)
+                                            push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
+                                            st.session_state['redraw_counter'] += 1
+
+                                        _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
+                                        with keyed_container(f"rccard_{_hsafe}"):
+                                            st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
+                                            st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
+
+            if _pre_gala:
+                st.markdown("<div class='sess-done'><div class='b'>📋</div><div class='h'>Waiting for the start lists</div><div class='t'>These swimmers come from the accepted-entries list, so there are no heats or lanes yet. Load the start lists when they are published and the marshalling cards appear here.</div></div>", unsafe_allow_html=True)
+            elif not action_items_exist:
+                st.markdown(f"<div class='sess-done'><div class='b'>🎉</div><div class='h'>Session {html_escape(str(active_session))} is all sorted</div><div class='t'>Every active swimmer has seen the coach and is in marshalling.</div></div>", unsafe_allow_html=True)
+
+            st.divider()
+
+            # ---------------------------------------------------------
+            # 4. MANUAL OVERRIDE / EVENT GRIDS
+            # ---------------------------------------------------------
+            st.markdown("### ⚙️ Manual Override Grids")
+            ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
+        
+            def _set_tm_exp_mode(mode):
+                st.session_state["tm_exp_mode"] = mode
+                st.session_state["last_edit_evt"] = None
+
+            with keyed_container("nav_row"):
+                tx1, tx2 = st.columns(2)
+                with tx1: st.button("⏬ Expand all", key="tm_exp_all", use_container_width=True, on_click=_set_tm_exp_mode, args=("all",))
+                with tx2: st.button("⏫ Collapse all", key="tm_exp_none", use_container_width=True, on_click=_set_tm_exp_mode, args=("none",))
+            tm_exp_mode = st.session_state.get("tm_exp_mode")
+            tm_searching = bool(st.session_state.get("search_query", ""))
+
+            for event in events_in_session:
+                edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
+                tm_n = len(edf)
+                tm_seen = int(edf["Seen Coach"].fillna(False).astype(bool).sum())
+                tm_marsh = int(edf["In Marshalling"].fillna(False).astype(bool).sum())
+                tm_label = ("✅" if (tm_seen >= tm_n and tm_marsh >= tm_n) else "🏊") + f" {tm_event_label(event)} · coach {tm_seen}/{tm_n} · marsh {tm_marsh}/{tm_n}"
+                tm_open = tm_searching or tm_exp_mode == "all" or st.session_state.get("last_edit_evt") == f"tm_{active_session}_{event}"
+                with st.expander(tm_label, expanded=tm_open):
+                    edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{active_session}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
+                    tm_changes = False
+                    for _, r in edited_tm.iterrows():
+                        mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
+                        if mask.any():
+                            curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
+                            curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
+                        
+                            if r["Seen Coach"] != curr_seen:
+                                st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
+                                if has_id_col:
+                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                    safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
+                                tm_changes = True
+                            if r["In Marshalling"] != curr_marsh:
+                                st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
+                                if has_id_col:
+                                    row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
+                                    safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
+                                tm_changes = True
+                    if tm_changes:
+                        st.session_state["last_edit_evt"] = f"tm_{active_session}_{event}"
                         st.session_state['redraw_counter'] += 1
                         st.rerun()
-            
-                _wd_df = _att_df[_att_df["Attendance"].isin(["withdrawn", "noshow"])] if _att_ok else _att_df.iloc[0:0]
-                if not _wd_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Withdrawn <span class='n'>{len(_wd_df)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
-                    for _i, (_, _r) in enumerate(_wd_df.iterrows()):
-                        _nm = _r["Swimmer"]
-                        with keyed_container(f"rccard_att_{_i}"):
-                            st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
-                            st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
-
-                if not missing_df.empty:
-                    st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
-                    _miss = list(missing_df.iterrows())
-                    if _att_ok: st.caption("Tap a swimmer to check them in. Tap their circle to mark them withdrawn.")
-                    roll_grid("ci_grid", "in", _miss, active_session, _swc, check_in_swimmer, on_name=_pick_ci if _att_ok else None)
-
-                if _away_map:
-                    st.markdown(f"<div class='rc-heat'>Away with parents <span class='n'>{len(_away_map)} · tap when back</span></div>", unsafe_allow_html=True)
-                    away_grid(sorted(_away_map.items(), key=lambda kv: -kv[1]), active_session, mark_back)
-
-                _here_df = ready_out_df[~ready_out_df["Swimmer"].isin(_away_map)]
-                if not _here_df.empty:
-                    st.markdown(f"<div class='rc-heat'>{'Here now' if _away_ok else 'Ready to check out'} <span class='n'>{len(_here_df)}</span></div>", unsafe_allow_html=True)
-                    _ro = list(_here_df.iterrows())
-                    if _away_ok:
-                        here_grid(_ro, active_session, _swc, mark_away, check_out_swimmer)
-                    else:
-                        roll_grid("co_grid", "out", _ro, active_session, _swc, check_out_swimmer)
-                if not _away_ok:
-                    st.caption("Away tracking needs one extra setting in Supabase (the away_since column). Until it is added, only Check out is available.")
-
-                _show_reg = st.toggle("Edit full register (fix mistakes)", value=bool(st.session_state.get("search_query", "")), key=f"rc_full_{active_session}")
-                if _show_reg:
-                    edited_rc = st.data_editor(rc_df, key=f"rc_top_s{active_session}_{st.session_state['redraw_counter']}", disabled=["Swimmer", "Age"], column_config=rc_cfg, hide_index=True, use_container_width=True)
-                    rc_changes = False
-                    for _, r in edited_rc.iterrows():
-                        mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"])
-                        if mask.any():
-                            if r["Checked In"] != st.session_state["gala_df"].loc[mask, "Checked In"].iloc[0]:
-                                st.session_state["gala_df"].loc[mask, "Checked In"] = r["Checked In"]
-                                if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_in", bool(r["Checked In"]))
-                                rc_changes = True
-                            if r["Checked Out"] != st.session_state["gala_df"].loc[mask, "Checked Out"].iloc[0]:
-                                st.session_state["gala_df"].loc[mask, "Checked Out"] = r["Checked Out"]
-                                if has_id_col: safe_bulk_update(st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist(), "checked_out", bool(r["Checked Out"]))
-                                rc_changes = True
-                    if rc_changes: st.session_state['redraw_counter'] += 1; st.rerun()
-
-        st.divider()
-
-        # ---------------------------------------------------------
-        # 2. ACTION REQUIRED HUB (UNIFIED LIST)
-        # ---------------------------------------------------------
-        section_title("Action Required")
-
-        # Group data by event
-        _pre_gala = bool((df_final["Heat"].astype(str).str.strip() == "").all())
-        events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
-        action_items_exist = False
-        
-        for evt_raw in events_in_session:
-            evt_df = sess_df[sess_df["Event"] == evt_raw]
-
-            # Filter out swimmers who have already swum, withdrawn, or checked out
-            active_mask = evt_df["Achieved Time"].astype(str).str.strip().str.upper().isin(["", "NAN", "NONE", "NA"]) & \
-                          ~evt_df["Checked Out"] & \
-                          ~evt_df["Achieved Time"].astype(str).str.strip().str.upper().str.contains("DNS|WD")
-
-            active_evt_df = evt_df[active_mask]
-            if active_evt_df.empty:
-                # Everyone in this event has a result (or has left): keep it on the list as a slim "Completed" line
-                _cm = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
-                _cs = extract_standard_event(evt_raw) or str(evt_raw)
-                _cn = f"Event {_cm.group(1)} - {_cs}" if _cm else _cs
-                st.markdown(f"<div class='evt-strip compact'><span>✓</span><b>{html_escape(_cn)}</b><span class='r'>Completed · {len(evt_df)} swim{'s' if len(evt_df) != 1 else ''}</span></div>", unsafe_allow_html=True)
-                continue
-
-            needs_coach = not active_evt_df["Seen Coach"].all()
-            unmarshalled_df = active_evt_df[~active_evt_df["In Marshalling"]]
-            _n_act = len(active_evt_df)
-            _n_in = _n_act - len(unmarshalled_df)
-            _all_in = unmarshalled_df.empty
-
-            e_match = re.search(r'Event\s+(\d+)', str(evt_raw), re.IGNORECASE)
-            e_num = e_match.group(1) if e_match else ""
-            short_evt = extract_standard_event(evt_raw) or str(evt_raw)
-            evt_name = f"Event {e_num} - {short_evt}" if e_num else short_evt
-            _evt_tag = f"E{e_num}" if e_num else short_evt
-            _plural = "s" if _n_act != 1 else ""
-            def _evt_head(_chip_html):
-                _badge = f"<span class='evt-num'>{html_escape(e_num)}</span>" if e_num else ""
-                return f"<div class='evt-head'>{_badge}<span class='evt-title'>{html_escape(short_evt)}</span>{_chip_html}</div>"
-            _sent_txt = "Swimmer sent to marshalling" if _n_act == 1 else f"All {_n_act} swimmers sent to marshalling"
-
-            # Finished events stay on screen as a slim green strip instead of vanishing
-            if _all_in and not needs_coach:
-                st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
-                            f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
-                continue
-
-            action_items_exist = True
-            _chip = f"<span class='evt-chip{' ok' if _all_in else ''}'>{('Sent to marshalling' if _n_act == 1 else 'All sent to marshalling') if _all_in else f'{_n_in} of {_n_act} in marshalling'}</span>"
-            st.markdown(_evt_head(_chip), unsafe_allow_html=True)
-            if _all_in:
-                st.markdown(f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b></div>", unsafe_allow_html=True)
-
-            if needs_coach:
-                def mark_event_coach(s=active_session, e=evt_raw, lbl=f"All seen coach · {_evt_tag}"):
-                    g = st.session_state["gala_df"]
-                    mask = (g["Session"] == s) & (g["Event"] == e)
-                    changed = mask & ~g["Seen Coach"].fillna(False).astype(bool)
-                    changed_swimmers = g.loc[changed, "Swimmer"].tolist()
-                    changed_ids = g.loc[changed, "id"].dropna().astype(int).tolist() if has_id_col else []
-                    g.loc[mask, "Seen Coach"] = True
-
-                    # BULK CLOUD UPDATE: 1 fast network call instead of 15 slow ones
-                    if has_id_col:
-                        ids_to_update = st.session_state["gala_df"].loc[mask, "id"].dropna().astype(int).tolist()
-                        if ids_to_update and st.session_state.get("room_pin"):
-                            safe_bulk_update(ids_to_update, "seen_coach", True)
-
-                    if changed_swimmers:
-                        push_undo({"kind": "coach", "session": s, "event": e, "swimmers": changed_swimmers, "ids": changed_ids, "label": lbl})
-                    st.session_state['redraw_counter'] += 1
-
-                _csafe = re.sub(r"[^A-Za-z0-9]", "_", f"coach_{active_session}_{evt_raw}")
-                with keyed_container(f"rccard_{_csafe}"):
-                    st.markdown(rc_banner_html("warn slim", "Coach hasn't seen this event", "Tap to mark everyone as seen", "Mark seen ›"), unsafe_allow_html=True)
-                    st.button("Mark seen by coach", key=f"rcbtn_{_csafe}", use_container_width=True, on_click=mark_event_coach)
-            else:
-                st.markdown("<div class='evt-strip'><span>✓</span><b>Coach briefed</b></div>", unsafe_allow_html=True)
-
-            # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
-            if not unmarshalled_df.empty:
-                for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
-                    _nh = len(heat_df)
-                    st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
-                    _hrows = list(heat_df.iterrows())
-                    with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
-                        for _hi in range(0, len(_hrows), 2):
-                            for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
-                                with _hc:
-                                    def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
-                                        mask = (st.session_state["gala_df"]["Session"] == s) & \
-                                               (st.session_state["gala_df"]["Event"] == e) & \
-                                               (st.session_state["gala_df"]["Swimmer"] == n) & \
-                                               (st.session_state["gala_df"]["Heat"].astype(str) == str(h))
-                                        st.session_state["gala_df"].loc[mask, "In Marshalling"] = True
-                                        if has_id_col and pd.notna(db_id):
-                                            safe_update_db(db_id, "in_marshalling", True)
-                                        push_undo({"kind": "marsh", "session": s, "event": e, "heat": h, "swimmer": n, "db_id": db_id, "label": lbl})
-                                        st.session_state['redraw_counter'] += 1
-
-                                    _hsafe = re.sub(r"[^A-Za-z0-9]", "_", f"h_{sw['Session']}_{sw['Event']}_{sw['Heat']}_{sw['Swimmer']}")
-                                    with keyed_container(f"rccard_{_hsafe}"):
-                                        st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
-                                        st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
-
-        if _pre_gala:
-            st.markdown("<div class='sess-done'><div class='b'>📋</div><div class='h'>Waiting for the start lists</div><div class='t'>These swimmers come from the accepted-entries list, so there are no heats or lanes yet. Load the start lists when they are published and the marshalling cards appear here.</div></div>", unsafe_allow_html=True)
-        elif not action_items_exist:
-            st.markdown(f"<div class='sess-done'><div class='b'>🎉</div><div class='h'>Session {html_escape(str(active_session))} is all sorted</div><div class='t'>Every active swimmer has seen the coach and is in marshalling.</div></div>", unsafe_allow_html=True)
-
-        st.divider()
-
-        # ---------------------------------------------------------
-        # 4. MANUAL OVERRIDE / EVENT GRIDS
-        # ---------------------------------------------------------
-        st.markdown("### ⚙️ Manual Override Grids")
-        ev_cfg = {"Heat": st.column_config.TextColumn("Heat", width="small"), "Lane": st.column_config.TextColumn("Lane", width="small"), "Swimmer": st.column_config.TextColumn("Swimmer", width="medium"), "Seen Coach": st.column_config.CheckboxColumn("Seen Coach?", width="small"), "In Marshalling": st.column_config.CheckboxColumn("In Marshalling?", width="small")}
-        
-        def _set_tm_exp_mode(mode):
-            st.session_state["tm_exp_mode"] = mode
-            st.session_state["last_edit_evt"] = None
-
-        with keyed_container("nav_row"):
-            tx1, tx2 = st.columns(2)
-            with tx1: st.button("⏬ Expand all", key="tm_exp_all", use_container_width=True, on_click=_set_tm_exp_mode, args=("all",))
-            with tx2: st.button("⏫ Collapse all", key="tm_exp_none", use_container_width=True, on_click=_set_tm_exp_mode, args=("none",))
-        tm_exp_mode = st.session_state.get("tm_exp_mode")
-        tm_searching = bool(st.session_state.get("search_query", ""))
-
-        for event in events_in_session:
-            edf = sess_df[sess_df["Event"] == event].sort_values(by=["_sort_heat", "_sort_lane"]).copy()
-            tm_n = len(edf)
-            tm_seen = int(edf["Seen Coach"].fillna(False).astype(bool).sum())
-            tm_marsh = int(edf["In Marshalling"].fillna(False).astype(bool).sum())
-            tm_label = ("✅" if (tm_seen >= tm_n and tm_marsh >= tm_n) else "🏊") + f" {tm_event_label(event)} · coach {tm_seen}/{tm_n} · marsh {tm_marsh}/{tm_n}"
-            tm_open = tm_searching or tm_exp_mode == "all" or st.session_state.get("last_edit_evt") == f"tm_{active_session}_{event}"
-            with st.expander(tm_label, expanded=tm_open):
-                edited_tm = st.data_editor(edf[["Heat", "Lane", "Swimmer", "Age", "Seen Coach", "In Marshalling"]], key=f"tm_s{active_session}_{event}_{st.session_state['redraw_counter']}", disabled=["Heat", "Lane", "Swimmer", "Age"], column_config=ev_cfg, hide_index=True, use_container_width=True)
-                tm_changes = False
-                for _, r in edited_tm.iterrows():
-                    mask = (st.session_state["gala_df"]["Session"] == active_session) & (st.session_state["gala_df"]["Event"] == event) & (st.session_state["gala_df"]["Swimmer"] == r["Swimmer"]) & (st.session_state["gala_df"]["Heat"].astype(str) == str(r["Heat"]))
-                    if mask.any():
-                        curr_seen = st.session_state["gala_df"].loc[mask, "Seen Coach"].values[0]
-                        curr_marsh = st.session_state["gala_df"].loc[mask, "In Marshalling"].values[0]
-                        
-                        if r["Seen Coach"] != curr_seen:
-                            st.session_state["gala_df"].loc[mask, "Seen Coach"] = r["Seen Coach"]
-                            if has_id_col:
-                                row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                safe_update_db(row_id, "seen_coach", bool(r["Seen Coach"]))
-                            tm_changes = True
-                        if r["In Marshalling"] != curr_marsh:
-                            st.session_state["gala_df"].loc[mask, "In Marshalling"] = r["In Marshalling"]
-                            if has_id_col:
-                                row_id = st.session_state["gala_df"].loc[mask, "id"].values[0]
-                                safe_update_db(row_id, "in_marshalling", bool(r["In Marshalling"]))
-                            tm_changes = True
-                if tm_changes:
-                    st.session_state["last_edit_evt"] = f"tm_{active_session}_{event}"
-                    st.session_state['redraw_counter'] += 1
-                    st.rerun()
 
     else:
         render_empty_state()
