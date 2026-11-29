@@ -268,6 +268,8 @@ _CSS = """
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 108px !important; width: 108px !important; min-width: 108px !important; }
+    .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { margin-bottom: 14px; }
+    .st-key-hv_rows { margin-bottom: 6px; }
     .st-key-hv_rows input { text-align: center; font-weight: 800; font-size: 1.15rem; }
     .st-key-search_row [data-baseweb="select"] > div, .st-key-search_row input { border-radius: 999px !important; background: var(--surface) !important; min-height: 2.6rem; }
     .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3382,7 +3384,7 @@ def render_heat_view(all_races, current_race):
             warn = f"<div style='font-size:0.75rem;color:var(--danger);font-weight:700;'>⚠️ {off[0]}% {off[1]} than entry. Check it.</div>" if off else ""
             badge_html = f"<span style='font-size:0.68rem;font-weight:800;border:2px solid {status_col};border-radius:999px;padding:1px 8px;color:var(--text-strong);background:var(--chip-bg);white-space:nowrap;'>{html_escape(badge)}</span>" if badge else ""
             c1, c2 = st.columns([3, 1.4])
-            c1.markdown(f"<div style='background:{card_bg};border-left:6px solid {status_col};border-radius:12px;padding:8px 10px;'>"
+            c1.markdown(f"<div style='background:{card_bg};border:1px solid var(--border);border-left:6px solid {status_col};border-radius:12px;padding:8px 10px;margin-bottom:14px;'>"
                         f"<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'><span style='font-weight:900;background:var(--chip-bg);border-radius:8px;padding:1px 8px;color:var(--text-strong);'>L{html_escape(str(r.get('Lane', '')))}</span>"
                         f"<b style='color:var(--text-strong);'>{html_escape(str(r.get('Swimmer', '')))}</b><span style='color:var(--muted);font-size:0.8rem;'>({html_escape(str(r.get('Age', '')))}{_cage})</span>{badge_html}</div>"
                         f"<div style='font-size:0.75rem;color:var(--muted);margin-top:2px;'>{html_escape(tgt)}</div>"
