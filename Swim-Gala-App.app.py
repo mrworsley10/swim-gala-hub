@@ -2634,47 +2634,48 @@ Tap **Download example file** to get a ready-made template to fill in, then uplo
                 st.error(f"Not saved: {_e}. The room_settings table may be missing in Supabase.")
         if _ca_room is not None and not _ca_room.empty:
             _ca_has = int((_ca_room["Birth Year"].astype(str).str.strip().replace({"nan": "", "None": ""}) != "").sum()) if "Birth Year" in _ca_room.columns else 0
-            st.caption(f"Birth years in this room: {_ca_has} of {len(_ca_room)} swims" + ("." if _ca_has else ". They come from the accepted-entries report; for a room made from start lists, upload that report below once."))
             if _ca_has < len(_ca_room):
-                _ca_f = st.file_uploader("Accepted-entries PDF (to fill in birth years)", type=["pdf"], key="ca_up")
-                if _ca_f is not None:
-                    try:
-                        _ca_f.seek(0)
-                        with pdfplumber.open(_ca_f) as _ca_p: _ca_l = pdf_to_lines(_ca_p)
-                        _ca_clubs = acc_clubs(_ca_l) if any(ACC_SW.match(l.strip()) for l in _ca_l[:600]) else {}
-                    except Exception:
-                        _ca_l, _ca_clubs = [], {}
-                    if not _ca_clubs:
-                        st.warning("This does not look like an accepted-entries list (no dates of birth found).")
-                    else:
-                        _ca_names = list(_ca_clubs)
-                        _ca_kw = str(st.session_state.get("room_club") or club_filter or "").strip().lower()
-                        _ca_i = next((i for i, c in enumerate(_ca_names) if c.lower() == _ca_kw), None)
-                        _ca_pick = st.selectbox("Which club are you?", _ca_names, index=_ca_i, placeholder="Choose your club", key="ca_club")
-                        if _ca_pick:
-                            _ca_ent = parse_acceptance_lines(_ca_l, _ca_pick, exact=True)
-                            st.session_state.pop("_import_note", None)
-                            _ca_map = {_name_key(e["Swimmer"]): e["Birth Year"] for e in _ca_ent if e.get("Birth Year")}
-                            _ca_now = fetch_room(st.session_state["room_pin"])
-                            _ca_upd, _ca_have, _ca_none = [], set(), set()
-                            for _, _r in _ca_now.iterrows():
-                                _k = _name_key(_r["Swimmer"])
-                                if _k in _ca_map:
-                                    _ca_have.add(_k)
-                                    if _r.get("id") is not None and not pd.isna(_r.get("id")): _ca_upd.append((_r["id"], {"birth_year": _ca_map[_k]}))
-                                else:
-                                    _ca_none.add(str(_r["Swimmer"]))
-                            st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims will be saved")
-                            if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
-                            if _ca_upd and st.button("✅ Save birth years", key="ca_save", type="primary", use_container_width=True):
-                                with st.spinner("Saving..."):
-                                    _ca_err = apply_room_updates(_ca_upd)
-                                if _ca_err:
-                                    st.error(f"Not saved: {_ca_err}. The birth_year column may be missing in Supabase.")
-                                else:
-                                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                                    st.success("Birth years saved.")
-                                    st.rerun()
+                _ca_missing = len(_ca_room) - _ca_has
+                if st.checkbox(f"Fill in missing birth years ({_ca_missing} swim{'s' if _ca_missing != 1 else ''})", key="ca_fill"):
+                    _ca_f = st.file_uploader("Accepted-entries PDF (to fill in birth years)", type=["pdf"], key="ca_up")
+                    if _ca_f is not None:
+                        try:
+                            _ca_f.seek(0)
+                            with pdfplumber.open(_ca_f) as _ca_p: _ca_l = pdf_to_lines(_ca_p)
+                            _ca_clubs = acc_clubs(_ca_l) if any(ACC_SW.match(l.strip()) for l in _ca_l[:600]) else {}
+                        except Exception:
+                            _ca_l, _ca_clubs = [], {}
+                        if not _ca_clubs:
+                            st.warning("This does not look like an accepted-entries list (no dates of birth found).")
+                        else:
+                            _ca_names = list(_ca_clubs)
+                            _ca_kw = str(st.session_state.get("room_club") or club_filter or "").strip().lower()
+                            _ca_i = next((i for i, c in enumerate(_ca_names) if c.lower() == _ca_kw), None)
+                            _ca_pick = st.selectbox("Which club are you?", _ca_names, index=_ca_i, placeholder="Choose your club", key="ca_club")
+                            if _ca_pick:
+                                _ca_ent = parse_acceptance_lines(_ca_l, _ca_pick, exact=True)
+                                st.session_state.pop("_import_note", None)
+                                _ca_map = {_name_key(e["Swimmer"]): e["Birth Year"] for e in _ca_ent if e.get("Birth Year")}
+                                _ca_now = fetch_room(st.session_state["room_pin"])
+                                _ca_upd, _ca_have, _ca_none = [], set(), set()
+                                for _, _r in _ca_now.iterrows():
+                                    _k = _name_key(_r["Swimmer"])
+                                    if _k in _ca_map:
+                                        _ca_have.add(_k)
+                                        if _r.get("id") is not None and not pd.isna(_r.get("id")): _ca_upd.append((_r["id"], {"birth_year": _ca_map[_k]}))
+                                    else:
+                                        _ca_none.add(str(_r["Swimmer"]))
+                                st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims will be saved")
+                                if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
+                                if _ca_upd and st.button("✅ Save birth years", key="ca_save", type="primary", use_container_width=True):
+                                    with st.spinner("Saving..."):
+                                        _ca_err = apply_room_updates(_ca_upd)
+                                    if _ca_err:
+                                        st.error(f"Not saved: {_ca_err}. The birth_year column may be missing in Supabase.")
+                                    else:
+                                        st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                                        st.success("Birth years saved.")
+                                        st.rerun()
 
 
 # --- Team Summary: tappable tiles + the list behind each number ---
