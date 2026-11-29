@@ -265,7 +265,7 @@ _CSS = """
     [data-testid="stExpander"] summary { font-weight: 700; padding-top: 0.65rem; padding-bottom: 0.65rem; }
     [data-testid="stExpander"] summary:hover { background: var(--surface-hover); }
     /* Search is a full-width rounded bar */
-    .st-key-search_row button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
+    .st-key-search_row [data-testid="stButton"] button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 108px !important; width: 108px !important; min-width: 108px !important; }
@@ -273,7 +273,7 @@ _CSS = """
     .st-key-hv_rows { margin-bottom: 6px; }
     .st-key-hv_rows input { text-align: center; font-weight: 800; font-size: 1.15rem; }
     .st-key-search_row [data-baseweb="select"] > div, .st-key-search_row input { border-radius: 999px !important; background: var(--surface) !important; min-height: 2.6rem; }
-    .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-key-search_row [data-testid="stButton"] button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rc-here { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--success); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px var(--shadow); }
     .rc-here-top { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 56px; }
     .rc-here-act { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); height: 40px; }
