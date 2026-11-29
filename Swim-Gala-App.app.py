@@ -265,6 +265,7 @@ _CSS = """
     [data-testid="stExpander"] summary:hover { background: var(--surface-hover); }
     /* Search is a full-width rounded bar */
     .st-key-search_row button { border-radius: 999px !important; justify-content: flex-start !important; padding-left: 1rem !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.6rem; }
+    .st-key-search_row [data-baseweb="select"] > div, .st-key-search_row input { border-radius: 999px !important; background: var(--surface) !important; min-height: 2.6rem; }
     .st-key-search_row button p { color: var(--muted) !important; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .rc-here { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--success); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px var(--shadow); }
     .rc-here-top { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 56px; }
@@ -546,18 +547,33 @@ def keyed_container(name):
     try: return st.container(key=name)
     except TypeError: return st.container()
 
+def _search_names():
+    """Every swimmer in the room, A to Z, for the search drop-down."""
+    g = st.session_state.get("gala_df")
+    if g is None or g.empty or "Swimmer" not in g.columns: return []
+    return sorted(g["Swimmer"].dropna().astype(str).unique(), key=str.lower)
+
+def _on_pick_swimmer():
+    st.session_state["search_query"] = str(st.session_state.get("search_pick") or "")
+
+def _on_type_search():
+    st.session_state["search_query"] = str(st.session_state.get("search_text") or "").strip()
+
 def search_row():
-    """Top row of every view: a full-width search bar, with the view's info text (returned as a slot) underneath."""
+    """Top row of every view: a full-width search bar, with the view's info text (returned as a slot) underneath.
+    A drop-down of the room's swimmers (tap it, pick a name, or type to narrow the list; its small x clears it).
+    The Medal Table covers every club, so it keeps a plain text bar (one tap, type, Enter) that also matches club and event."""
     with keyed_container("search_row"):
         _q = st.session_state.get("search_query", "")
-        st.button(f"🔍 {_q}  ·  tap to change" if _q else "🔍 Search for a swimmer", key="search_toggle", on_click=toggle_search, use_container_width=True, help="Search for a swimmer")
+        if page_selection == VIEW_MEDALS:
+            if st.session_state.get("search_text") != _q: st.session_state["search_text"] = _q
+            st.text_input("Search", key="search_text", placeholder="🔍 Search a swimmer, club or event", on_change=_on_type_search, label_visibility="collapsed")
+        else:
+            _names = _search_names()
+            _want = _q if _q in _names else None
+            if st.session_state.get("search_pick") != _want: st.session_state["search_pick"] = _want
+            st.selectbox("Search for a swimmer", _names, index=None, placeholder="🔍 Search for a swimmer", key="search_pick", on_change=_on_pick_swimmer, label_visibility="collapsed")
         slot = st.empty()
-    if st.session_state.get("search_open"):
-        with keyed_container("search_panel"):
-            st.text_input("Search swimmer", key="search_box", placeholder="Type a name, then Enter or Search", on_change=apply_search)
-            _s1, _s2 = st.columns(2)
-            _s1.button("🔍 Search", key="search_go", on_click=apply_search, use_container_width=True)
-            _s2.button("✖ Clear", key="search_clear", on_click=clear_and_close_search, use_container_width=True)
     return slot
 
 def render_empty_state():
@@ -3881,19 +3897,14 @@ elif page_selection == VIEW_WALL:
                 evt = extract_standard_event(r['Event']) or r['Event']
                 dl += f"Sess {r['Session']} | {evt:<18} | H{r['Heat']}/L{r['Lane']:<7} | Entry: {r['Entry Time']:<8}\n"
 
-        # Search first: a swimmer's card only appears once a name is typed
-        def _clear_wall_search(): st.session_state["wall_q"] = ""
-        with st.form("wall_form", border=False):
-            st.text_input("Find a swimmer", key="wall_q", placeholder="🔍 Type your name...", label_visibility="collapsed")
-            _wf1, _wf2 = st.columns(2)
-            with _wf1: st.form_submit_button("🔍 Search", use_container_width=True, type="primary")
-            with _wf2: st.form_submit_button("✖ Clear", use_container_width=True, on_click=_clear_wall_search)
-        wall_q = str(st.session_state.get("wall_q", "") or "").strip()
-        all_names = list(dict.fromkeys(wall_df["Swimmer"].tolist()))
-        hits = [n for n in all_names if wall_q.lower() in str(n).lower()] if wall_q else []
+        # Search first: a swimmer's card only appears once a name is picked
+        all_names = sorted(dict.fromkeys(wall_df["Swimmer"].tolist()), key=lambda n: str(n).lower())
+        st.selectbox("Find a swimmer", all_names, index=None, placeholder="🔍 Pick your name...", key="wall_pick", label_visibility="collapsed")
+        wall_q = str(st.session_state.get("wall_pick") or "").strip()
+        hits = [n for n in all_names if str(n) == wall_q] if wall_q else []
 
         if not wall_q:
-            st.markdown(f"<div class='wp-empty'><div class='b'>🏊</div><div class='h'>Find your swimmer</div><div class='t'>Type your name above to see your races ({len(all_names)} swimmers).</div></div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='wp-empty'><div class='b'>🏊</div><div class='h'>Find your swimmer</div><div class='t'>Pick your name above to see your races ({len(all_names)} swimmers).</div></div>", unsafe_allow_html=True)
         elif not hits:
             st.warning(f"No swimmers found matching '{wall_q}'.")
         elif len(hits) > 6:
