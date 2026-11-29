@@ -3731,7 +3731,7 @@ elif page_selection == VIEW_SUMMARY:
                 ent_sec = time_to_seconds(r.get("Entry Time"))
                 
                 if ach_sec is not None:
-                    match = st.session_state["target_df"][(st.session_state["target_df"]['Gender'] == extract_gender(r.get('Event', ''))) & (st.session_state["target_df"]['Age'] == safe_int(r.get('Age'), -1)) & (st.session_state["target_df"]['Event'].str.lower() == extract_standard_event(r.get('Event', '')).lower())]
+                    match = st.session_state["target_df"][(st.session_state["target_df"]['Gender'] == extract_gender(r.get('Event', ''))) & (st.session_state["target_df"]['Age'] == target_age(r)) & (st.session_state["target_df"]['Event'].str.lower() == extract_standard_event(r.get('Event', '')).lower())]
                     if not match.empty:
                         c_sec = time_to_seconds(match.iloc[0].get('County_Time', ""))
                         r_sec = time_to_seconds(match.iloc[0].get('Regional_Time', ""))
