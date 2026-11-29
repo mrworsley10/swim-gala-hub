@@ -447,6 +447,7 @@ _CSS = """
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-hv_heats div[data-testid="stHorizontalBlock"],
+        .st-key-hv_events div[data-testid="stHorizontalBlock"],
         .st-key-search_panel div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
@@ -462,6 +463,7 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-hv_heats div[data-testid="stHorizontalBlock"] > div,
+        .st-key-hv_events div[data-testid="stHorizontalBlock"] > div,
         .st-key-search_panel div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
@@ -475,6 +477,8 @@ _CSS = """
         .st-key-away_grid div[data-testid="stHorizontalBlock"] > div,
         .st-key-action_row div[data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
         .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 56px !important; width: 56px !important; }
+        .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(1), .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 52px !important; width: 52px !important; }
+        .st-key-hv_events div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
@@ -3338,6 +3342,24 @@ def render_heat_view(all_races, current_race):
     heat_first = {}
     for _hk, _hv in zip(ev_rows["_stable_key"], ev_rows["Heat"]): heat_first.setdefault(str(_hv).strip(), _hk)
     def _go(key): st.session_state["active_race_key"] = key
+    # Event picker: ‹ previous event, a drop-down of every event, next event ›
+    _evs, _seen = [], set()
+    for _s0, _e0, _k0 in zip(all_races["Session"], all_races["Event"], all_races["_stable_key"]):
+        if (_s0, _e0) in _seen: continue
+        _seen.add((_s0, _e0))
+        _m0 = re.search(r"Event\s+(\d+)", str(_e0), re.IGNORECASE)
+        _evs.append((f"Sess {_s0} · " + (f"Event {_m0.group(1)} · " if _m0 else "") + (extract_standard_event(_e0) or str(_e0)), _k0, (_s0, _e0)))
+    _ci = next((i for i, v in enumerate(_evs) if v[2] == (sess, evt)), 0)
+    _lbls = [v[0] for v in _evs]
+    def _pick_event(_k):
+        _v = st.session_state.get(_k)
+        if _v in _lbls: st.session_state["active_race_key"] = _evs[_lbls.index(_v)][1]
+    with keyed_container("hv_events"):
+        _ec1, _ec2, _ec3 = st.columns([1, 5, 1])
+        _ec1.button("‹", key="hv_ev_prev", use_container_width=True, disabled=(_ci == 0), on_click=_go, args=(_evs[max(_ci - 1, 0)][1],))
+        _pk = "hv_evpick_" + re.sub(r"[^A-Za-z0-9]", "_", _lbls[_ci])   # new key per event so the box always shows the event on screen
+        _ec2.selectbox("Event", _lbls, index=_ci, key=_pk, label_visibility="collapsed", on_change=_pick_event, args=(_pk,))
+        _ec3.button("›", key="hv_ev_next", use_container_width=True, disabled=(_ci >= len(_evs) - 1), on_click=_go, args=(_evs[min(_ci + 1, len(_evs) - 1)][1],))
     if len(heat_first) > 1:
         _hl = list(heat_first.items())
         with keyed_container("hv_heats"):
