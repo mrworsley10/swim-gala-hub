@@ -1407,9 +1407,9 @@ if st.session_state.get("room_pin") and _gdf_now is not None and not _gdf_now.em
     _g_name_html = f"<div class='n'>{html_escape(_g_name)}</div>" if _g_name and _g_name != "Swim Gala Live" else ""
     _g_src = "Loaded from a link" if _g_url else "Loaded from PDFs or pasted text"
     _g_pre = room_is_prestart(_gdf_now)
-    _g_warn = ("These are the accepted entries, so there are no heats yet. When the start lists are published, load them here with <b>Update this room</b> ticked: heats and lanes are added and your PIN and attendance stay." if _g_pre else "Loading again disconnects this device from the room and starts a new gala. The room itself isn't changed. Tick <b>Add to the connected room</b> to add to it instead.")
-    _g_stats = f"{len(_gdf_now)} swims · {_gdf_now['Swimmer'].nunique()} swimmers · {_gdf_now['Event'].map(_evt_no).nunique()} events · {_gdf_now['Session'].nunique()} session{'s' if _gdf_now['Session'].nunique() != 1 else ''}"
-    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ This room already has a gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}<br>{_g_src}</div><div class='w'>{_g_warn}</div></div>", unsafe_allow_html=True)
+    _g_warn = ("No heats yet. When start lists are out, load them here with <b>Update this room</b> ticked." if _g_pre else "")
+    _g_stats = f"{len(_gdf_now)} swims · {_gdf_now['Swimmer'].nunique()} swimmers · {_gdf_now['Event'].map(_evt_no).nunique()} events"
+    _load_box.markdown(f"<div class='lds-card'><div class='h'>✅ Gala loaded</div>{_g_name_html}<div class='t'>{html_escape(_g_stats)}</div>" + (f"<div class='w'>{_g_warn}</div>" if _g_warn else "") + "</div>", unsafe_allow_html=True)
 # Add-to-room preview sits directly under Load Data Source so it is seen straight after Process.
 _pa0 = st.session_state.get("pending_add")
 _upd_view = bool(st.session_state.get("room_pin") and _pa0 is not None and len(_pa0) and room_is_prestart(st.session_state.get("gala_df")) and pd.to_numeric(_pa0["Heat"], errors="coerce").notna().any())
@@ -1565,23 +1565,12 @@ if st.session_state.get("room_pin") and str(st.session_state.get("meet_kw", "") 
 if st.session_state.get("_meet_msg"): _load_box.caption(st.session_state["_meet_msg"])
 if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.session_state.get("room_club"):
     club_filter = st.session_state["room_club"]
-    _load_box.caption(f"Using this room's club: {club_filter}")
+    pass
 # Updating a room that only has accepted entries: the swimmers are matched by name against the room, so the club does not have to be spelled the same in the start lists
 _upd_mode = bool(st.session_state.get("room_pin") and st.session_state.get("add_mode") and room_is_prestart(st.session_state.get("gala_df")))
 if _upd_mode:
     club_filter = ""
-    _load_box.caption("Swimmers are matched to this room by name, so the club spelling doesn't matter.")
-with _load_box:
-    help_popover("""**Your club:** after a link or PDF is read, pick your club from the list. Only that club's swimmers are brought in. The **Club Keyword** box only appears for pasted text, or when the club names can't be read.
-
-**Input Method:**
-- **Web Link (URL):** paste the Sportsystems meet link and tap Process.
-- **Upload PDF:** the accepted-entries PDF (pick your club from the list), or the entry / heat sheet PDFs.
-- **Paste Text:** copy the entries and paste them in.
-
-Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala** to make your room.
-
-**Add to the connected room:** tick this when you are already in a room and want to add another session. You see a preview first, and nothing already in the room is changed.""")
+    pass
 input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"], key="load_method")
 if st.session_state.get("room_pin") and room_is_prestart(st.session_state.get("gala_df")):
     if "add_mode" not in st.session_state: st.session_state["add_mode"] = True
@@ -2503,7 +2492,6 @@ elif input_method == "Upload PDF":
                 finish_import(_acc_entries)
             else:
                 _load_box.warning("⚠️ Nothing was found for that club.")
-    elif up: _load_box.caption("Meet with a PDF per session? Select them all together and they load into one room.")
     if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with _load_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
             st.session_state["_acc_club"] = None
