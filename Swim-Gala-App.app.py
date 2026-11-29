@@ -446,6 +446,7 @@ _CSS = """
     @media (max-width: 768px) {
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
+        .st-key-hv_heats div[data-testid="stHorizontalBlock"],
         .st-key-search_panel div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
@@ -460,6 +461,7 @@ _CSS = """
         .st-key-action_row div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: flex-end !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
+        .st-key-hv_heats div[data-testid="stHorizontalBlock"] > div,
         .st-key-search_panel div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
@@ -3338,11 +3340,12 @@ def render_heat_view(all_races, current_race):
     def _go(key): st.session_state["active_race_key"] = key
     if len(heat_first) > 1:
         _hl = list(heat_first.items())
-        for _r0 in range(0, len(_hl), 6):
-            _chunk = _hl[_r0:_r0 + 6]
-            for _hc, (_hn, _hkey) in zip(st.columns(6 if len(_hl) > 6 else len(_chunk)), _chunk):
-                with _hc:
-                    st.button(f"H{_hn}", key=f"hv_nav_{_hn}", use_container_width=True, type="primary" if _hn == heat else "secondary", on_click=_go, args=(_hkey,))
+        with keyed_container("hv_heats"):
+            for _r0 in range(0, len(_hl), 6):
+                _chunk = _hl[_r0:_r0 + 6]
+                for _hc, (_hn, _hkey) in zip(st.columns(6 if len(_hl) > 6 else len(_chunk)), _chunk):
+                    with _hc:
+                        st.button(f"H{_hn}", key=f"hv_nav_{_hn}", use_container_width=True, type="primary" if _hn == heat else "secondary", on_click=_go, args=(_hkey,))
     mates = ev_rows[ev_rows["Heat"].astype(str).str.strip() == heat].sort_values("_sort_lane")
     _em = re.search(r"Event\s+(\d+)", str(evt), re.IGNORECASE)
     _short = extract_standard_event(evt) or str(evt)
