@@ -2575,6 +2575,52 @@ else:
     df_final = df
 
 
+# --- County ages for a room that already exists: read the accepted-entries report (it has dates of birth) and store each swimmer's age at 31 Dec ---
+_ca_room = st.session_state.get("gala_df")
+if st.session_state.get("room_pin") and _ca_room is not None and not _ca_room.empty:
+    with st.sidebar.expander("🎂 Add county ages to this room"):
+        st.caption("County and Regional times then use each swimmer's age at 31 Dec of the gala year, not their age today. Upload the accepted-entries PDF (the one with dates of birth). Safe to repeat.")
+        _ca_f = st.file_uploader("Accepted-entries PDF", type=["pdf"], key="ca_up")
+        if _ca_f is not None:
+            try:
+                _ca_f.seek(0)
+                with pdfplumber.open(_ca_f) as _ca_p: _ca_l = pdf_to_lines(_ca_p)
+                _ca_clubs = acc_clubs(_ca_l) if any(ACC_SW.match(l.strip()) for l in _ca_l[:600]) else {}
+            except Exception:
+                _ca_l, _ca_clubs = [], {}
+            if not _ca_clubs:
+                st.warning("This does not look like an accepted-entries list (no dates of birth found).")
+            else:
+                _ca_names = list(_ca_clubs)
+                _ca_kw = str(st.session_state.get("room_club") or club_filter or "").strip().lower()
+                _ca_i = next((i for i, c in enumerate(_ca_names) if c.lower() == _ca_kw), None)
+                _ca_pick = st.selectbox("Which club are you?", _ca_names, index=_ca_i, placeholder="Choose your club", key="ca_club")
+                if _ca_pick:
+                    _ca_ent = parse_acceptance_lines(_ca_l, _ca_pick, exact=True)
+                    st.session_state.pop("_import_note", None)
+                    _ca_map = {_name_key(e["Swimmer"]): e["County Age"] for e in _ca_ent if e.get("County Age")}
+                    _ca_now = fetch_room(st.session_state["room_pin"])
+                    _ca_upd, _ca_have, _ca_none = [], set(), set()
+                    for _, _r in _ca_now.iterrows():
+                        _k = _name_key(_r["Swimmer"])
+                        if _k in _ca_map:
+                            _ca_have.add(_k)
+                            if str(_r.get("County Age", "") or "").strip() != _ca_map[_k] and _r.get("id") is not None: _ca_upd.append((_r["id"], {"county_age": _ca_map[_k]}))
+                        else:
+                            _ca_none.add(str(_r["Swimmer"]))
+                    st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims to update")
+                    if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
+                    if _ca_upd and st.button("✅ Save county ages", key="ca_save", type="primary", use_container_width=True):
+                        with st.spinner("Saving..."):
+                            _ca_err = apply_room_updates(_ca_upd)
+                        if _ca_err:
+                            st.error(f"Not saved: {_ca_err}. The county_age column may be missing in Supabase.")
+                        else:
+                            st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                            st.success("County ages saved.")
+                            st.rerun()
+
+
 # --- Team Summary: tappable tiles + the list behind each number ---
 def kpi_card_html(val, label, val_class="", colour=None, sub=""):
     """The same card the Summary has always drawn (colour = a CSS variable name such as 'gold')."""
