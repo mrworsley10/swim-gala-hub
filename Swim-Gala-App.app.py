@@ -601,17 +601,32 @@ QUICK_BROADCASTS = {
     "🏆 Presentations": "Presentations are about to start.",
 }
 
-# County/Regional times are for the age the swimmer will be on 31 December of this year (change it each season; the sidebar step
-# "Add county ages to this room" then refreshes a room). 2027 = age on 31 Dec 2027.
-COUNTY_CUTOFF_YEAR = 2027
+# County/Regional times are for the age the swimmer will be on 31 December of the "county cut-off year". It is a setting saved with the
+# room (Load Data section > County age). Until one is saved: Sep-Dec -> next year, Jan-Aug -> this year.
+def default_cutoff_year():
+    t = date.today()
+    return t.year + 1 if t.month >= 9 else t.year
+
+def county_cutoff_year():
+    """The saved cut-off year for the connected room (read once per room, then kept in the session)."""
+    pin = st.session_state.get("room_pin")
+    if st.session_state.get("_cut_key") != pin:
+        val = None
+        if pin:
+            try:
+                res = supabase.table("room_settings").select("county_cutoff_year").eq("room_pin", str(pin)).execute()
+                if res.data and res.data[0].get("county_cutoff_year"): val = int(res.data[0]["county_cutoff_year"])
+            except Exception: pass
+        st.session_state["_cut_val"], st.session_state["_cut_key"] = val, pin
+    return st.session_state.get("_cut_val") or default_cutoff_year()
 
 def target_age(row):
-    """Age used to look up County/Regional times: the swimmer's age at the championship cut-off (31 Dec COUNTY_CUTOFF_YEAR),
-    when the room holds it ('County Age', worked out from the date of birth in the accepted-entries report). Otherwise their age on the day."""
-    try: ca = row.get("County Age", "")
-    except Exception: ca = ""
-    ca = safe_int(ca, -1) if str(ca).strip() not in ("", "nan", "None") else -1
-    return ca if ca > 0 else safe_int(row.get("Age"), -1)
+    """Age used to look up County/Regional times: the age the swimmer will be on 31 Dec of the cut-off year (cut-off year minus birth year,
+    the birth year being read from the accepted-entries report). Without a birth year: their age on the day."""
+    try: by = row.get("Birth Year", "")
+    except Exception: by = ""
+    by = safe_int(by, 0) if str(by).strip() not in ("", "nan", "None") else 0
+    return county_cutoff_year() - by if by > 1950 else safe_int(row.get("Age"), -1)
 
 def target_seconds(row, target_df):
     """(county_seconds, regional_seconds) for this swimmer's event, or (None, None) when there is no matching target."""
@@ -833,8 +848,8 @@ def room_records(df, pin, gala_url=""):
             "in_marshalling": safe_bool(row.get("In Marshalling")),
             "official_placement": ""
         })
-        _ca = safe_str(row.get("County Age")).strip() if "County Age" in df.columns else ""
-        if _ca: records[-1]["county_age"] = _ca
+        _by = safe_str(row.get("Birth Year")).strip() if "Birth Year" in df.columns else ""
+        if _by: records[-1]["birth_year"] = _by
     return records
 
 def create_room(df, gala_url=""):
@@ -1032,7 +1047,7 @@ def fetch_room(pin):
         data = response.data
         if not data: return pd.DataFrame()
         
-        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told", "county_age": "County Age"})
+        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told", "birth_year": "Birth Year"})
         st.session_state["_away_ok"] = "Away Since" in df.columns   # False until the away_since column exists in Supabase
         st.session_state["_att_ok"] = "Attendance" in df.columns    # False until the attendance columns exist in Supabase
         
@@ -1265,6 +1280,7 @@ if st.session_state.get("room_pin"):
         with st.spinner("Syncing latest data..."):
             st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+            st.session_state.pop("_cut_key", None)
         st.rerun()
     if st.sidebar.button("🚪 Disconnect"):
         st.session_state["room_pin"] = None
@@ -1286,33 +1302,6 @@ if st.session_state.get("room_pin"):
         if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
         else: st.caption("Add PARENTS_APP_URL (the parents' app web address) to this app's secrets to show the parents' link here.")
 
-    st.sidebar.markdown("---")
-    with st.sidebar.expander("🎯 Room Target Times", expanded=False):
-        if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
-        else: st.info("No targets loaded.")
-        help_popover("""Targets are the county / regional qualifying times. With them loaded, the app can flag swimmers who beat a qualifying time.
-
-Upload a **CSV file** (made in Excel or Google Sheets, saved as CSV) with these five columns, one row per age and event:
-
-- **Gender**: M or F
-- **Age**: a number, e.g. 13
-- **Event**: e.g. 100m Free, 200m IM, 400m Back
-- **County_Time**: e.g. 1:05.20
-- **Regional_Time**: e.g. 1:01.50 (leave blank if there isn't one)
-
-Tap **Download example file** to get a ready-made template to fill in, then upload it and tap **Link Targets**. Uploading again replaces the old targets.""")
-        st.download_button("⬇️ Download example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="dl_targets_example", use_container_width=True)
-        target_file = st.file_uploader("Upload Targets (CSV)", type=["csv"])
-        if target_file and st.button("Link Targets"):
-            with st.spinner("Uploading..."):
-                try:
-                    upload_df = pd.read_csv(target_file)
-                    records = [{"room_pin": st.session_state["room_pin"], "gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in upload_df.iterrows()]
-                    supabase.table("target_times").delete().eq("room_pin", st.session_state["room_pin"]).execute()
-                    for i in range(0, len(records), 100): supabase.table("target_times").insert(records[i:i+100]).execute()
-                    st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
-                    st.rerun()
-                except Exception as e: st.error(f"Upload failed: {e}")
 else:
     st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
     
@@ -1818,12 +1807,12 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
             d0 = date(_acc_year(dob[6:8]), int(dob[3:5]), int(dob[0:2]))
             g = date(_acc_year(yy), int(mm), int(dd))
             age = str(g.year - d0.year - ((g.month, g.day) < (d0.month, d0.day)))
-            county_age = str(COUNTY_CUTOFF_YEAR - d0.year)   # age on 31 Dec of the cut-off year (the County/Regional age)
+            birth_year = str(d0.year)   # kept so the County/Regional age can follow the cut-off-year setting
         except Exception:
-            age, county_age = "", ""
+            age, birth_year = "", ""
         t = _fix_entry_time(t, desc, _comp)
         if t.startswith("0:"): t = t[2:]
-        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "County Age": county_age, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
+        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Birth Year": birth_year, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
                         "Entry Time": t if t else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     if entries:
         st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
@@ -2579,52 +2568,94 @@ else:
     df_final = df
 
 
-# --- County ages for a room that already exists: read the accepted-entries report (it has dates of birth) and store each swimmer's age at 31 Dec ---
-_ca_room = st.session_state.get("gala_df")
-if st.session_state.get("room_pin") and _ca_room is not None and not _ca_room.empty:
-    with st.sidebar.expander("🎂 Add county ages to this room"):
-        st.caption(f"County and Regional times then use the age each swimmer will be on 31 Dec {COUNTY_CUTOFF_YEAR}, not their age today. Upload the accepted-entries PDF (the one with dates of birth). Safe to repeat.")
-        _ca_f = st.file_uploader("Accepted-entries PDF", type=["pdf"], key="ca_up")
-        if _ca_f is not None:
+# --- Load Data section (continued): target times and the county age setting live inside the Load box ---
+if st.session_state.get("room_pin"):
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### 🎯 Room Target Times")
+        if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
+        else: st.info("No targets loaded.")
+        help_popover("""Targets are the county / regional qualifying times. With them loaded, the app can flag swimmers who beat a qualifying time.
+
+Upload a **CSV file** (made in Excel or Google Sheets, saved as CSV) with these five columns, one row per age and event:
+
+- **Gender**: M or F
+- **Age**: a number, e.g. 13
+- **Event**: e.g. 100m Free, 200m IM, 400m Back
+- **County_Time**: e.g. 1:05.20
+- **Regional_Time**: e.g. 1:01.50 (leave blank if there isn't one)
+
+Tap **Download example file** to get a ready-made template to fill in, then upload it and tap **Link Targets**. Uploading again replaces the old targets.""")
+        st.download_button("⬇️ Download example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="dl_targets_example", use_container_width=True)
+        target_file = st.file_uploader("Upload Targets (CSV)", type=["csv"])
+        if target_file and st.button("Link Targets"):
+            with st.spinner("Uploading..."):
+                try:
+                    upload_df = pd.read_csv(target_file)
+                    records = [{"room_pin": st.session_state["room_pin"], "gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in upload_df.iterrows()]
+                    supabase.table("target_times").delete().eq("room_pin", st.session_state["room_pin"]).execute()
+                    for i in range(0, len(records), 100): supabase.table("target_times").insert(records[i:i+100]).execute()
+                    st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+                    st.rerun()
+                except Exception as e: st.error(f"Upload failed: {e}")
+
+    _ca_room = st.session_state.get("gala_df")
+    with _load_box:
+        st.markdown("---")
+        st.markdown("#### 🎂 County age")
+        st.caption("County and Regional times use the age each swimmer will be on 31 December of this year. Change it and every swimmer updates straight away.")
+        _ca_cur_year = county_cutoff_year()
+        _ca_year = st.number_input("Age on 31 Dec of", min_value=2020, max_value=2050, value=int(_ca_cur_year), step=1, key="ca_year")
+        if int(_ca_year) != int(_ca_cur_year) and st.button("✅ Save year", key="ca_year_save", type="primary", use_container_width=True):
             try:
-                _ca_f.seek(0)
-                with pdfplumber.open(_ca_f) as _ca_p: _ca_l = pdf_to_lines(_ca_p)
-                _ca_clubs = acc_clubs(_ca_l) if any(ACC_SW.match(l.strip()) for l in _ca_l[:600]) else {}
-            except Exception:
-                _ca_l, _ca_clubs = [], {}
-            if not _ca_clubs:
-                st.warning("This does not look like an accepted-entries list (no dates of birth found).")
-            else:
-                _ca_names = list(_ca_clubs)
-                _ca_kw = str(st.session_state.get("room_club") or club_filter or "").strip().lower()
-                _ca_i = next((i for i, c in enumerate(_ca_names) if c.lower() == _ca_kw), None)
-                _ca_pick = st.selectbox("Which club are you?", _ca_names, index=_ca_i, placeholder="Choose your club", key="ca_club")
-                if _ca_pick:
-                    _ca_ent = parse_acceptance_lines(_ca_l, _ca_pick, exact=True)
-                    st.session_state.pop("_import_note", None)
-                    _ca_map = {_name_key(e["Swimmer"]): e["County Age"] for e in _ca_ent if e.get("County Age")}
-                    _ca_now = fetch_room(st.session_state["room_pin"])
-                    _ca_upd, _ca_have, _ca_none = [], set(), set()
-                    for _, _r in _ca_now.iterrows():
-                        _k = _name_key(_r["Swimmer"])
-                        if _k in _ca_map:
-                            _ca_have.add(_k)
-                            if _r.get("id") is not None and not pd.isna(_r.get("id")): _ca_upd.append((_r["id"], {"county_age": _ca_map[_k]}))
-                        else:
-                            _ca_none.add(str(_r["Swimmer"]))
-                    st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims will be saved")
-                    _ca_cur = _ca_now["County Age"].astype(str).str.strip().replace({"nan": "", "None": ""}) if "County Age" in _ca_now.columns else None
-                    st.caption("Saved in the room now: " + (f"{int((_ca_cur != '').sum())} of {len(_ca_now)} swims" if _ca_cur is not None else "the county_age column was not found (run the SQL in Supabase)"))
-                    if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
-                    if _ca_upd and st.button("✅ Save county ages", key="ca_save", type="primary", use_container_width=True):
-                        with st.spinner("Saving..."):
-                            _ca_err = apply_room_updates(_ca_upd)
-                        if _ca_err:
-                            st.error(f"Not saved: {_ca_err}. The county_age column may be missing in Supabase.")
-                        else:
-                            st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
-                            st.success("County ages saved.")
-                            st.rerun()
+                supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "county_cutoff_year": int(_ca_year)}).execute()
+                st.session_state["_cut_val"], st.session_state["_cut_key"] = int(_ca_year), st.session_state["room_pin"]
+                st.rerun()
+            except Exception as _e:
+                st.error(f"Not saved: {_e}. The room_settings table may be missing in Supabase.")
+        if _ca_room is not None and not _ca_room.empty:
+            _ca_has = int((_ca_room["Birth Year"].astype(str).str.strip().replace({"nan": "", "None": ""}) != "").sum()) if "Birth Year" in _ca_room.columns else 0
+            st.caption(f"Birth years in this room: {_ca_has} of {len(_ca_room)} swims" + ("." if _ca_has else ". They come from the accepted-entries report; for a room made from start lists, upload that report below once."))
+            if _ca_has < len(_ca_room):
+                _ca_f = st.file_uploader("Accepted-entries PDF (to fill in birth years)", type=["pdf"], key="ca_up")
+                if _ca_f is not None:
+                    try:
+                        _ca_f.seek(0)
+                        with pdfplumber.open(_ca_f) as _ca_p: _ca_l = pdf_to_lines(_ca_p)
+                        _ca_clubs = acc_clubs(_ca_l) if any(ACC_SW.match(l.strip()) for l in _ca_l[:600]) else {}
+                    except Exception:
+                        _ca_l, _ca_clubs = [], {}
+                    if not _ca_clubs:
+                        st.warning("This does not look like an accepted-entries list (no dates of birth found).")
+                    else:
+                        _ca_names = list(_ca_clubs)
+                        _ca_kw = str(st.session_state.get("room_club") or club_filter or "").strip().lower()
+                        _ca_i = next((i for i, c in enumerate(_ca_names) if c.lower() == _ca_kw), None)
+                        _ca_pick = st.selectbox("Which club are you?", _ca_names, index=_ca_i, placeholder="Choose your club", key="ca_club")
+                        if _ca_pick:
+                            _ca_ent = parse_acceptance_lines(_ca_l, _ca_pick, exact=True)
+                            st.session_state.pop("_import_note", None)
+                            _ca_map = {_name_key(e["Swimmer"]): e["Birth Year"] for e in _ca_ent if e.get("Birth Year")}
+                            _ca_now = fetch_room(st.session_state["room_pin"])
+                            _ca_upd, _ca_have, _ca_none = [], set(), set()
+                            for _, _r in _ca_now.iterrows():
+                                _k = _name_key(_r["Swimmer"])
+                                if _k in _ca_map:
+                                    _ca_have.add(_k)
+                                    if _r.get("id") is not None and not pd.isna(_r.get("id")): _ca_upd.append((_r["id"], {"birth_year": _ca_map[_k]}))
+                                else:
+                                    _ca_none.add(str(_r["Swimmer"]))
+                            st.write(f"**{len(_ca_have)} swimmers** matched · {len(_ca_upd)} swims will be saved")
+                            if _ca_none: st.caption("Not found in the list (they keep today's age): " + ", ".join(sorted(_ca_none)[:12]) + (f" and {len(_ca_none) - 12} more" if len(_ca_none) > 12 else ""))
+                            if _ca_upd and st.button("✅ Save birth years", key="ca_save", type="primary", use_container_width=True):
+                                with st.spinner("Saving..."):
+                                    _ca_err = apply_room_updates(_ca_upd)
+                                if _ca_err:
+                                    st.error(f"Not saved: {_ca_err}. The birth_year column may be missing in Supabase.")
+                                else:
+                                    st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                                    st.success("Birth years saved.")
+                                    st.rerun()
 
 
 # --- Team Summary: tappable tiles + the list behind each number ---
@@ -3647,7 +3678,7 @@ elif page_selection == VIEW_OVERVIEW:
                         # (works on every Streamlit version; the "pinned" column option only exists from 1.41).
                         # Age goes after the name ("Conrad Chan (11)") so the table has one column less and fits the screen better
                         _grid = edf[display_cols].copy()
-                        _cas = edf["County Age"] if "County Age" in edf.columns else [""] * len(edf)
+                        _cas = [str(target_age(_rr)) if str(_rr.get("Birth Year", "")).strip() not in ("", "nan", "None") else "" for _, _rr in edf.iterrows()]
                         _grid["Swimmer"] = [(f"{n} ({a} · C{c})" if str(c).strip() not in ("", "nan", "None") and str(c).strip() != str(a).strip() else f"{n} ({a})") if str(a).strip() not in ("", "nan", "None") else str(n) for n, a, c in zip(edf["Swimmer"], edf["Age"], _cas)]
                         edited_edf = st.data_editor(
                             _grid.set_index("Swimmer"),
