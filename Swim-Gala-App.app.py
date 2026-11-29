@@ -4698,12 +4698,13 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
             events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
             action_items_exist = False
         
-            def unsend_marsh(s_, e_, n_, h_, db_id):
+            def unsend_marsh(s_, e_, n_, h_, db_id, kprefix=None):
                 """Took a swimmer by mistake: put them back in the list (the same change the Undo bar makes)."""
                 _g = st.session_state["gala_df"]
                 _m = (_g["Session"] == s_) & (_g["Event"] == e_) & (_g["Swimmer"] == n_) & (_g["Heat"].astype(str) == str(h_))
                 _g.loc[_m, "In Marshalling"] = False
                 if has_id_col and pd.notna(db_id): safe_update_db(db_id, "in_marshalling", False)
+                st.session_state["_sent_open"] = kprefix  # keep this menu open after the rerun
                 st.session_state['redraw_counter'] += 1
 
             def _render_sent_rows(sdf, kprefix):
@@ -4716,7 +4717,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                         _c1.markdown(f"<div style='padding:4px 2px;'><div style='font-weight:700;color:var(--text-strong);'>✓ {html_escape(str(_sw['Swimmer']))}</div>"
                                      f"<div style='font-weight:800;color:var(--text-strong);font-size:0.9rem;'>Heat {html_escape(str(_sw['Heat']))} · Lane {html_escape(str(_sw['Lane']))}{_ent_txt}</div></div>", unsafe_allow_html=True)
                         _uk = re.sub(r"[^A-Za-z0-9]", "_", f"unsend_{_sw['Session']}_{_sw['Event']}_{_sw['Heat']}_{_sw['Swimmer']}")
-                        _c2.button("↩ Undo", key=_uk, use_container_width=True, on_click=unsend_marsh, args=(_sw["Session"], _sw["Event"], _sw["Swimmer"], _sw["Heat"], _sw.get("id")))
+                        _c2.button("↩ Undo", key=_uk, use_container_width=True, on_click=unsend_marsh, args=(_sw["Session"], _sw["Event"], _sw["Swimmer"], _sw["Heat"], _sw.get("id"), kprefix))
 
             for evt_raw in events_in_session:
                 evt_df = sess_df[sess_df["Event"] == evt_raw]
@@ -4756,7 +4757,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 if _all_in and not needs_coach:
                     st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
                                 f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
-                    with st.expander(f"✓ Sent to marshalling ({len(active_evt_df)})"):
+                    with st.expander(f"✓ Sent to marshalling ({len(active_evt_df)})", expanded=(st.session_state.get("_sent_open") == f"{active_session}_{evt_raw}_all")):
                         _render_sent_rows(active_evt_df, f"{active_session}_{evt_raw}_all")
                     continue
 
@@ -4821,7 +4822,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                                             st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"]), sw.get("Heat", ""), sw.get("Entry Time", "")), unsafe_allow_html=True)
                                             st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
                         if len(_sent_df):
-                            with st.expander(f"✓ Sent to marshalling ({len(_sent_df)})"):
+                            with st.expander(f"✓ Sent to marshalling ({len(_sent_df)})", expanded=(st.session_state.get("_sent_open") == f"{active_session}_{evt_raw}_{_hnum}")):
                                 _render_sent_rows(_sent_df, f"{active_session}_{evt_raw}_{_hnum}")
 
             if _pre_gala:
