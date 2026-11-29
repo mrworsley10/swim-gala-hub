@@ -4692,6 +4692,15 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
             events_in_session = [] if _pre_gala else sorted(sess_df["Event"].unique(), key=get_event_num)
             action_items_exist = False
         
+            def _sent_rows_html(sdf):
+                """Swimmers already sent to marshalling, with heat and lane in plain sight (so the TM can read it out when a child comes back and asks)."""
+                _out = ""
+                for _, _sw in sdf.sort_values(by=["_sort_heat", "_sort_lane"]).iterrows():
+                    _out += (f"<div style='display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--border);'>"
+                             f"<span style='font-weight:700;color:var(--text-strong);'>✓ {html_escape(str(_sw['Swimmer']))}</span>"
+                             f"<span style='font-weight:800;color:var(--text-strong);white-space:nowrap;'>Heat {html_escape(str(_sw['Heat']))} · Lane {html_escape(str(_sw['Lane']))}</span></div>")
+                return _out
+
             for evt_raw in events_in_session:
                 evt_df = sess_df[sess_df["Event"] == evt_raw]
 
@@ -4730,6 +4739,8 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 if _all_in and not needs_coach:
                     st.markdown(_evt_head("<span class='evt-chip ok'>Done</span>") +
                                 f"<div class='evt-strip'><span>✓</span><b>{_sent_txt}</b><span class='r'>Coach briefed</span></div>", unsafe_allow_html=True)
+                    with st.expander(f"✓ Sent to marshalling ({len(active_evt_df)})"):
+                        st.markdown(_sent_rows_html(active_evt_df), unsafe_allow_html=True)
                     continue
 
                 action_items_exist = True
@@ -4765,16 +4776,19 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     st.markdown("<div class='evt-strip'><span>✓</span><b>Coach briefed</b></div>", unsafe_allow_html=True)
 
                 # Individual Marshalling Checkboxes - grouped by heat, lowest heat first (swimmers go to marshalling heat by heat)
-                if not unmarshalled_df.empty:
-                    for _hnum, heat_df in unmarshalled_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
+                if not active_evt_df.empty:
+                    for _hnum, heat_all in active_evt_df.sort_values(by=["_sort_heat", "_sort_lane"]).groupby("_sort_heat", sort=True):
+                        heat_df = heat_all[~heat_all["In Marshalling"]]
+                        _sent_df = heat_all[heat_all["In Marshalling"]]
                         _nh = len(heat_df)
-                        st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_df.iloc[0]['Heat']))} <span class='n'>{_nh} swimmer{'s' if _nh != 1 else ''}</span></div>", unsafe_allow_html=True)
+                        _nh_txt = f"{_nh} swimmer{'s' if _nh != 1 else ''}" if _nh else "all sent"
+                        st.markdown(f"<div class='rc-heat'>Heat {html_escape(str(heat_all.iloc[0]['Heat']))} <span class='n'>{_nh_txt}</span></div>", unsafe_allow_html=True)
                         _hrows = list(heat_df.iterrows())
                         with keyed_container("heat_grid_" + re.sub(r"[^A-Za-z0-9]", "_", f"{active_session}_{evt_raw}_{_hnum}")):
                             for _hi in range(0, len(_hrows), 2):
                                 for _hc, (_, sw) in zip(st.columns(2), _hrows[_hi:_hi + 2]):
                                     with _hc:
-                                        def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']}"):
+                                        def mark_marsh(s=sw['Session'], e=sw['Event'], h=sw['Heat'], n=sw['Swimmer'], db_id=sw.get('id'), lbl=f"{sw['Swimmer']} · {_evt_tag} · Heat {sw['Heat']} · Lane {sw['Lane']}"):
                                             mask = (st.session_state["gala_df"]["Session"] == s) & \
                                                    (st.session_state["gala_df"]["Event"] == e) & \
                                                    (st.session_state["gala_df"]["Swimmer"] == n) & \
@@ -4789,6 +4803,9 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                                         with keyed_container(f"rccard_{_hsafe}"):
                                             st.markdown(heat_card_html(sw["Swimmer"], sw["Lane"], sw.get("Age", ""), _away_map.get(sw["Swimmer"])), unsafe_allow_html=True)
                                             st.button("To marshalling", key=f"rcbtn_{_hsafe}", on_click=mark_marsh, use_container_width=True)
+                        if len(_sent_df):
+                            with st.expander(f"✓ Sent to marshalling ({len(_sent_df)})"):
+                                st.markdown(_sent_rows_html(_sent_df), unsafe_allow_html=True)
 
             if _pre_gala:
                 st.markdown("<div class='sess-done'><div class='b'>📋</div><div class='h'>Waiting for the start lists</div><div class='t'>These swimmers come from the accepted-entries list, so there are no heats or lanes yet. Load the start lists when they are published and the marshalling cards appear here.</div></div>", unsafe_allow_html=True)
