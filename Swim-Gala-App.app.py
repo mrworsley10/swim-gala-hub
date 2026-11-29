@@ -3526,7 +3526,8 @@ if page_selection == VIEW_LOGGER:
                     i = keys.index(cur) + delta
                     if 0 <= i < len(keys): st.session_state["active_race_key"] = keys[i]
             # Swimmer card (one at a time) or Heat view (everyone in the heat on one screen)
-            st.radio("Logger view", ["🏊 Swimmer", "👥 Heat"], horizontal=True, key="logger_mode", label_visibility="collapsed")
+            if "logger_mode" not in st.session_state: st.session_state["logger_mode"] = "👥 Heat"   # Heat view is the default
+            st.radio("Logger view", ["👥 Heat", "🏊 Swimmer"], horizontal=True, key="logger_mode", label_visibility="collapsed")
             if st.session_state.get("logger_mode") == "👥 Heat":
                 render_heat_view(all_races, current_race)
                 st.stop()
