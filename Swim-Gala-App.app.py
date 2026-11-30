@@ -1974,7 +1974,7 @@ def target_parts(row, target_df, has_targets):
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
 def scrape_results_pages(gala_url, club_keyword=""):
     """Read the results site and return (found, official): found = [(event no, stroke, swimmer, place badge)], official = [(event no, stroke, swimmer, time or DQ/DNS/DNC/WD)].
-    Pure web reading with no Streamlit, so the scheduled job (auto_results.py) uses exactly the same reader as the app."""
+    Pure web reading with no Streamlit, so the GitHub job (auto_results.py) uses exactly the same reader as the app."""
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
     resp = requests.get(gala_url, headers=headers, verify=False, timeout=10)
@@ -2249,53 +2249,9 @@ def publish_results_found(room_pin, found, list_unmatched=True):
         safe_bulk_update(ids, "official_placement", badge)
     return matched, unmatched
 
-AUTO_RESULTS_DAYS = 3
-def auto_results_until(pin):
-    """When this room's automatic results updates switch off (a UTC datetime), or None when they are off. Needs gala_settings.auto_results_until."""
-    try:
-        r = supabase.table("gala_settings").select("auto_results_until").eq("room_pin", str(pin)).execute()
-        v = r.data[0].get("auto_results_until") if r.data else None
-        if v:
-            d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
-            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-    except Exception: pass
-    return None
-
-def set_auto_results(pin, on):
-    """Switch the scheduled results updates on for this room for AUTO_RESULTS_DAYS days (or off). True when saved."""
-    until = (datetime.now(timezone.utc) + timedelta(days=AUTO_RESULTS_DAYS)).isoformat() if on else None
-    try:
-        ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
-        if ex.data: supabase.table("gala_settings").update({"auto_results_until": until}).eq("room_pin", str(pin)).execute()
-        else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "auto_results_until": until}).execute()
-        return True
-    except Exception: return False
-
 if st.session_state.get("room_pin"):
     with _pre_slot.expander("🏅 Official Results", expanded=False):
         help_popover("Once results are published, fetch the official placements so medals show for your swimmers.")
-        _ar_pin = str(st.session_state["room_pin"])
-        _ar_key, _ar_tick = f"_ar_until_{_ar_pin}", f"auto_res_tick_{_ar_pin}"
-        if _ar_key not in st.session_state: st.session_state[_ar_key] = auto_results_until(_ar_pin)
-        _ar_until = st.session_state[_ar_key]
-        _ar_on = bool(_ar_until and _ar_until > datetime.now(timezone.utc))
-        def _toggle_auto_results():
-            _on = bool(st.session_state.get(_ar_tick))
-            if set_auto_results(_ar_pin, _on):
-                st.session_state[_ar_key] = (datetime.now(timezone.utc) + timedelta(days=AUTO_RESULTS_DAYS)) if _on else None
-                st.session_state["_ar_msg"] = ""
-            else:
-                st.session_state[_ar_tick] = not _on
-                st.session_state["_ar_msg"] = "Couldn't save that. The auto_results_until column may be missing in Supabase."
-        _ar_has_link = bool(room_gala_url(st.session_state.get("gala_df")))
-        st.checkbox("🔁 Keep official results up to date automatically", value=_ar_on, key=_ar_tick, on_change=_toggle_auto_results, disabled=not _ar_has_link,
-                    help=f"Every 10 minutes the official placements are fetched and blank times filled in, even with the app closed. A time a coach logged is never replaced. It switches itself off after {AUTO_RESULTS_DAYS} days.")
-        if not _ar_has_link: st.caption("Needs a results link: load the gala from its Sportsystems link first.")
-        elif _ar_on:
-            try: _ar_end = _ar_until.astimezone(__import__("zoneinfo").ZoneInfo("Europe/London")).strftime("%a %d %b %H:%M")
-            except Exception: _ar_end = _ar_until.strftime("%a %d %b %H:%M UTC")
-            st.caption(f"On. Switches itself off on {_ar_end}.")
-        if st.session_state.get("_ar_msg"): st.caption(st.session_state["_ar_msg"])
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
             room_url = room_gala_url(_gdf)
