@@ -4675,6 +4675,43 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 g.loc[mask, "Officials Told"] = new
                 if has_id_col: safe_bulk_update(g.loc[mask, "id"].dropna().astype(int).tolist(), "officials_told", new)
 
+            def _is_blank_time(series):
+                return series.astype(str).str.strip().isin(["", "nan", "None", "NaN", "NA", "NaT"])
+
+            def race_withdrawals(df):
+                """Swims pulled out one race at a time (WD stamped by the Withdraw-from-one-race button), not whole-swimmer withdrawals."""
+                if df.empty: return df
+                _w = df["Achieved Time"].astype(str).str.strip().str.upper() == "WD"
+                _stamped = ~_is_blank_time(df["Attendance At"])
+                return df[_w & _stamped & ~df["Attendance"].isin(["withdrawn", "noshow"])]
+
+            def withdraw_from_race(rid, on=True):
+                """Pull ONE swim (not the whole swimmer) out: WD in the time, stamped so it shows on the tell-the-officials list. on=False brings it back."""
+                g = st.session_state["gala_df"]
+                m = g["id"].astype(str) == str(rid)
+                if not m.any(): return
+                now = datetime.now(timezone.utc).isoformat() if on else None
+                g.loc[m, "Achieved Time"] = "WD" if on else ""
+                g.loc[m, "Attendance At"] = now
+                g.loc[m, "Officials Told"] = False
+                if has_id_col:
+                    safe_update_db(rid, "achieved_time", "WD" if on else "")
+                    safe_update_db(rid, "attendance_at", now)
+                    safe_update_db(rid, "officials_told", False)
+                st.session_state["redraw_counter"] += 1
+
+            def toggle_race_told(rid):
+                g = st.session_state["gala_df"]
+                m = g["id"].astype(str) == str(rid)
+                if not m.any(): return
+                new = not bool(g.loc[m, "Officials Told"].iloc[0])
+                g.loc[m, "Officials Told"] = new
+                if has_id_col: safe_update_db(rid, "officials_told", new)
+
+            def _race_label(r):
+                _n = _evt_no(r["Event"])
+                return f"{_n} {extract_standard_event(r['Event']) or r['Event']} · Heat {r['Heat']} · Lane {r['Lane']}"
+
             @st.dialog("Update swimmer")
             def attendance_dialog(name, sess):
                 g = st.session_state["gala_df"]
@@ -4698,6 +4735,26 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     if st.button("🚫 Withdrawn", key="att_set_wd", use_container_width=True):
                         set_attendance(name, sess, "withdrawn")
                         st.rerun()
+                if cur not in ("withdrawn", "noshow") and len(rows) and "id" in rows.columns:
+                    _open = rows[_is_blank_time(rows["Achieved Time"])]
+                    _gone_r = race_withdrawals(rows)
+                    if len(_open) or len(_gone_r):
+                        st.divider()
+                        st.markdown("**Out of one race only**")
+                    for _, _r in _open.assign(_n=_open["Event"].map(get_event_num)).sort_values(["_n", "Heat"]).iterrows():
+                        if st.button(f"🚫 Withdraw: {_race_label(_r)}", key=f"rw_{_r['id']}", use_container_width=True):
+                            withdraw_from_race(_r["id"], True)
+                            st.rerun()
+                    for _, _r in _gone_r.iterrows():
+                        _t = bool(_r["Officials Told"])
+                        st.caption(f"Withdrawn: {_race_label(_r)}")
+                        _a, _b = st.columns(2)
+                        if _a.button("↩ Officials not told" if _t else "✅ Officials told", key=f"rwt_{_r['id']}", use_container_width=True, type="secondary" if _t else "primary"):
+                            toggle_race_told(_r["id"])
+                            st.rerun()
+                        if _b.button("↩ Bring back", key=f"rwb_{_r['id']}", use_container_width=True):
+                            withdraw_from_race(_r["id"], False)
+                            st.rerun()
 
             if not _att_ok:
                 st.caption("Attendance (late / withdrawn / no-show) needs three extra columns adding in Supabase. Ask whoever looks after the database.")
@@ -4714,6 +4771,17 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     with keyed_container("rccard_offbanner"):
                         st.markdown(_obanner, unsafe_allow_html=True)
                         st.button("Open the roll call list", key="rcbtn_offbanner", on_click=_open_rc, use_container_width=True)
+                _rw_df = race_withdrawals(sess_df)
+                if not _rw_df.empty:
+                    _rw_un = _rw_df[~_rw_df["Officials Told"]]
+                    if _rw_un.empty:
+                        _rbanner = rc_banner_html("ok", "Officials told", f"{len(_rw_df)} race withdrawal{'s' if len(_rw_df) != 1 else ''} passed on", "" if _rc_show else "Show ›")
+                    else:
+                        _rn = ", ".join(f"{short_name(r['Swimmer'])} ({_evt_no(r['Event'])})" for _, r in _rw_un.head(3).iterrows()) + (f" +{len(_rw_un) - 3} more" if len(_rw_un) > 3 else "")
+                        _rbanner = rc_banner_html("warn", f"{len(_rw_un)} race withdrawal{'s' if len(_rw_un) != 1 else ''} to tell the officials", _rn, "" if _rc_show else "Show ›")
+                    with keyed_container("rccard_rwbanner"):
+                        st.markdown(_rbanner, unsafe_allow_html=True)
+                        st.button("Open the roll call list", key="rcbtn_rwbanner", on_click=_open_rc, use_container_width=True)
 
             _pk = st.session_state.pop("att_pick", None)
             if _pk and _att_ok: attendance_dialog(_pk, active_session)
@@ -4744,6 +4812,14 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                             with keyed_container(f"rccard_att_{_i}"):
                                 st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
                                 st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
+
+                    _rw_list = race_withdrawals(sess_df) if _att_ok else sess_df.iloc[0:0]
+                    if not _rw_list.empty:
+                        st.markdown(f"<div class='rc-heat'>Out of one race <span class='n'>{len(_rw_list)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
+                        for _i, (_, _r) in enumerate(_rw_list.iterrows()):
+                            with keyed_container(f"rccard_rw_{_i}"):
+                                st.markdown(att_row_html(_r["Swimmer"], att_events_text(_r.to_frame().T), "withdrawn", att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
+                                st.button(f"Update {_r['Swimmer']}", key=f"rcbtn_rw_{_i}", on_click=_pick_att, args=(_r["Swimmer"],), use_container_width=True)
 
                     if not missing_df.empty:
                         st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
