@@ -1420,41 +1420,43 @@ if st.session_state.get("room_pin"):
 else:
     st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
     
-    if not st.session_state["gala_df"].empty and "id" not in st.session_state["gala_df"].columns:
-        with st.sidebar.expander("🔎 Check import before uploading", expanded=True):
-            _sum, _warn = import_report(st.session_state["gala_df"])
-            _warn = _warn + ([f"No swimmers found in: {', '.join(st.session_state['_pdf_empty_files'])}"] if st.session_state.get("_pdf_empty_files") else [])
-            if st.session_state.get("_import_note"): st.info(st.session_state["_import_note"])
-            for _k, _g, _n in (st.session_state.get("_import_merged") or []):
-                st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
-            for _l in _sum: st.write(_l)
-            if _warn:
-                for _w in _warn: st.warning(_w)
-            else:
-                st.success("No problems spotted.")
-            st.caption("Compare these totals with the entry list before you upload.")
-        if st.sidebar.button("🎲 Generate New PIN & Upload Gala"):
-            with st.spinner("Securing unique room & uploading data..."):
-                original_df = st.session_state["gala_df"].copy()
-                pin, err = create_room(st.session_state["gala_df"], st.session_state.get("last_url", ""))
-                if pin:
-                    new_df = fetch_room(pin)
-                    if not new_df.empty:
-                        st.session_state["room_pin"] = pin
-                        st.session_state["gala_df"] = new_df
-                        st.session_state["target_df"] = pd.DataFrame()
-                        st.session_state["room_club"] = str(st.session_state.get("_acc_club") or st.session_state.get("club_kw", "") or "").strip()
-                        save_room_club(pin, st.session_state["room_club"])
-                        _mk = str(st.session_state.get("meet_kw", "") or "").strip()
-                        if _mk: st.session_state["meet_name"] = _mk
-                        save_room_meet(pin, st.session_state.get("meet_name"))
-                        st.rerun()
-                    else:
-                        st.sidebar.error("Upload succeeded, but could not read data back.")
-                        st.session_state["gala_df"] = original_df 
+    def _gen_block():
+        # Shown right under the load box (see _gen_slot below) so the next step is next to the Load button
+        if not st.session_state["gala_df"].empty and "id" not in st.session_state["gala_df"].columns:
+            with st.expander("🔎 Check import before uploading", expanded=True):
+                _sum, _warn = import_report(st.session_state["gala_df"])
+                _warn = _warn + ([f"No swimmers found in: {', '.join(st.session_state['_pdf_empty_files'])}"] if st.session_state.get("_pdf_empty_files") else [])
+                if st.session_state.get("_import_note"): st.info(st.session_state["_import_note"])
+                for _k, _g, _n in (st.session_state.get("_import_merged") or []):
+                    st.info(f"Event {_g} repeats event {_k} (same swimmers, same entry times): {_n} duplicate swims left out so they are not counted twice.")
+                for _l in _sum: st.write(_l)
+                if _warn:
+                    for _w in _warn: st.warning(_w)
                 else:
-                    st.sidebar.error(f"Upload Failed: {err}")
-                    st.session_state["gala_df"] = original_df
+                    st.success("No problems spotted.")
+                st.caption("Compare these totals with the entry list before you upload.")
+            if st.button("🎲 Generate New PIN & Upload Gala", key="gen_room", type="primary", use_container_width=True):
+                with st.spinner("Securing unique room & uploading data..."):
+                    original_df = st.session_state["gala_df"].copy()
+                    pin, err = create_room(st.session_state["gala_df"], st.session_state.get("last_url", ""))
+                    if pin:
+                        new_df = fetch_room(pin)
+                        if not new_df.empty:
+                            st.session_state["room_pin"] = pin
+                            st.session_state["gala_df"] = new_df
+                            st.session_state["target_df"] = pd.DataFrame()
+                            st.session_state["room_club"] = str(st.session_state.get("_acc_club") or st.session_state.get("club_kw", "") or "").strip()
+                            save_room_club(pin, st.session_state["room_club"])
+                            _mk = str(st.session_state.get("meet_kw", "") or "").strip()
+                            if _mk: st.session_state["meet_name"] = _mk
+                            save_room_meet(pin, st.session_state.get("meet_name"))
+                            st.rerun()
+                        else:
+                            st.error("Upload succeeded, but could not read data back.")
+                            st.session_state["gala_df"] = original_df 
+                    else:
+                        st.error(f"Upload Failed: {err}")
+                        st.session_state["gala_df"] = original_df
                     
     st.sidebar.markdown("---")
     join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:")
@@ -1483,6 +1485,9 @@ st.sidebar.divider()
 _pre_slot = st.sidebar.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _load_box = st.sidebar.expander("📥 Load acceptance list / start lists" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+_gen_slot = st.sidebar.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
+if not st.session_state.get("room_pin"):
+    with _gen_slot: _gen_block()
 _add_slot = st.sidebar.container()
 _role_slot = st.sidebar.container()
 if st.session_state.get("room_pin"):
