@@ -2895,7 +2895,7 @@ def att_when(val):
     if pd.isna(ts): return ""
     return ts.tz_convert("Europe/London").strftime("%a %-I:%M %p").replace("AM", "am").replace("PM", "pm")
 
-def att_row_html(name, ev_txt, status, when="", told=None):
+def att_row_html(name, ev_txt, status, when="", told=None, sub_text=None):
     """A swimmer card for the attendance list (told=None) or the 'tell the officials' list (told True/False)."""
     ini, col = _initials_colour(name)
     if told is None:
@@ -2904,6 +2904,7 @@ def att_row_html(name, ev_txt, status, when="", told=None):
     else:
         cls, tagc, tag = ("att-told", "told", "✓ Told") if told else ("att-withdrawn", "out", "Not told yet")
         sub = ("Withdrawn" if status == "withdrawn" else "No-show") + (f" {when}" if when else "") + (f" · {ev_txt}" if ev_txt else "")
+    if sub_text is not None: sub = sub_text + (f" · {when}" if when else "")
     return (f'<div class="rc-card {cls}" title="{html_escape(str(name))}"><div class="rc-av" style="background:{col}">{html_escape(ini)}</div>'
             f'<div class="rc-txt"><div class="rc-name">{html_escape(str(name))}</div><div class="rc-sub wrap">{html_escape(sub)}</div></div>'
             f'<span class="att-tag {tagc}">{html_escape(tag)}</span></div>')
@@ -4688,6 +4689,15 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 _stamped = ~_is_blank_time(df["Attendance At"])
                 return df[_w & _stamped & ~df["Attendance"].isin(["withdrawn", "noshow"])]
 
+            def race_withdrawals_by_swimmer(df):
+                """One entry per swimmer: (name, their withdrawn swims, withdrawn from every swim?, officials told for all of them?)."""
+                _rw = race_withdrawals(df)
+                out = []
+                for _nm, _g in _rw.groupby("Swimmer", sort=False):
+                    _all = len(_g) >= int((df["Swimmer"] == _nm).sum())
+                    out.append((_nm, _g, _all, bool(_g["Officials Told"].astype(bool).all())))
+                return out
+
             def withdraw_from_race(rid, on=True):
                 """Pull ONE swim (not the whole swimmer) out: WD in the time, stamped so it shows on the tell-the-officials list. on=False brings it back."""
                 g = st.session_state["gala_df"]
@@ -4735,7 +4745,7 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     if st.button("✅ Check in", key="att_ci", use_container_width=True, type="primary"):
                         check_in_swimmer(name, sess)
                         st.rerun()
-                    if st.button("🚫 Withdrawn", key="att_set_wd", use_container_width=True):
+                    if st.button("🚫 Withdraw from all races", key="att_set_wd", use_container_width=True):
                         set_attendance(name, sess, "withdrawn")
                         st.rerun()
                 if cur not in ("withdrawn", "noshow") and len(rows) and "id" in rows.columns:
@@ -4774,14 +4784,14 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                     with keyed_container("rccard_offbanner"):
                         st.markdown(_obanner, unsafe_allow_html=True)
                         st.button("Open the roll call list", key="rcbtn_offbanner", on_click=_open_rc, use_container_width=True)
-                _rw_df = race_withdrawals(sess_df)
-                if not _rw_df.empty:
-                    _rw_un = _rw_df[~_rw_df["Officials Told"]]
-                    if _rw_un.empty:
-                        _rbanner = rc_banner_html("ok", "Officials told", f"{len(_rw_df)} race withdrawal{'s' if len(_rw_df) != 1 else ''} passed on", "" if _rc_show else "Show ›")
+                _rw_df = race_withdrawals_by_swimmer(sess_df)
+                if _rw_df:
+                    _rw_un = [x for x in _rw_df if not x[3]]
+                    if not _rw_un:
+                        _rbanner = rc_banner_html("ok", "Officials told", f"{len(_rw_df)} swimmer{'s' if len(_rw_df) != 1 else ''} out of races, passed on", "" if _rc_show else "Show ›")
                     else:
-                        _rn = ", ".join(f"{short_name(r['Swimmer'])} ({_evt_no(r['Event'])})" for _, r in _rw_un.head(3).iterrows()) + (f" +{len(_rw_un) - 3} more" if len(_rw_un) > 3 else "")
-                        _rbanner = rc_banner_html("warn", f"{len(_rw_un)} race withdrawal{'s' if len(_rw_un) != 1 else ''} to tell the officials", _rn, "" if _rc_show else "Show ›")
+                        _rn = ", ".join(short_name(x[0]) + (" (all races)" if x[2] else " (" + ", ".join(str(_evt_no(e)) for e in x[1]["Event"]) + ")") for x in _rw_un[:3]) + (f" +{len(_rw_un) - 3} more" if len(_rw_un) > 3 else "")
+                        _rbanner = rc_banner_html("warn", f"{len(_rw_un)} swimmer{'s' if len(_rw_un) != 1 else ''} out of races to tell the officials", _rn, "" if _rc_show else "Show ›")
                     with keyed_container("rccard_rwbanner"):
                         st.markdown(_rbanner, unsafe_allow_html=True)
                         st.button("Open the roll call list", key="rcbtn_rwbanner", on_click=_open_rc, use_container_width=True)
@@ -4813,16 +4823,17 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                         for _i, (_, _r) in enumerate(_wd_df.iterrows()):
                             _nm = _r["Swimmer"]
                             with keyed_container(f"rccard_att_{_i}"):
-                                st.markdown(att_row_html(_nm, att_events_text(sess_df[sess_df["Swimmer"] == _nm]), _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
+                                st.markdown(att_row_html(_nm, "", _r["Attendance"], att_when(_r["Attendance At"]), told=bool(_r["Officials Told"]), sub_text=("Withdrawn from all races" if _r["Attendance"] == "withdrawn" else "No-show, did not turn up")), unsafe_allow_html=True)
                                 st.button(f"Update {_nm}", key=f"rcbtn_att_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
 
-                    _rw_list = race_withdrawals(sess_df) if _att_ok else sess_df.iloc[0:0]
-                    if not _rw_list.empty:
-                        st.markdown(f"<div class='rc-heat'>Out of one race <span class='n'>{len(_rw_list)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
-                        for _i, (_, _r) in enumerate(_rw_list.iterrows()):
+                    _rw_list = race_withdrawals_by_swimmer(sess_df) if _att_ok else []
+                    if _rw_list:
+                        st.markdown(f"<div class='rc-heat'>Out of races <span class='n'>{len(_rw_list)} · tap to mark as told or bring back</span></div>", unsafe_allow_html=True)
+                        for _i, (_nm, _g, _all, _told) in enumerate(_rw_list):
                             with keyed_container(f"rccard_rw_{_i}"):
-                                st.markdown(att_row_html(_r["Swimmer"], att_events_text(_r.to_frame().T), "withdrawn", att_when(_r["Attendance At"]), told=bool(_r["Officials Told"])), unsafe_allow_html=True)
-                                st.button(f"Update {_r['Swimmer']}", key=f"rcbtn_rw_{_i}", on_click=_pick_att, args=(_r["Swimmer"],), use_container_width=True)
+                                _sub = "Withdrawn from all races" if _all else "Out of: " + att_events_text(_g)
+                                st.markdown(att_row_html(_nm, "", "withdrawn", att_when(_g["Attendance At"].iloc[0]), told=_told, sub_text=_sub), unsafe_allow_html=True)
+                                st.button(f"Update {_nm}", key=f"rcbtn_rw_{_i}", on_click=_pick_att, args=(_nm,), use_container_width=True)
 
                     if not missing_df.empty:
                         st.markdown(f"<div class='rc-heat'>Not checked in <span class='n'>{len(missing_df)}</span></div>", unsafe_allow_html=True)
