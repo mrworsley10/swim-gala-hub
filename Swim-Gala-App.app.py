@@ -4751,13 +4751,18 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 if cur not in ("withdrawn", "noshow") and len(rows) and "id" in rows.columns:
                     _open = rows[_is_blank_time(rows["Achieved Time"])]
                     _gone_r = race_withdrawals(rows)
-                    if len(_open) or len(_gone_r):
+                    _done = rows[~_is_blank_time(rows["Achieved Time"])]
+                    _done = _done[~_done["id"].isin(_gone_r["id"])]   # races that already have a time (shown greyed, cannot be withdrawn)
+                    if len(_open) or len(_gone_r) or len(_done):
                         st.divider()
                         st.markdown("**Out of one race only**")
+                        if not len(_open) and len(_done): st.caption("Every race below already has a time, so there is nothing left to withdraw from.")
                     for _, _r in _open.assign(_n=_open["Event"].map(get_event_num)).sort_values(["_n", "Heat"]).iterrows():
                         if st.button(f"🚫 Withdraw: {_race_label(_r)}", key=f"rw_{_r['id']}", use_container_width=True):
                             withdraw_from_race(_r["id"], True)
                             st.rerun()
+                    for _, _r in _done.assign(_n=_done["Event"].map(get_event_num)).sort_values(["_n", "Heat"]).iterrows():
+                        st.caption(f"Has a time ({_r['Achieved Time']}): {_race_label(_r)}")
                     for _, _r in _gone_r.iterrows():
                         _t = bool(_r["Officials Told"])
                         st.caption(f"Withdrawn: {_race_label(_r)}")
