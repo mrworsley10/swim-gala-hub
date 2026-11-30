@@ -486,7 +486,8 @@ _CSS = """
         .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(1), .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 52px !important; width: 52px !important; }
         .st-key-hv_events div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-tm_nav button { padding-left: 4px !important; padding-right: 4px !important; }
-        .st-key-tm_nav button p { font-size: 0.78rem !important; white-space: nowrap !important; }
+        .st-key-tm_nav button { min-height: 52px !important; }
+        .st-key-tm_nav button p { font-size: 0.74rem !important; line-height: 1.15 !important; white-space: normal !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
@@ -705,12 +706,78 @@ draw_header()
 
 # TM-side pages: big buttons to flip between Roll Call, Marshalling and Race Info without opening the sidebar menu
 def _go_view(v): st.session_state["page_selection"] = v
+def _open_broadcast(): st.session_state["_open_bc"] = True
+
+@st.dialog("📢 Broadcast to parents")
+def broadcast_dialog():
+    """Write / push / remove the live announcement every parent screen shows (moved here from the TM Marshalling page)."""
+    _bpin = str(st.session_state.get("room_pin") or "")
+    if not _bpin:
+        st.warning("You must be connected to a live room (PIN) to broadcast."); return
+    if st.session_state.get("live_broadcast_pin") != _bpin:
+        st.session_state["live_broadcast_pin"] = _bpin
+        st.session_state["live_broadcast"] = None
+        st.session_state["live_broadcast_time"] = None
+    if st.session_state.get("live_broadcast") is None:
+        try:
+            _bres = supabase.table("gala_settings").select("announcement").eq("room_pin", _bpin).execute()
+            st.session_state["live_broadcast"] = (_bres.data[0].get("announcement") or "") if _bres.data else ""
+        except Exception:
+            st.session_state["live_broadcast"] = False
+    _live_msg = st.session_state.get("live_broadcast")
+    if _live_msg:
+        _pushed_at = st.session_state.get("live_broadcast_time")
+        _when = ""
+        if _pushed_at:
+            _mins = int((datetime.now() - _pushed_at).total_seconds() // 60)
+            _when = " · pushed just now" if _mins < 1 else f" · pushed {_mins} min ago"
+        st.markdown(f'<div class="live-banner"><div class="live-banner-label">📢 Parents currently see{_when}</div><div>{html_escape(str(_live_msg))}</div></div>', unsafe_allow_html=True)
+    elif _live_msg == "":
+        st.caption("No announcement is live for parents right now.")
+    def _use_quick_broadcast(msg): st.session_state["broadcast_text"] = msg
+    if st.session_state.pop("_clear_broadcast_box", False): st.session_state["broadcast_text"] = ""
+    st.caption("Tap a message to fill the box, change it if you like, then push it.")
+    with keyed_container("notes_grid"):
+        _bcols = st.columns(2)
+        for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
+            with _bcols[_bi % 2]:
+                st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
+    announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("Push Announcement", type="primary", use_container_width=True):
+            try:
+                supabase.table("gala_settings").upsert({"room_pin": _bpin, "announcement": announcement_text}).execute()
+                st.session_state["live_broadcast"] = announcement_text
+                st.session_state["live_broadcast_time"] = datetime.now()
+                st.toast("Announcement pushed to all parent devices ✓")
+                st.rerun()
+            except Exception as e:
+                if "Rerun" in type(e).__name__: raise
+                st.error(f"Failed to push announcement: {e}")
+    with col2:
+        if st.button("Remove Broadcast", use_container_width=True):
+            try:
+                supabase.table("gala_settings").upsert({"room_pin": _bpin, "announcement": ""}).execute()
+                st.session_state["_clear_broadcast_box"] = True   # box is emptied on the next run, before it is drawn
+                st.session_state["live_broadcast"] = ""
+                st.session_state["live_broadcast_time"] = None
+                st.toast("Broadcast removed from parent screens ✓")
+                st.rerun()
+            except Exception as e:
+                if "Rerun" in type(e).__name__: raise
+                st.error(f"Failed to clear announcement: {e}")
+
 if page_selection in (VIEW_ROLL, VIEW_TM, VIEW_WALL):
     _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅ Roll Call"), (VIEW_TM, "🚩 Marshalling"), (VIEW_WALL, "📋 Race Info")) if v in _nav_views]
     if len(_tmv) > 1:
         with keyed_container("tm_nav"):
-            for _tc, (_tv, _tl) in zip(st.columns(len(_tmv)), _tmv):
-                _tc.button(_tl, key="tmnav_" + _view_slug_of(_tv), type="primary" if _tv == page_selection else "secondary", use_container_width=True, on_click=_go_view, args=(_tv,))
+            for _tc, (_tv, _tl) in zip(st.columns(len(_tmv) + 1), _tmv + [(None, "📢 Broadcast")]):
+                if _tv is None:
+                    _tc.button(_tl, key="tmnav_broadcast", use_container_width=True, on_click=_open_broadcast)
+                else:
+                    _tc.button(_tl, key="tmnav_" + _view_slug_of(_tv), type="primary" if _tv == page_selection else "secondary", use_container_width=True, on_click=_go_view, args=(_tv,))
+        if st.session_state.pop("_open_bc", False): broadcast_dialog()
 
 search_info_slot = st.empty() if ((page_selection == VIEW_WALL and not st.session_state.get("search_query")) or page_selection == VIEW_GALA) else search_row()
 
@@ -1259,7 +1326,7 @@ GUIDE_TABS = [
 2. Tap swimmers in as they arrive. **Check All In** does everyone at once. The *Not here yet* line shows who is missing.
 3. When a swimmer is finished for the session, tap their name under **Ready to check out**.
 4. Open **TM Marshalling**. **Action Required** lists each event by heat. Tick each swimmer as they are marshalled. **✅ All seen coach** marks a whole event as briefed by the coach.
-5. **Broadcast to Parents** (on TM Marshalling): tap a ready-made message (or write your own) and push it.
+5. **Broadcast to Parents** (the 📢 Broadcast button at the top of the TM pages): tap a ready-made message (or write your own) and push it.
 6. Ticked the wrong swimmer? Use **Undo a tick**, or open the *Full register* to fix it."""),
     ("⏱ Coaches", """**Race Logger**
 
@@ -4360,96 +4427,6 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
         
         has_id_col = "id" in st.session_state["gala_df"].columns
         
-        if _is_tm:
-            # --- LIVE ANNOUNCEMENTS BROADCAST (MOVED TO VERY TOP) ---
-            section_title("Broadcast to Parents")
-        
-            # The key="broadcast_text" allows us to clear the box automatically
-            # What parents see right now (read once per room, then kept in step with Push / Remove)
-            _bpin = str(st.session_state.get("room_pin") or "")
-            if _bpin and st.session_state.get("live_broadcast_pin") != _bpin:
-                st.session_state["live_broadcast_pin"] = _bpin
-                st.session_state["live_broadcast"] = None
-                st.session_state["live_broadcast_time"] = None
-            if _bpin and st.session_state.get("live_broadcast") is None:
-                try:
-                    _bres = supabase.table("gala_settings").select("announcement").eq("room_pin", _bpin).execute()
-                    st.session_state["live_broadcast"] = (_bres.data[0].get("announcement") or "") if _bres.data else ""
-                except Exception:
-                    st.session_state["live_broadcast"] = False
-            _live_msg = st.session_state.get("live_broadcast")
-            if _live_msg:
-                _pushed_at = st.session_state.get("live_broadcast_time")
-                _when = ""
-                if _pushed_at:
-                    _mins = int((datetime.now() - _pushed_at).total_seconds() // 60)
-                    _when = " · pushed just now" if _mins < 1 else f" · pushed {_mins} min ago"
-                st.markdown(f'<div class="live-banner"><div class="live-banner-label">📢 Parents currently see{_when}</div><div>{html_escape(str(_live_msg))}</div></div>', unsafe_allow_html=True)
-            elif _live_msg == "":
-                st.caption("No announcement is live for parents right now.")
-
-            def _use_quick_broadcast(msg):
-                st.session_state["broadcast_text"] = msg
-
-            if st.session_state.pop("_clear_broadcast_box", False):
-                st.session_state["broadcast_text"] = ""
-
-            def _toggle_bc(): st.session_state["bc_open"] = not st.session_state.get("bc_open", False)
-            _bc_show = bool(st.session_state.get("bc_open"))
-            with keyed_container("rccard_bc"):
-                st.markdown(rc_banner_html("info", "Write an announcement", "Send a message to every parent's screen", "Close ‹" if _bc_show else "Open ›", icon="✎"), unsafe_allow_html=True)
-                st.button("Show or hide the announcement box", key="rcbtn_bc", on_click=_toggle_bc, use_container_width=True)
-            if _bc_show:
-                with keyed_container("bc_panel"):
-                    st.caption("Tap a message to fill the box, change it if you like, then push it.")
-                    with keyed_container("notes_grid"):
-                        _bcols = st.columns(2)
-                        for _bi, (_blabel, _bmsg) in enumerate(QUICK_BROADCASTS.items()):
-                            with _bcols[_bi % 2]:
-                                st.button(_blabel, key=f"qb_{_bi}", use_container_width=True, on_click=_use_quick_broadcast, args=(_bmsg,))
-                    announcement_text = st.text_area("Live Gala Update:", placeholder="e.g., Session 2 delayed by 15 mins...", key="broadcast_text")
-
-                    _pushed_ok = False
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        if st.button("Push Announcement", type="primary", use_container_width=True):
-                            if st.session_state.get("room_pin"):
-                                try:
-                                    supabase.table("gala_settings").upsert({
-                                        "room_pin": str(st.session_state["room_pin"]),
-                                        "announcement": announcement_text
-                                    }).execute()
-                                    st.session_state["live_broadcast"] = announcement_text
-                                    st.session_state["live_broadcast_time"] = datetime.now()
-                                    _pushed_ok = True
-                                except Exception as e:
-                                    st.error(f"Failed to push announcement: {e}")
-                            else:
-                                st.warning("You must be connected to a live room (PIN) to broadcast.")
-                    
-                    with col2:
-                        if st.button("Remove Broadcast", use_container_width=True):
-                            if st.session_state.get("room_pin"):
-                                try:
-                                    supabase.table("gala_settings").upsert({
-                                        "room_pin": str(st.session_state["room_pin"]),
-                                        "announcement": ""
-                                    }).execute()
-                                    st.session_state["_clear_broadcast_box"] = True # box is emptied on the next run, before it is drawn
-                                    st.session_state["live_broadcast"] = ""
-                                    st.session_state["live_broadcast_time"] = None
-                                    st.success("Broadcast removed from parent screens!")
-                                    st.rerun() # Refreshes the UI instantly
-                                except Exception as e:
-                                    st.error(f"Failed to clear announcement: {e}")
-                            else:
-                                st.warning("You must be connected to a live room (PIN) to broadcast.")
-                    if _pushed_ok:
-                        st.toast("Announcement pushed to all parent devices ✓")
-                        st.rerun()
-
-            st.divider()
-
         section_title("Active Swimmers Hub" if _is_tm else "Roll Call")
         _tm_unsaved = len(st.session_state.get("pending_writes", {}))
         if _tm_unsaved:
