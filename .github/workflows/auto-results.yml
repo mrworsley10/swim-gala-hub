@@ -1,11 +1,9 @@
 name: Auto-update official results
 
-# Every 10 minutes, read the official results and publish placements (and fill blank times) for every room that has the
-# "Keep official results up to date automatically" tick-box on (Official Results menu in the app; it switches itself off after 3 days).
-# Needs the secrets SUPABASE_URL and SUPABASE_KEY (same as the app). Optional variable ROOM_PINS: extra rooms, or "off" to stop everything.
+# Manual only (no schedule): run it from the Actions tab > Run workflow when you want the official results pushed into a room
+# without opening the app. Set the repository variable ROOM_PINS to the room PIN(s) first. Reuses the app's results reader.
+# Needs the secrets SUPABASE_URL and SUPABASE_KEY (same as the app).
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 jobs:
