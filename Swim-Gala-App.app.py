@@ -3531,7 +3531,8 @@ if page_selection == VIEW_LOGGER:
                 st.session_state["jump_evt"] = None
 
             with jump_slot:
-                st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
+                if _swimmer_mode:   # the Heat view has its own event drop-down with arrows
+                    st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
 
             # --- GO TO FIRST UNLOGGED RACE (sidebar) ---
             _blank_all = all_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
