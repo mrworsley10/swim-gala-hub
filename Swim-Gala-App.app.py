@@ -4155,15 +4155,15 @@ elif page_selection == VIEW_MEDALS:
             _n = get_event_num(_e)
             if _n == 9999: _n = _num_map.get((wa_gender(_e), wa_event_key(_e)), 9999)
             return _n
-        def _order_events(_names):
+        def _order_events(_names, _newest_first=None):
             _all = list(dict.fromkeys(_names))   # the site's order
-            _kn = sorted([e for e in _all if _ev_pos(e) != 9999], key=_ev_pos, reverse=bool(_md_latest))
+            _kn = sorted([e for e in _all if _ev_pos(e) != 9999], key=_ev_pos, reverse=bool(_md_latest if _newest_first is None else _newest_first))
             return _kn + [e for e in _all if _ev_pos(e) == 9999]
         _top = _mdf[_mdf["Place"].between(1, 3)].copy() if len(_mdf) else _mdf
         # Event drop-down (no phone keyboard): pick one event, or "All events"
         _ev_lab = {}
         if len(_top):
-            for _e in _order_events(_top["Event"]):
+            for _e in _order_events(_top["Event"], False):   # the drop-down always runs 501, 502, 503...
                 _en = _ev_pos(_e)
                 _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*\d*\s*", "", str(_e)).strip()] = _e
         _ev_pick = st.selectbox("Event", ["All events"] + list(_ev_lab), key="md_event", label_visibility="collapsed")
