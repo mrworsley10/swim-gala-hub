@@ -21,6 +21,7 @@ VIEW_SUMMARY = "📈 Team Summary"
 VIEW_WALL = "📋 Swimmer Race Info"
 VIEW_ROLL = "✅ Roll Call"
 VIEW_TM = "🚩 TM Marshalling"
+VIEW_TMGRP = "🚩 TM"   # the single sidebar entry for Roll Call, Marshalling and Race Info (the button row switches between them)
 VIEW_GALA = "🏆 Gala Summary"
 VIEW_MEDALS = "🏅 Medal Table"
 
@@ -529,14 +530,20 @@ if "last_url" not in st.session_state: st.session_state["last_url"] = ""
 if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
 st.sidebar.title("Navigation")
-if "page_selection" not in st.session_state:
-    st.session_state["page_selection"] = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
+_TM_SUBS = (VIEW_ROLL, VIEW_TM, VIEW_WALL)
+if "nav_selection" not in st.session_state:
+    _first_view = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
+    st.session_state["nav_selection"] = VIEW_TMGRP if _first_view in _TM_SUBS else _first_view
+    st.session_state["tm_sub"] = _first_view if _first_view in _TM_SUBS else VIEW_ROLL
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_ROLL, VIEW_TM] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_ROLL, VIEW_TM, VIEW_WALL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
-if st.session_state.get("page_selection") not in _nav_views: st.session_state["page_selection"] = VIEW_ROLL if _pre_nav else VIEW_TM
-page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection")
+_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
+if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if _pre_nav else VIEW_LOGGER
+if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
+_nav_pick = st.sidebar.radio("Select View", _nav_views, key="nav_selection")
+page_selection = st.session_state["tm_sub"] if _nav_pick == VIEW_TMGRP else _nav_pick   # the page actually shown
 
 # Keep the address bar in step with the chosen view so any screen can be saved as a link
 _view_slug = next((k for k, v in VIEW_SLUGS.items() if v == page_selection), "logger")
@@ -705,7 +712,7 @@ if _mk_typed and not st.session_state.get("room_pin"): st.session_state["meet_na
 draw_header()
 
 # TM-side pages: big buttons to flip between Roll Call, Marshalling and Race Info without opening the sidebar menu
-def _go_view(v): st.session_state["page_selection"] = v
+def _go_view(v): st.session_state["tm_sub"] = v
 def _open_broadcast(): st.session_state["_open_bc"] = True
 
 @st.dialog("📢 Broadcast to parents")
@@ -769,7 +776,7 @@ def broadcast_dialog():
                 st.error(f"Failed to clear announcement: {e}")
 
 if page_selection in (VIEW_ROLL, VIEW_TM, VIEW_WALL):
-    _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅ Roll Call"), (VIEW_TM, "🚩 Marshalling"), (VIEW_WALL, "📋 Race Info")) if v in _nav_views]
+    _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅ Roll Call"), (VIEW_TM, "🚩 Marshalling"), (VIEW_WALL, "📋 Race Info")) if v in _tm_subs_ok]
     if len(_tmv) > 1:
         with keyed_container("tm_nav"):
             for _tc, (_tv, _tl) in zip(st.columns(len(_tmv) + 1), _tmv + [(None, "📢 Broadcast")]):
