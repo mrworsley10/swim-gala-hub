@@ -452,6 +452,7 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-hv_heats div[data-testid="stHorizontalBlock"],
         .st-key-hv_events div[data-testid="stHorizontalBlock"],
+        .st-key-tm_nav div[data-testid="stHorizontalBlock"],
         .st-key-search_panel div[data-testid="stHorizontalBlock"],
         .st-key-nav_row div[data-testid="stHorizontalBlock"],
         .st-key-ci_grid div[data-testid="stHorizontalBlock"],
@@ -468,6 +469,7 @@ _CSS = """
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-hv_heats div[data-testid="stHorizontalBlock"] > div,
         .st-key-hv_events div[data-testid="stHorizontalBlock"] > div,
+        .st-key-tm_nav div[data-testid="stHorizontalBlock"] > div,
         .st-key-search_panel div[data-testid="stHorizontalBlock"] > div,
         .st-key-nav_row div[data-testid="stHorizontalBlock"] > div,
         .st-key-ci_grid div[data-testid="stHorizontalBlock"] > div,
@@ -483,6 +485,8 @@ _CSS = """
         .st-key-ov_tools div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 56px !important; width: 56px !important; }
         .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(1), .st-key-hv_events div[data-testid="stHorizontalBlock"] > div:nth-child(3) { flex: 0 0 52px !important; width: 52px !important; }
         .st-key-hv_events div[data-testid="stHorizontalBlock"] { align-items: center !important; }
+        .st-key-tm_nav button { padding-left: 4px !important; padding-right: 4px !important; }
+        .st-key-tm_nav button p { font-size: 0.78rem !important; white-space: nowrap !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
@@ -535,6 +539,7 @@ page_selection = st.sidebar.radio("Select View", _nav_views, key="page_selection
 
 # Keep the address bar in step with the chosen view so any screen can be saved as a link
 _view_slug = next((k for k, v in VIEW_SLUGS.items() if v == page_selection), "logger")
+def _view_slug_of(v): return next((k for k, vv in VIEW_SLUGS.items() if vv == v), "view")
 if st.query_params.get("view") != _view_slug:
     st.query_params["view"] = _view_slug
 
@@ -697,6 +702,15 @@ def draw_header():
 _mk_typed = str(st.session_state.get("meet_kw", "") or "").strip()
 if _mk_typed and not st.session_state.get("room_pin"): st.session_state["meet_name"] = _mk_typed
 draw_header()
+
+# TM-side pages: big buttons to flip between Roll Call, Marshalling and Race Info without opening the sidebar menu
+def _go_view(v): st.session_state["page_selection"] = v
+if page_selection in (VIEW_ROLL, VIEW_TM, VIEW_WALL):
+    _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅ Roll Call"), (VIEW_TM, "🚩 Marshalling"), (VIEW_WALL, "📋 Race Info")) if v in _nav_views]
+    if len(_tmv) > 1:
+        with keyed_container("tm_nav"):
+            for _tc, (_tv, _tl) in zip(st.columns(len(_tmv)), _tmv):
+                _tc.button(_tl, key="tmnav_" + _view_slug_of(_tv), type="primary" if _tv == page_selection else "secondary", use_container_width=True, on_click=_go_view, args=(_tv,))
 
 search_info_slot = st.empty() if ((page_selection == VIEW_WALL and not st.session_state.get("search_query")) or page_selection == VIEW_GALA) else search_row()
 
