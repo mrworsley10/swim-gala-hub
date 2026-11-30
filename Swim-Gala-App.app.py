@@ -2424,10 +2424,45 @@ if st.session_state.get("room_pin"):
 
 # Owner tools sit at the very bottom of the left menu
 st.sidebar.divider()
+_EV_WORDS = r"(?:Freestyle|Backstroke|Breaststroke|Butterfly|Individual Medley|Medley|IM)"
+
+def parse_member_table(text):
+    """Read rows pasted from swimmingresults.org 'Results of Meet by Club' (Member | Name | YoB | Eligibility | Club swum | Event | Round | Time | WA Pts).
+    Returns {membership number: (name, club)}, one entry per swimmer. Pure text work, nothing is fetched."""
+    out = {}
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line: continue
+        c = [x.strip() for x in line.split("\t")]
+        if len(c) >= 5 and re.fullmatch(r"\d{6,8}", c[0]) and c[1]:
+            out.setdefault(c[0], (c[1], c[4]))
+            continue
+        m = re.match(r"^(\d{6,8})\s+(.+?)\s+\d{2}\s+\S+/\S+\s+(.+?)\s+\d+\s*m?\s+" + _EV_WORDS, line, re.IGNORECASE)
+        if m: out.setdefault(m.group(1), (m.group(2).strip(), m.group(3).strip()))
+    return out
+
 with st.sidebar.expander("🔐 Owner Tools"):
     admin_pin = st.text_input("Enter Owner PIN", type="password")
     if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
         st.success("Owner Access Granted")
+        st.markdown("**Swimmer search for the PB Tracker**")
+        st.caption("Open the gala's 'Results of Meet by Club' page on swimmingresults.org, copy the table (all pages, one after another) and paste it here. Only the Swim England number, name and club are kept.")
+        _mt = st.text_area("Pasted results table", key="member_paste", height=120, label_visibility="collapsed", placeholder="Paste the table here")
+        _mfound = parse_member_table(_mt)
+        if _mt.strip() and not _mfound:
+            st.warning("No swimmers found in that text. Copy the table rows including the Member number column.")
+        if _mfound:
+            _mclubs = sorted({v[1] for v in _mfound.values() if v[1]})
+            _mpick = st.multiselect("Clubs to add", _mclubs, default=_mclubs, key="member_clubs")
+            _mrows = [{"membership_no": k, "name": v[0], "club": v[1]} for k, v in _mfound.items() if v[1] in _mpick]
+            st.caption(f"{len(_mfound)} swimmers found; {len(_mrows)} in the clubs ticked.")
+            if st.button(f"Add {len(_mrows)} swimmers to the PB Tracker search", key="member_add", disabled=not _mrows):
+                try:
+                    _mres = supabase.table("swimmer_directory").upsert(_mrows, on_conflict="membership_no", ignore_duplicates=True).execute()
+                    _new = len(_mres.data or [])
+                    st.success(f"Added {_new} new swimmer{'s' if _new != 1 else ''}; {len(_mrows) - _new} were already there (left as they were).")
+                except Exception as e: st.error(f"Could not save to the swimmer directory: {e}")
+        st.divider()
         if st.session_state.get("room_pin"):
             _wpin = str(st.session_state["room_pin"])
             _wn = len(st.session_state["gala_df"]) if not st.session_state["gala_df"].empty else 0
