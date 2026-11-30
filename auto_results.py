@@ -5,7 +5,8 @@ Swim-Gala-App.app.py so there is one copy of the results reader and the name mat
 
 Environment:
   SUPABASE_URL, SUPABASE_KEY   same values as the app's secrets
-  ROOM_PINS                    room PIN(s), comma separated. Empty = do nothing (this is the off switch)
+  ROOM_PINS                    optional extra room PIN(s), comma separated, updated whatever their tick-box says. "off" = stop everything.
+  Rooms with the "Keep official results up to date automatically" tick-box on (gala_settings.auto_results_until in the future) are always updated.
   GALA_URL                     optional: the results link; otherwise the link saved in the room is used
   CLUB_KEYWORD                 optional: otherwise the room's saved club is used
   FILL_ONLY                    default 1: only fill times that are blank and never replace a time a coach logged. 0 = same as the app button.
@@ -74,10 +75,19 @@ def run_room(sb, fn, pin, url_env, club_env, fill_only):
 
 def main():
     pins = [p.strip() for p in os.environ.get("ROOM_PINS", "").split(",") if p.strip()]
-    if not pins:
-        print("ROOM_PINS is empty: nothing to do (this is the off switch)."); return 0
+    if [p.lower() for p in pins] == ["off"]:
+        print("ROOM_PINS is 'off': nothing to do."); return 0
     from supabase import create_client
+    from datetime import datetime, timezone
     sb = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    try:
+        opted = sb.table("gala_settings").select("room_pin").gt("auto_results_until", datetime.now(timezone.utc).isoformat()).execute().data or []
+    except Exception as e:
+        print(f"Could not read which rooms have automatic updates on: {e}"); opted = []
+    pins = list(dict.fromkeys(pins + [str(r["room_pin"]) for r in opted]))
+    if not pins:
+        print("No room has automatic results switched on: nothing to do."); return 0
+    print(f"Updating {len(pins)} room(s): {', '.join(pins)}")
     fn = load_app_functions()
     fill_only = os.environ.get("FILL_ONLY", "1").strip() != "0"
     bad = 0
