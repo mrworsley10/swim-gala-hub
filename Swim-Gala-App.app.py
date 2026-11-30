@@ -1254,7 +1254,7 @@ GUIDE_TABS = [
 3. Tap **Next** for the next swimmer. Want it to move on by itself? Turn on **Auto-advance after saving a time**.
 4. Swimmer disqualified or didn't swim? Tap **⚠️ DQ** or **🚫 DNS**. Each one has an Undo.
 
-*Extras, only if you need them:* 🔍 search for a particular swimmer, **Next unlogged** to jump to the next swim with no time (handy for adding DNS), and quick notes to add a comment on a swim.
+*Extras, only if you need them:* 🔍 search for a particular swimmer, **Next unlogged swimmer** to jump to the next swim with no time (handy for adding DNS), and quick notes to add a comment on a swim.
 
 **Coach Overview**
 
@@ -3555,7 +3555,7 @@ if page_selection == VIEW_LOGGER:
                     _next_key = _keys_all[_k]; break
             if _next_key is not None:
                 with jump_slot:
-                    st.button(f"Next unlogged ({int(_blank_all.sum())} left) ›", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(_next_key,))
+                    st.button(f"Next unlogged swimmer ({int(_blank_all.sum())} left) ›", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(_next_key,))
 
             # --- 1. TOP CAROUSEL NAVIGATION ---
             n_logged = count_logged(all_races["Achieved Time"])
