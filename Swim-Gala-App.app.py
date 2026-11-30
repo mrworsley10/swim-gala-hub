@@ -122,7 +122,7 @@ try {
             }
         });
         // Event and swimmer drop-downs: tapping opens the list without the phone keyboard
-        pdoc.querySelectorAll('.st-key-hv_events input, .st-key-search_pick input, .st-key-wall_pick input').forEach(el => {
+        pdoc.querySelectorAll('.st-key-hv_events input, .st-key-search_pick input, .st-key-wall_pick input, .st-key-md_event input').forEach(el => {
             if (el.getAttribute('inputmode') !== 'none') { el.setAttribute('inputmode', 'none'); el.setAttribute('readonly', 'readonly'); }
         });
         // Digit pad only while the "Time" cell of an overview table is being edited (Notes keeps the full keyboard)
@@ -4143,27 +4143,48 @@ elif page_selection == VIEW_MEDALS:
     if _md is not None:
         _mdf = _md["df"]
         _q = str(st.session_state.get("search_query", "") or "").strip().lower()
+        # The results site's event titles carry no event number ("Event Male 200m Butterfly"), so the running order comes from the room:
+        # gender + distance/stroke -> the event number in the programme. Events the room does not have go last, in the site's order.
+        _num_map = {}
+        _gd0 = st.session_state.get("gala_df")
+        if _gd0 is not None and len(_gd0):
+            for _e0 in _gd0["Event"].dropna().unique():
+                _k0, _n0 = wa_event_key(_e0), get_event_num(_e0)
+                if _k0 and _n0 != 9999: _num_map.setdefault((wa_gender(_e0) or extract_gender(_e0), _k0), _n0)
+        def _ev_pos(_e):
+            _n = get_event_num(_e)
+            if _n == 9999: _n = _num_map.get((wa_gender(_e), wa_event_key(_e)), 9999)
+            return _n
+        def _order_events(_names):
+            _all = list(dict.fromkeys(_names))   # the site's order
+            _kn = sorted([e for e in _all if _ev_pos(e) != 9999], key=_ev_pos, reverse=bool(_md_latest))
+            return _kn + [e for e in _all if _ev_pos(e) == 9999]
         _top = _mdf[_mdf["Place"].between(1, 3)].copy() if len(_mdf) else _mdf
+        # Event drop-down (no phone keyboard): pick one event, or "All events"
+        _ev_lab = {}
+        if len(_top):
+            for _e in _order_events(_top["Event"]):
+                _en = _ev_pos(_e)
+                _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*", "", str(_e)).strip()] = _e
+        _ev_pick = st.selectbox("Event", ["All events"] + list(_ev_lab), key="md_event", label_visibility="collapsed")
+        if _ev_pick in _ev_lab and len(_top): _top = _top[_top["Event"] == _ev_lab[_ev_pick]]
+        # Swimmer search: say plainly how many medals each matching swimmer has won (a swimmer at the table just asks "did I win anything?")
+        if _q and len(_mdf):
+            _hit = _mdf[_mdf["Swimmer"].astype(str).str.lower().str.contains(re.escape(_q), na=False)]
+            if len(_hit):
+                _lines = []
+                for (_sn, _sc), _sg in list(_hit.groupby(["Swimmer", "Club"], sort=False))[:6]:
+                    _pl = _sg["Place"]
+                    _g, _sv, _br = int((_pl == 1).sum()), int((_pl == 2).sum()), int((_pl == 3).sum())
+                    _res = " &nbsp; ".join(x for x in [f"🥇 {_g}" if _g else "", f"🥈 {_sv}" if _sv else "", f"🥉 {_br}" if _br else ""] if x) or "No medals yet"
+                    _lines.append(f"<div class='md-row'><span class='n'>{html_escape(str(_sn))} <span class='c'>({html_escape(str(_sc))})</span></span><span class='x'>{_res}</span></div>")
+                st.markdown("<div class='md-ev'><div class='t'>Medals won</div>" + "".join(_lines) + "</div>", unsafe_allow_html=True)
         if _q and len(_top): _top = _top[_top.apply(lambda r: _q in f"{r['Event']} {r['Swimmer']} {r['Club']}".lower(), axis=1)]
         st.caption(f"Read at {_md['at']} · {len(_mdf)} placed swims on the results site" + (f" · filtered by '{_q}'" if _q else ""))
         if _top.empty:
-            st.info("No medal places to show yet. Results appear here once they are published at the results link.")
+            st.info("No medal places to show for this selection.")
         else:
-            # The results site's event titles carry no event number ("Event Male 200m Butterfly"), so the running order comes from the room:
-            # gender + distance/stroke -> the event number in the programme. Events the room does not have go last, in the site's order.
-            _num_map = {}
-            _gd0 = st.session_state.get("gala_df")
-            if _gd0 is not None and len(_gd0):
-                for _e0 in _gd0["Event"].dropna().unique():
-                    _k0, _n0 = wa_event_key(_e0), get_event_num(_e0)
-                    if _k0 and _n0 != 9999: _num_map.setdefault((wa_gender(_e0) or extract_gender(_e0), _k0), _n0)
-            def _ev_pos(_e):
-                _n = get_event_num(_e)
-                if _n == 9999: _n = _num_map.get((wa_gender(_e), wa_event_key(_e)), 9999)
-                return _n
-            _all_evs = list(dict.fromkeys(_top["Event"]))   # the site's order
-            _known = sorted([e for e in _all_evs if _ev_pos(e) != 9999], key=_ev_pos, reverse=bool(_md_latest))
-            _evs = _known + [e for e in _all_evs if _ev_pos(e) == 9999]
+            _evs = _order_events(_top["Event"])
             _medal_icon = {1: "🥇", 2: "🥈", 3: "🥉"}
             for _ev in _evs:
                 _eg = _top[_top["Event"] == _ev]
