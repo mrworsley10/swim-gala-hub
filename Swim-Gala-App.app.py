@@ -1324,6 +1324,11 @@ if st.session_state.get("room_pin"):
         st.session_state["gala_df"] = pd.DataFrame()
         st.session_state["target_df"] = pd.DataFrame()
         st.rerun()
+    # The results link this room was loaded from, so it can be compared with the Sportsystems page at a glance
+    _rl_url = room_gala_url(st.session_state.get("gala_df"))
+    if _rl_url.lower().startswith(("http://", "https://")):
+        st.sidebar.markdown(f"<div style='font-size:0.72rem;color:var(--muted);font-weight:700;margin-top:4px;'>Results link in use</div>"
+                            f"<a href='{html_escape(_rl_url, quote=True)}' target='_blank' rel='noopener' style='font-size:0.78rem;word-break:break-all;'>{html_escape(_rl_url)}</a>", unsafe_allow_html=True)
 else:
     st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
     
