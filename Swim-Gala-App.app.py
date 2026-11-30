@@ -3456,9 +3456,11 @@ if page_selection == VIEW_LOGGER:
     
     if not df_final.empty:
         # Sidebar switches (only matter on this screen)
+        _swimmer_mode = st.session_state.get("logger_mode", "👥 Heat") == "🏊 Swimmer"   # these two only apply to the one-swimmer card
         with jump_slot:
-            st.toggle("🙈 Hide logged races", key="hide_logged", help="Skip races that already have a time")
-            st.toggle("⏭ Auto-advance after saving a time", key="auto_advance", help="Moves on to the next swimmer once a time is saved")
+            if _swimmer_mode:
+                st.toggle("🙈 Hide logged races", key="hide_logged", help="Skip races that already have a time")
+                st.toggle("⏭ Auto-advance after saving a time", key="auto_advance", help="Moves on to the next swimmer once a time is saved")
         # Determine live races
         live_races = df_final.copy()
         live_races["_event_num"] = live_races["Event"].apply(get_event_num)
@@ -3474,7 +3476,7 @@ if page_selection == VIEW_LOGGER:
         all_races = live_races   # full list: used for the counters and the heat strip
 
         # "Hide logged races": keep races with no time yet, plus the one on screen (so it doesn't vanish the moment you save it)
-        if st.session_state.get("hide_logged"):
+        if st.session_state.get("hide_logged") and _swimmer_mode:
             _blank = live_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
             _on_screen = live_races["_stable_key"] == st.session_state.get("active_race_key")
             live_races = live_races[_blank | _on_screen].reset_index(drop=True)        
@@ -3546,7 +3548,7 @@ if page_selection == VIEW_LOGGER:
             filter_tag = " · filtered" if st.session_state.get("search_query", "") else ""
             n_unsaved = len(st.session_state.get("pending_writes", {}))
             unsaved_tag = f" · ⚠️ {n_unsaved} unsaved" if n_unsaved else ""
-            if st.session_state.get("hide_logged"):
+            if st.session_state.get("hide_logged") and _swimmer_mode:
                 count_text = f"<b>{n_total - n_logged}</b> to go · {n_logged} of {n_total} logged"
             else:
                 count_text = f"Race <b>{st.session_state.race_idx + 1}</b> of {n_total} · {n_logged} logged"
