@@ -1972,89 +1972,95 @@ def target_parts(row, target_df, has_targets):
     return v_entry, v_c, v_r, suspect
 
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
+def scrape_results_pages(gala_url, club_keyword=""):
+    """Read the results site and return (found, official): found = [(event no, stroke, swimmer, place badge)], official = [(event no, stroke, swimmer, time or DQ/DNS/DNC/WD)].
+    Pure web reading with no Streamlit, so the scheduled job (auto_results.py) uses exactly the same reader as the app."""
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+    resp = requests.get(gala_url, headers=headers, verify=False, timeout=10)
+    soup = BeautifulSoup(resp.text, 'html.parser')
+    
+    links = [urljoin(gala_url, a['href']) for a in soup.find_all('a', href=True) if 'event' in a['href'].lower() or re.match(r'^\d+\.htm', a['href'])]
+    for f in soup.find_all(['frame', 'iframe']):
+        if f.get('src'):
+            try:
+                fsoup = BeautifulSoup(requests.get(urljoin(gala_url, f.get('src')), headers=headers, verify=False, timeout=5).text, 'html.parser')
+                links.extend([urljoin(gala_url, a['href']) for a in fsoup.find_all('a', href=True)])
+            except: continue
+
+    found, official = [], []
+    target_club = club_keyword.strip().lower() if club_keyword else ""
+
+    for link in set(links):
+        try:
+            psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=4).text, 'html.parser')
+            
+            evt_num = ""
+            raw_stroke = ""
+            is_results = False
+            
+            for elem in psoup.find_all(['tr', 'pre', 'p', 'div', 'h1', 'h2', 'h3', 'h4']):
+                rows = []
+                if elem.name == 'tr':
+                    cells = [td.get_text(strip=True) for td in elem.find_all(['td', 'th'])]
+                    rows.append(" ".join(cells))
+                else:
+                    for line in elem.get_text(separator='\n').split('\n'):
+                        rows.append(line)
+                        
+                for row_text in rows:
+                    row_text = row_text.strip()
+                    if not row_text: continue
+                    
+                    m_evt = re.search(r'Event\s+(\d+)', row_text, re.IGNORECASE)
+                    if m_evt: evt_num = m_evt.group(1)
+                        
+                    m_stroke = re.search(r'(\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?)', row_text, re.IGNORECASE)
+                    if m_stroke: raw_stroke = m_stroke.group(1).strip()
+                        
+                    lower_text = row_text.lower()
+                    
+                    if re.search(r'\b(place|pos|position|rank)\b', lower_text):
+                        is_results = True
+                        continue
+                    if re.search(r'\blane\b', lower_text) and not re.search(r'\b(place|pos|position|rank)\b', lower_text):
+                        is_results = False
+                        continue
+                        
+                    if is_results and (not target_club or target_club in lower_text):
+                        m = re.search(r'^\s*(\d+)\.?\s+(?:\d+\s+)?([A-Za-z\-\'\s]+?)\s+\d{1,2}\s+', row_text)
+                        if m:
+                            place = int(m.group(1))
+                            swimmer_name = m.group(2).strip()
+                            
+                            if place == 1: badge = "🥇 1st"
+                            elif place == 2: badge = "🥈 2nd"
+                            elif place == 3: badge = "🥉 3rd"
+                            else:
+                                if place % 100 in [11, 12, 13]: badge = f"🏅 {place}th"
+                                elif place % 10 == 1: badge = f"🏅 {place}st"
+                                elif place % 10 == 2: badge = f"🏅 {place}nd"
+                                elif place % 10 == 3: badge = f"🏅 {place}rd"
+                                else: badge = f"🏅 {place}th"
+
+                            found.append((evt_num, raw_stroke, swimmer_name, badge))
+                            m_t = re.search(r"\b(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})\b", row_text[m.end():])
+                            if m_t: official.append((evt_num, raw_stroke, swimmer_name, m_t.group(1)))
+                        else:
+                            # a row with no place: the DQ / DNS / DNC / WD word can be in the time cell (or before the name)
+                            m_tok = re.search(r"\b(DQ|DNS|DNC|WD)\b", row_text)
+                            m_nm = re.match(r"^\s*(?:(?:DQ|DNS|DNC|WD)\s+)?([^\d]+?)\s+\d{1,2}\b", row_text) if m_tok else None
+                            if m_nm: official.append((evt_num, raw_stroke, m_nm.group(1).strip(), m_tok.group(1)))
+        except Exception as scrape_err: 
+            print(f"Scraper sub-link error: {scrape_err}")
+            continue
+    return found, official
+
 def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
     if not gala_url or not room_pin: return 0, "Missing Gala URL or Room PIN."
     
     try:
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-        resp = requests.get(gala_url, headers=headers, verify=False, timeout=10)
-        soup = BeautifulSoup(resp.text, 'html.parser')
-        
-        links = [urljoin(gala_url, a['href']) for a in soup.find_all('a', href=True) if 'event' in a['href'].lower() or re.match(r'^\d+\.htm', a['href'])]
-        for f in soup.find_all(['frame', 'iframe']):
-            if f.get('src'):
-                try:
-                    fsoup = BeautifulSoup(requests.get(urljoin(gala_url, f.get('src')), headers=headers, verify=False, timeout=5).text, 'html.parser')
-                    links.extend([urljoin(gala_url, a['href']) for a in fsoup.find_all('a', href=True)])
-                except: continue
-
-        found, official = [], []
-        target_club = club_keyword.strip().lower() if club_keyword else ""
-
-        for link in set(links):
-            try:
-                psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=4).text, 'html.parser')
-                
-                evt_num = ""
-                raw_stroke = ""
-                is_results = False
-                
-                for elem in psoup.find_all(['tr', 'pre', 'p', 'div', 'h1', 'h2', 'h3', 'h4']):
-                    rows = []
-                    if elem.name == 'tr':
-                        cells = [td.get_text(strip=True) for td in elem.find_all(['td', 'th'])]
-                        rows.append(" ".join(cells))
-                    else:
-                        for line in elem.get_text(separator='\n').split('\n'):
-                            rows.append(line)
-                            
-                    for row_text in rows:
-                        row_text = row_text.strip()
-                        if not row_text: continue
-                        
-                        m_evt = re.search(r'Event\s+(\d+)', row_text, re.IGNORECASE)
-                        if m_evt: evt_num = m_evt.group(1)
-                            
-                        m_stroke = re.search(r'(\d+m\s+[A-Za-z\.]+(?:\s+[A-Za-z]+)?)', row_text, re.IGNORECASE)
-                        if m_stroke: raw_stroke = m_stroke.group(1).strip()
-                            
-                        lower_text = row_text.lower()
-                        
-                        if re.search(r'\b(place|pos|position|rank)\b', lower_text):
-                            is_results = True
-                            continue
-                        if re.search(r'\blane\b', lower_text) and not re.search(r'\b(place|pos|position|rank)\b', lower_text):
-                            is_results = False
-                            continue
-                            
-                        if is_results and (not target_club or target_club in lower_text):
-                            m = re.search(r'^\s*(\d+)\.?\s+(?:\d+\s+)?([A-Za-z\-\'\s]+?)\s+\d{1,2}\s+', row_text)
-                            if m:
-                                place = int(m.group(1))
-                                swimmer_name = m.group(2).strip()
-                                
-                                if place == 1: badge = "🥇 1st"
-                                elif place == 2: badge = "🥈 2nd"
-                                elif place == 3: badge = "🥉 3rd"
-                                else:
-                                    if place % 100 in [11, 12, 13]: badge = f"🏅 {place}th"
-                                    elif place % 10 == 1: badge = f"🏅 {place}st"
-                                    elif place % 10 == 2: badge = f"🏅 {place}nd"
-                                    elif place % 10 == 3: badge = f"🏅 {place}rd"
-                                    else: badge = f"🏅 {place}th"
-
-                                found.append((evt_num, raw_stroke, swimmer_name, badge))
-                                m_t = re.search(r"\b(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})\b", row_text[m.end():])
-                                if m_t: official.append((evt_num, raw_stroke, swimmer_name, m_t.group(1)))
-                            else:
-                                # a row with no place: the DQ / DNS / DNC / WD word can be in the time cell (or before the name)
-                                m_tok = re.search(r"\b(DQ|DNS|DNC|WD)\b", row_text)
-                                m_nm = re.match(r"^\s*(?:(?:DQ|DNS|DNC|WD)\s+)?([^\d]+?)\s+\d{1,2}\b", row_text) if m_tok else None
-                                if m_nm: official.append((evt_num, raw_stroke, m_nm.group(1).strip(), m_tok.group(1)))
-            except Exception as scrape_err: 
-                print(f"Scraper sub-link error: {scrape_err}")
-                continue
+        found, official = scrape_results_pages(gala_url, club_keyword)
 
         # Match everything in one go against the room's rows, then save each badge with one bulk update
         flush_saves()

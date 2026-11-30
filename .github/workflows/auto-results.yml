@@ -1,0 +1,28 @@
+name: Auto-update official results
+
+# Every 10 minutes, read the official results and publish placements (and fill blank times) for the rooms in ROOM_PINS.
+# Switch on: Settings > Secrets and variables > Actions: add secrets SUPABASE_URL and SUPABASE_KEY (same as the app), and a variable ROOM_PINS (e.g. 66671).
+# Switch off: clear the ROOM_PINS variable (or disable this workflow in the Actions tab).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    if: ${{ vars.ROOM_PINS != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests beautifulsoup4 pandas supabase
+      - run: python auto_results.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          ROOM_PINS: ${{ vars.ROOM_PINS }}
+          GALA_URL: ${{ vars.GALA_URL }}
+          CLUB_KEYWORD: ${{ vars.CLUB_KEYWORD }}
+          FILL_ONLY: ${{ vars.FILL_ONLY }}
