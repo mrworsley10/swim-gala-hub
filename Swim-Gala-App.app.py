@@ -4617,6 +4617,11 @@ elif page_selection in (VIEW_TM, VIEW_ROLL):
                 with keyed_container("rccard_banner"):
                     st.markdown(rc_banner_html("ok", "Everyone's here", "Everyone expected has checked in" + (f" · {_att_bits}" if _att_bits else ""), _go), unsafe_allow_html=True)
                     st.button("Show or hide the roll call list", key="rcbtn_banner", on_click=_toggle_rc, use_container_width=True)
+            # Swimmers left out of "not here yet" because every swim is DNS/WD (and nobody pressed Withdrawn / No-show for them)
+            _flagged = set(sess_df.loc[sess_df["Attendance"].isin(["withdrawn", "noshow"]), "Swimmer"])
+            _not_swimming = rc_df[(~rc_df["Swimmer"].isin(_expected)) & (~rc_df["Swimmer"].isin(_flagged)) & (~rc_df["Checked In"].fillna(False).astype(bool))]["Swimmer"].tolist()
+            if _not_swimming:
+                st.caption(f"{len(_not_swimming)} not swimming (every swim is DNS or WD): " + ", ".join(short_name(n) for n in _not_swimming))
             if _away_map:
                 _worst = max(_away_map.items(), key=lambda kv: kv[1])
                 _late = _worst[1] >= AWAY_ALERT_MIN
