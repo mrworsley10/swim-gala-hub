@@ -297,6 +297,7 @@ _CSS = """
     .rc-away-tag { color: var(--warn); font-weight: 800; }
     .rc-away-tag.late { color: var(--danger); }
     .rc-sub.wrap { white-space: normal; }
+    .rc-ent { white-space: nowrap; }
     .rc-sub b { color: var(--text-strong); font-weight: 800; font-size: 0.85rem; }
     .rc-banner.red { background: rgba(239,68,68,0.13); border: 1px solid rgba(239,68,68,0.55); border-left: 5px solid var(--danger); }
     .rc-banner.red .ico { background: var(--danger); }
@@ -451,6 +452,8 @@ _CSS = """
 
     /* --- MOBILE: keep key rows on one line and make tap targets finger-sized --- */
     @media (max-width: 768px) {
+        .rc-ent { display: block; }
+        .rc-ent .rc-dot { display: none; }
         /* Rows that must stay side by side on a phone (columns normally stack) */
         .st-key-search_row div[data-testid="stHorizontalBlock"],
         .st-key-hv_heats div[data-testid="stHorizontalBlock"],
@@ -2884,8 +2887,12 @@ def heat_card_html(name, lane, age, away_min=None, heat=None, entry=None):
     ln = str(lane).strip()
     hl = (f"Heat {html_escape(str(heat).strip())} · " if heat is not None and str(heat).strip() not in ("", "nan", "None") else "") + f"Lane {html_escape(ln)}"
     _en = str(entry).strip() if entry is not None else ""
-    if _en and _en.upper() not in ("NT", "N/A", "NAN", "NONE"): hl += f" · Entry {html_escape(_en)}"
-    sub = f"<b>{hl}</b>" + (f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else "")
+    _age = f" · Age {html_escape(str(age))}" if str(age).strip() not in ("", "nan", "None") else ""
+    if _en and _en.upper() not in ("NT", "N/A", "NAN", "NONE"):
+        # Entry time (with the age) is kept together; on a phone it drops to its own line (see .rc-ent in the CSS)
+        sub = f'<b>{hl}</b><span class="rc-ent"><span class="rc-dot"> · </span><b>Entry {html_escape(_en)}</b>{_age}</span>'
+    else:
+        sub = f"<b>{hl}</b>" + _age
     if away_min is not None: sub += f' · <span class="rc-away-tag{" late" if away_min >= AWAY_ALERT_MIN else ""}">Away {away_min} min</span>'
     return (f'<div class="rc-card" title="{html_escape(str(name))}">'
             f'<div class="rc-txt"><div class="rc-name rc-wrap">{html_escape(str(name))}</div><div class="rc-sub wrap">{sub}</div></div>'
