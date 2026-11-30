@@ -4149,8 +4149,21 @@ elif page_selection == VIEW_MEDALS:
         if _top.empty:
             st.info("No medal places to show yet. Results appear here once they are published at the results link.")
         else:
-            _top["_en"] = _top["Event"].map(get_event_num)
-            _evs = sorted(_top["Event"].unique(), key=get_event_num, reverse=bool(_md_latest))
+            # The results site's event titles carry no event number ("Event Male 200m Butterfly"), so the running order comes from the room:
+            # gender + distance/stroke -> the event number in the programme. Events the room does not have go last, in the site's order.
+            _num_map = {}
+            _gd0 = st.session_state.get("gala_df")
+            if _gd0 is not None and len(_gd0):
+                for _e0 in _gd0["Event"].dropna().unique():
+                    _k0, _n0 = wa_event_key(_e0), get_event_num(_e0)
+                    if _k0 and _n0 != 9999: _num_map.setdefault((wa_gender(_e0) or extract_gender(_e0), _k0), _n0)
+            def _ev_pos(_e):
+                _n = get_event_num(_e)
+                if _n == 9999: _n = _num_map.get((wa_gender(_e), wa_event_key(_e)), 9999)
+                return _n
+            _all_evs = list(dict.fromkeys(_top["Event"]))   # the site's order
+            _known = sorted([e for e in _all_evs if _ev_pos(e) != 9999], key=_ev_pos, reverse=bool(_md_latest))
+            _evs = _known + [e for e in _all_evs if _ev_pos(e) == 9999]
             _medal_icon = {1: "🥇", 2: "🥈", 3: "🥉"}
             for _ev in _evs:
                 _eg = _top[_top["Event"] == _ev]
