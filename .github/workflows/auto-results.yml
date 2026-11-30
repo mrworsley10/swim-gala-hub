@@ -1,8 +1,9 @@
 name: Auto-update official results
 
-# Every 10 minutes, read the official results and publish placements (and fill blank times) for the rooms in ROOM_PINS.
-# Switch on: Settings > Secrets and variables > Actions: add secrets SUPABASE_URL and SUPABASE_KEY (same as the app), and a variable ROOM_PINS (e.g. 66671).
-# Switch off: clear the ROOM_PINS variable (or disable this workflow in the Actions tab).
+# Every 10 minutes, read the official results and publish placements (and fill blank times).
+# Which room: the newest room that has a results link, unless the ROOM_PINS variable names one (or several, comma separated).
+# Needs the secrets SUPABASE_URL and SUPABASE_KEY (same as the app).
+# Switch off: set the ROOM_PINS variable to  off  (or disable this workflow in the Actions tab).
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -11,7 +12,6 @@ on:
 jobs:
   update:
     runs-on: ubuntu-latest
-    if: ${{ vars.ROOM_PINS != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -5,7 +5,8 @@ Swim-Gala-App.app.py so there is one copy of the results reader and the name mat
 
 Environment:
   SUPABASE_URL, SUPABASE_KEY   same values as the app's secrets
-  ROOM_PINS                    room PIN(s), comma separated. Empty = do nothing (this is the off switch)
+  ROOM_PINS                    optional. Empty = the newest room that has a results link (so nothing to set up each gala).
+                               A PIN (or several, comma separated) = those rooms instead. "off" = do nothing.
   GALA_URL                     optional: the results link; otherwise the link saved in the room is used
   CLUB_KEYWORD                 optional: otherwise the room's saved club is used
   FILL_ONLY                    default 1: only fill times that are blank and never replace a time a coach logged. 0 = same as the app button.
@@ -74,10 +75,20 @@ def run_room(sb, fn, pin, url_env, club_env, fill_only):
 
 def main():
     pins = [p.strip() for p in os.environ.get("ROOM_PINS", "").split(",") if p.strip()]
-    if not pins:
-        print("ROOM_PINS is empty: nothing to do (this is the off switch)."); return 0
+    if [p.lower() for p in pins] == ["off"]:
+        print("ROOM_PINS is 'off': nothing to do."); return 0
     from supabase import create_client
     sb = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    if not pins:
+        # No PIN given: the newest room (highest row id) that has a results link saved
+        try:
+            r = sb.table("live_gala_data").select("room_pin,gala_url,id").neq("gala_url", "").order("id", desc=True).limit(1).execute().data
+        except Exception as e:
+            print(f"Could not look up the newest room: {e}"); return 1
+        if not r or not r[0].get("gala_url"):
+            print("No room with a results link was found: nothing to do."); return 0
+        pins = [str(r[0]["room_pin"])]
+        print(f"No ROOM_PINS set: using the newest room with a results link, {pins[0]}.")
     fn = load_app_functions()
     fill_only = os.environ.get("FILL_ONLY", "1").strip() != "0"
     bad = 0
