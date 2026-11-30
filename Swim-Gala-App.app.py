@@ -1254,7 +1254,7 @@ GUIDE_TABS = [
 3. Tap **Next** for the next swimmer. Want it to move on by itself? Turn on **Auto-advance after saving a time**.
 4. Swimmer disqualified or didn't swim? Tap **⚠️ DQ** or **🚫 DNS**. Each one has an Undo.
 
-*Extras, only if you need them:* 🔍 search for a particular swimmer, **Go to first unlogged race** to jump back to the next blank one, and quick notes to add a comment on a swim.
+*Extras, only if you need them:* 🔍 search for a particular swimmer, **Next unlogged** to jump to the next swim with no time (handy for adding DNS), and quick notes to add a comment on a swim.
 
 **Coach Overview**
 
@@ -3534,13 +3534,28 @@ if page_selection == VIEW_LOGGER:
                 if _swimmer_mode:   # the Heat view has its own event drop-down with arrows
                     st.selectbox("⏭ Jump to event", list(_jump_map.keys()), index=None, placeholder="Choose an event...", key="jump_evt", on_change=_jump_to_event, args=(_jump_map,))
 
-            # --- GO TO FIRST UNLOGGED RACE (sidebar) ---
+            # --- NEXT UNLOGGED RACE (sidebar) ---
+            # The next swim with no time AFTER the one on screen (looping back to the start): press it again and again to walk through the gaps,
+            # including swimmers who did not turn up, so a DNS can be put in. In Heat view it goes to the next heat that has a blank (this heat is on screen already).
             _blank_all = all_races["Achieved Time"].fillna("").astype(str).str.strip().str.upper().isin(["", "NAN", "NONE"])
             def _go_first_unlogged(key):
                 st.session_state["active_race_key"] = key
-            if _blank_all.any():
+            _n_all = len(all_races)
+            _keys_all = all_races["_stable_key"].tolist()
+            _ck = current_race["_stable_key"]
+            _ci = _keys_all.index(_ck) if _ck in _keys_all else 0
+            _grp = all_races[["Session", "Event", "Heat"]].astype(str).agg("|".join, axis=1).tolist()
+            _start = _ci + 1
+            if not _swimmer_mode:
+                while _start < _n_all and _grp[_start] == _grp[_ci]: _start += 1
+            _next_key = None
+            for _off in range(_n_all):
+                _k = (_start + _off) % _n_all
+                if _blank_all.iloc[_k] and (_swimmer_mode and _k != _ci or (not _swimmer_mode and _grp[_k] != _grp[_ci])):
+                    _next_key = _keys_all[_k]; break
+            if _next_key is not None:
                 with jump_slot:
-                    st.button("Go to first unlogged race ›", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(all_races.loc[_blank_all, "_stable_key"].iloc[0],))
+                    st.button(f"Next unlogged ({int(_blank_all.sum())} left) ›", key="go_first_unlogged", use_container_width=True, on_click=_go_first_unlogged, args=(_next_key,))
 
             # --- 1. TOP CAROUSEL NAVIGATION ---
             n_logged = count_logged(all_races["Achieved Time"])
