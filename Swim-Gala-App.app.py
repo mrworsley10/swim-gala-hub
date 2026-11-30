@@ -2251,7 +2251,6 @@ def publish_results_found(room_pin, found, list_unmatched=True):
 
 if st.session_state.get("room_pin"):
     with _pre_slot.expander("🏅 Official Results", expanded=False):
-        help_popover("Once results are published, fetch the official placements so medals show for your swimmers.")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
             room_url = room_gala_url(_gdf)
