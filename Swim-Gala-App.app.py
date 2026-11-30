@@ -277,7 +277,9 @@ _CSS = """
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] { flex-direction: row !important; flex-wrap: nowrap !important; gap: 8px !important; align-items: center !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
     .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 108px !important; width: 108px !important; min-width: 108px !important; }
-    .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { margin-bottom: 14px; }
+    .st-key-hv_rows div[data-testid="stHorizontalBlock"] > div:nth-child(2) { margin-bottom: 4px; }
+    .st-key-hv_rows [class*="st-key-hv_note_"] { margin-bottom: 10px; }
+    .st-key-hv_rows [class*="st-key-hv_note_"] button { min-height: 32px; padding: 2px 10px; font-size: 0.8rem; }
     .st-key-hv_rows { margin-bottom: 6px; }
     .st-key-hv_rows input { text-align: center; font-weight: 800; font-size: 1.15rem; }
     .st-key-search_row [data-baseweb="select"] > div, .st-key-search_row input { border-radius: 999px !important; background: var(--surface) !important; min-height: 2.6rem; }
@@ -3443,6 +3445,42 @@ def build_gala_summary_pdf(aw, meet="", course="25m", host="", built=""):
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=f"{meet} Gala Summary").build(story)
     return buf.getvalue()
 
+def _hv_open_note(rid):
+    st.session_state["_hv_note_rid"] = rid
+    st.session_state.pop(f"hv_notes_txt_{rid}", None)   # start from what is saved, not a stale box
+
+@st.dialog("📝 Coach notes")
+def hv_notes_dialog(rid):
+    """Quick-note buttons and a free note for one swim, from the Heat view. Saves straight away, same field as the swimmer card."""
+    g = st.session_state["gala_df"]
+    mask = g["id"].astype(str) == str(rid)
+    if not mask.any():
+        st.caption("That swim is no longer in the room.")
+        return
+    row = g[mask].iloc[0]
+    txt_key = f"hv_notes_txt_{rid}"
+    cur0 = str(row.get("Coach Notes", "") or "").strip()
+    if cur0.lower() in ("nan", "none"): cur0 = ""
+    st.markdown(f"**{row.get('Swimmer', '')}** · {extract_standard_event(row.get('Event')) or row.get('Event')}")
+    def _save(new):
+        st.session_state["gala_df"].loc[mask, "Coach Notes"] = new
+        safe_update_db(rid, "coach_notes", new)
+        st.session_state[txt_key] = new
+    def _toggle(tag):
+        cur = str(st.session_state.get(txt_key, cur0) or "").strip()
+        parts = [x.strip() for x in cur.split(";") if x.strip()]
+        parts = [x for x in parts if x.lower() != tag.lower()] if any(x.lower() == tag.lower() for x in parts) else parts + [tag]
+        _save("; ".join(parts))
+    def _typed(): _save(str(st.session_state.get(txt_key, "") or "").strip())
+    have = [x.strip().lower() for x in str(st.session_state.get(txt_key, cur0) or "").split(";") if x.strip()]
+    with keyed_container("notes_grid"):
+        _qc = st.columns(2)
+        for _i, _tag in enumerate(QUICK_NOTES):
+            with _qc[_i % 2]:
+                st.button(f"✓ {_tag}" if _tag.lower() in have else _tag, key=f"hvqn_{_i}_{rid}", use_container_width=True, type="primary" if _tag.lower() in have else "secondary", on_click=_toggle, args=(_tag,))
+    with keyed_container("notes_box"):
+        st.text_input("Notes", value=cur0, label_visibility="collapsed", placeholder="Type notes here...", key=txt_key, on_change=_typed)
+
 def render_heat_view(all_races, current_race):
     """Logger alternative to the one-swimmer card: every swimmer of the current heat on one screen, a time box each, one Save button.
     Only this club's swimmers are in the data, so a heat shows 1 to 4 rows. Rows take the same colours as the logger card once saved."""
@@ -3518,13 +3556,16 @@ def render_heat_view(all_races, current_race):
             warn = f"<div style='font-size:0.75rem;color:var(--danger);font-weight:700;'>⚠️ {off[0]}% {off[1]} than entry. Check it.</div>" if off else ""
             badge_html = f"<span style='font-size:0.68rem;font-weight:800;border:2px solid {status_col};border-radius:999px;padding:1px 8px;color:var(--text-strong);background:var(--chip-bg);white-space:nowrap;'>{html_escape(badge)}</span>" if badge else ""
             c1, c2 = st.columns([3, 1.4])
-            c1.markdown(f"<div style='background:{card_bg};border:1px solid var(--border);border-left:6px solid {status_col};border-radius:12px;padding:8px 10px;margin-bottom:14px;'>"
+            c1.markdown(f"<div style='background:{card_bg};border:1px solid var(--border);border-left:6px solid {status_col};border-radius:12px;padding:8px 10px;margin-bottom:4px;'>"
                         f"<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'><span style='font-weight:900;background:var(--chip-bg);border-radius:8px;padding:1px 8px;color:var(--text-strong);'>L{html_escape(str(r.get('Lane', '')))}</span>"
                         f"<b style='color:var(--text-strong);'>{html_escape(str(r.get('Swimmer', '')))}</b><span style='color:var(--muted);font-size:0.8rem;'>({html_escape(str(r.get('Age', '')))}{_cage})</span>{badge_html}</div>"
                         f"<div style='font-size:0.75rem;color:var(--muted);margin-top:2px;'>{html_escape(tgt)}</div>"
                         + (f"<div style='font-size:0.78rem;color:var(--text-strong);margin-top:2px;'>{ana}</div>" if ana else "") + warn + "</div>", unsafe_allow_html=True)
             with c2:
                 st.text_input("Logged Time", value=saved, placeholder="Time", label_visibility="collapsed", key=key)
+            _nt = str(r.get("Coach Notes", "") or "").strip()
+            _np = [x for x in ([] if _nt.lower() in ("nan", "none") else _nt.split(";")) if x.strip()]
+            st.button("📝 Notes" + (f" ({len(_np)})" if _np else ""), key=f"hv_note_{rid}", use_container_width=True, type="primary" if _np else "secondary", on_click=_hv_open_note, args=(rid,))
             meta.append((rid, key, saved))
     def _save_heat(meta_rows, next_key=None):
         n = 0
@@ -3549,6 +3590,8 @@ def render_heat_view(all_races, current_race):
         st.caption("Type each time (digits only is fine, e.g. 12391), then Save. Moving to another heat without saving drops what you typed.")
         _n_unsaved = len(st.session_state.get("pending_writes", {}))
         if _n_unsaved: st.button(f"⚠️ {_n_unsaved} not saved to the cloud - tap to retry", key="retry_pending_hv", use_container_width=True, on_click=retry_pending_writes)
+    _hv_nrid = st.session_state.pop("_hv_note_rid", None)
+    if _hv_nrid is not None: hv_notes_dialog(_hv_nrid)
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if page_selection == VIEW_LOGGER:
