@@ -4165,7 +4165,7 @@ elif page_selection == VIEW_MEDALS:
         if len(_top):
             for _e in _order_events(_top["Event"]):
                 _en = _ev_pos(_e)
-                _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*", "", str(_e)).strip()] = _e
+                _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*\d*\s*", "", str(_e)).strip()] = _e
         _ev_pick = st.selectbox("Event", ["All events"] + list(_ev_lab), key="md_event", label_visibility="collapsed")
         if _ev_pick in _ev_lab and len(_top): _top = _top[_top["Event"] == _ev_lab[_ev_pick]]
         # Swimmer search: say plainly how many medals each matching swimmer has won (a swimmer at the table just asks "did I win anything?")
