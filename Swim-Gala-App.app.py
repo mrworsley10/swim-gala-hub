@@ -3107,7 +3107,10 @@ def build_gala_report(df, target_df, meet="", full_names=False):
 
     NAVY, GOLD, SILVER, BRONZE = colors.HexColor("#0f172a"), colors.HexColor("#d4a017"), colors.HexColor("#94a3b8"), colors.HexColor("#b45309")
     GREEN, RED, AMBER, SLATE, LIGHT, BLUE, PURPLE = (colors.HexColor(c) for c in ("#16a34a", "#dc2626", "#d97706", "#64748b", "#f1f5f9", "#2563eb", "#7c3aed"))
-    nm = (lambda n: str(n)) if full_names else short_name
+    def _rep_name(n):   # first name in full + surname initial ("Aurora-Noelle M."), so long first names are not cut off
+        parts = str(n).strip().split()
+        return f"{parts[0]} {parts[-1][0]}." if len(parts) > 1 else str(n)
+    nm = (lambda n: str(n)) if full_names else _rep_name
     meet = meet or "Gala"
 
     d = df.copy()
@@ -3127,7 +3130,7 @@ def build_gala_report(df, target_df, meet="", full_names=False):
         evt = extract_standard_event(r["Event"]) or r["Event"]
         pl = r["Placement"].strip()
         _medal = {"🥇 1st": "1st", "🥈 2nd": "2nd", "🥉 3rd": "3rd"}.get(pl)  # exactly 1st / 2nd / 3rd: 21st, 22nd, 23rd... are not medals
-        if _medal and not is_dq[i]: medals[_medal].append((nm(r["Swimmer"]), evt, r["Achieved Time"]))
+        if _medal and not is_dq[i]: medals[_medal].append((nm(r["Swimmer"]), evt, r["Achieved Time"], r["Swimmer"]))
         if not is_done[i]: continue
         ach, ent = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
         bucket = by_event.setdefault(evt, [0, 0])
@@ -3142,8 +3145,8 @@ def build_gala_report(df, target_df, meet="", full_names=False):
                 if c_sec and ach <= c_sec: n_cou += 1
                 _ach_r, _ent_r = reg_basis(ach, r), reg_basis(ent, r)
                 if r_sec and _ach_r <= r_sec: n_reg += 1
-                if r_sec and _ach_r <= r_sec and _ent_r and _ent_r > r_sec: reg.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("Regional_Time", "")))
-                elif c_sec and ach <= c_sec and ent and ent > c_sec: cou.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("County_Time", "")))
+                if r_sec and _ach_r <= r_sec and _ent_r and _ent_r > r_sec: reg.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("Regional_Time", ""), seconds_to_time(_ach_r) if _ach_r != ach else ""))
+                elif c_sec and ach <= c_sec and ent and ent > c_sec: cou.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("County_Time", ""), ""))
     faster.sort(key=lambda x: -x[0])
     total, n_done, n_dq, n_out = len(d), int(is_done.sum()), int(is_dq.sum()), int(is_out.sum())
     n_rem = max(0, total - n_done - n_dq - n_out)
@@ -3222,7 +3225,7 @@ def build_gala_report(df, target_df, meet="", full_names=False):
         dh.hAlign = "LEFT"; story.append(dh)
 
     # chart 4: by event type
-    ev = sorted(by_event.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:10]
+    ev = sorted(by_event.items(), key=lambda kv: -(kv[1][0] + kv[1][1]))[:8]
     if ev:
         story.append(Paragraph("Faster than entry, by event", h2))
         de = Drawing(W, 17 * len(ev) + 4)
@@ -3248,28 +3251,68 @@ def build_gala_report(df, target_df, meet="", full_names=False):
                                ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LINEBELOW", (0, -1), (-1, -1), 0.5, colors.HexColor("#e2e8f0"))]))
         return t
 
-    # page 2: the lists
-    story.append(PageBreak())
+    # the lists follow straight on from the charts (no forced page break, so no half-empty page)
     story.append(Paragraph("Medal winners", h2))
-    mrows = [(lab, who, evt, tm) for lab, key in (("Gold", "1st"), ("Silver", "2nd"), ("Bronze", "3rd")) for (who, evt, tm) in medals[key]]
-    story.append(table(["Medal", "Swimmer", "Event", "Time"], mrows, [55, 150, 200, W - 405]) if mrows else Paragraph("No official placements yet.", base))
+    # one row per swimmer: how many of each, then which events
+    _mw = {}
+    for lab, key in (("Gold", "1st"), ("Silver", "2nd"), ("Bronze", "3rd")):
+        for (who, evt, tm, full) in medals[key]:
+            e = _mw.setdefault(str(full).strip().lower(), {"name": who, "Gold": [], "Silver": [], "Bronze": []})
+            e[lab].append(evt)
+    _mrows = []
+    for e in sorted(_mw.values(), key=lambda e: (-len(e["Gold"]), -len(e["Silver"]), -len(e["Bronze"]), e["name"].lower())):
+        evs = "; ".join(f"{lab}: {', '.join(e[lab])}" for lab in ("Gold", "Silver", "Bronze") if e[lab])
+        _mrows.append((e["name"], str(len(e["Gold"])), str(len(e["Silver"])), str(len(e["Bronze"])), evs))
+    story.append(table(["Swimmer", "Gold", "Silver", "Bronze", "Events"], _mrows, [100, 32, 36, 40, W - 208]) if _mrows else Paragraph("No official placements yet.", base))
     story.append(Paragraph("New qualifying times (beat the standard today for the first time)", h2))
-    qrows = [("Regional", w, e, t, s) for (w, e, t, s) in reg] + [("County", w, e, t, s) for (w, e, t, s) in cou]
-    story.append(table(["Standard", "Swimmer", "Event", "Time", "Target"], qrows, [60, 130, 150, 90, W - 430]) if qrows else Paragraph("None yet." if has_t else "No target times loaded for this room.", base))
+    _conv = room_pool_length() == "25" and any(x[4] for x in reg)
+    if _conv:
+        qrows = [("Regional", w, e, t, c, s) for (w, e, t, s, c) in reg] + [("County", w, e, t, "", s) for (w, e, t, s, c) in cou]
+        story.append(table(["Standard", "Swimmer", "Event", "Time (25m)", "In 50m", "Target"], qrows, [58, 110, 110, 70, 62, W - 410]))
+        story.append(Paragraph("Regional times are 50m. Swims in a 25m pool are converted to 50m with the Swim England equivalent-time algorithm before they are compared.", small))
+    else:
+        qrows = [("Regional", w, e, t, s) for (w, e, t, s, c) in reg] + [("County", w, e, t, s) for (w, e, t, s, c) in cou]
+        story.append(table(["Standard", "Swimmer", "Event", "Time", "Target"], qrows, [60, 130, 150, 90, W - 430]) if qrows else Paragraph("None yet." if has_t else "No target times loaded for this room.", base))
     story.append(Paragraph("Disqualified and withdrawn", h2))
-    orows = [("DQ" if is_dq[i] else "Withdrawn / DNS", nm(r["Swimmer"]), extract_standard_event(r["Event"]) or r["Event"], f"Heat {r['Heat']} Lane {r['Lane']}") for i, r in d.iterrows() if is_dq[i] or is_out[i]]
-    story.append(table(["Result", "Swimmer", "Event", "Where"], orows, [80, 150, 175, W - 405], RED) if orows else Paragraph("None.", base))
+    # one line per swimmer: what they were DQ'd or withdrawn from
+    _ow = {}
+    for i, r in d.iterrows():
+        if is_dq[i] or is_out[i]:
+            e = _ow.setdefault(str(r["Swimmer"]).strip().lower(), {"name": nm(r["Swimmer"]), "dq": [], "wd": []})
+            e["dq" if is_dq[i] else "wd"].append(extract_standard_event(r["Event"]) or r["Event"])
+    orows = [(e["name"], ", ".join(e["dq"]), ", ".join(e["wd"])) for e in sorted(_ow.values(), key=lambda e: e["name"].lower())]
+    story.append(table(["Swimmer", "Disqualified", "Withdrawn / DNS"], orows, [100, (W - 100) / 2, (W - 100) / 2], RED) if orows else Paragraph("None.", base))
 
-    # every swim
+    # every swim: one block per swimmer, the name once as the heading
     story.append(Paragraph("Every swim", h2))
-    d["_n"] = d["Swimmer"].str.lower(); d["_e"] = d["Event"].map(get_event_num)
-    rows = []
-    for i, r in d.sort_values(["_n", "_e"]).iterrows():
-        a, e = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
-        shown = "DQ" if is_dq[i] else ("DNS/WD" if is_out[i] else r["Achieved Time"])
-        diff = f"{'-' if a < e else '+'}{abs(a - e):.2f}" if (is_done[i] and a is not None and e) else ""
-        rows.append((nm(r["Swimmer"]), f"{get_event_num(r['Event']) if get_event_num(r['Event']) != 9999 else ''} {extract_standard_event(r['Event']) or r['Event']}".strip(), r["Entry Time"], shown, diff, "" if is_dq[i] else re.sub(r"^[^0-9]+", "", r["Placement"].strip())))
-    story.append(table(["Swimmer", "Event", "Entry", "Time", "+/- s", "Place"], rows, [120, 150, 60, 65, 55, W - 450]))
+    story.append(Paragraph("+/- is against the entry time (green = faster, red = slower). Withdrawn swims are listed in grey under each swimmer.", small))
+    story.append(Spacer(1, 4))
+    cell_r = ParagraphStyle("cr", parent=cell, alignment=2)
+    cell_w = ParagraphStyle("cw", parent=cell, textColor=SLATE, fontSize=7.5)
+    d["_n"] = d["Swimmer"].str.strip().str.lower(); d["_e"] = d["Event"].map(get_event_num)
+    _bw = [W - 250, 65, 70, 55, 60]
+    for _key, grp in d.sort_values(["_n", "_e"]).groupby("_n", sort=True):
+        _who = nm(grp.iloc[0]["Swimmer"])
+        data = [[Paragraph(f'<font color="white"><b>{T(_who)}</b></font>', cell)] + [Paragraph(f'<font color="white" size="7">{h}</font>', cell_r) for h in ("Entry", "Time", "+/- s", "Place")]]
+        wd = []
+        for i, r in grp.iterrows():
+            _en = get_event_num(r["Event"])
+            _evt = f"{'' if _en == 9999 else str(_en) + ' '}{extract_standard_event(r['Event']) or r['Event']}".strip()
+            if is_out[i] and not is_dq[i]: wd.append(_evt); continue
+            a, e = time_to_seconds(r["Achieved Time"]), time_to_seconds(r["Entry Time"])
+            diff = ""
+            if is_done[i] and a is not None and e:
+                _c = "#16a34a" if a < e else "#dc2626"
+                diff = f'<font color="{_c}">{"-" if a < e else "+"}{abs(a - e):.2f}</font>'
+            place = "" if is_dq[i] else re.sub(r"^[^0-9]+", "", r["Placement"].strip())
+            data.append([Paragraph(T(_evt), cell), Paragraph(T(r["Entry Time"]), cell_r), Paragraph("DQ" if is_dq[i] else T(r["Achieved Time"]), cell_r), Paragraph(diff, cell_r), Paragraph(T(place), cell_r)])
+        if wd: data.append([Paragraph("Withdrawn / DNS: " + T(", ".join(wd)), cell_w), "", "", "", ""])
+        t = Table(data, colWidths=_bw, hAlign="LEFT")
+        sty = [("BACKGROUND", (0, 0), (-1, 0), NAVY), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT]), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+               ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LINEBELOW", (0, -1), (-1, -1), 0.5, colors.HexColor("#e2e8f0"))]
+        if wd: sty.append(("SPAN", (0, len(data) - 1), (-1, len(data) - 1)))
+        t.setStyle(TableStyle(sty))
+        story += [KeepTogether([t]), Spacer(1, 5)]
 
     def footer(canvas, doc):
         canvas.saveState(); canvas.setFont("Helvetica", 7.5); canvas.setFillColor(SLATE)
