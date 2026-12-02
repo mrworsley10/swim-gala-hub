@@ -675,6 +675,54 @@ def county_cutoff_year():
         st.session_state["_cut_val"], st.session_state["_cut_key"] = val, pin
     return st.session_state.get("_cut_val") or default_cutoff_year()
 
+# Regional times are LONG course (50m) and Regionals accept 25m times converted to 50m. A room swum in a 25m pool therefore has its swim
+# times converted before they are compared with the Regional time (County is left as it is). Room setting "Pool length"; no setting = 50m
+# (no conversion, as before). Conversion = Swim England / British Swimming Equivalent Time Algorithm: T50 = (T25 + sqrt(T25^2 + 4NF)) / 2,
+# N = 2 (distance/100)^2, F = turn factor per event, rounded to 0.1s.
+_TURN_FACTORS = {("free", 50): 42.245, ("free", 100): 42.245, ("free", 200): 43.786, ("free", 400): 44.233, ("free", 800): 45.525, ("free", 1500): 46.221,
+                 ("breast", 50): 63.616, ("breast", 100): 63.616, ("breast", 200): 66.598,
+                 ("fly", 50): 38.269, ("fly", 100): 38.269, ("fly", 200): 39.76,
+                 ("back", 50): 40.5, ("back", 100): 40.5, ("back", 200): 41.98,
+                 ("im", 200): 49.7, ("im", 400): 55.366}
+
+def room_pool_saved():
+    """'25' / '50' if the room has one on record, else None (read once per room). Order: the Pool length setting (room_settings.pool_length),
+    then the pool length chosen when the Gala Summary was built for this room."""
+    pin = st.session_state.get("room_pin")
+    if st.session_state.get("_pool_key") != pin:
+        val = None
+        if pin:
+            try:
+                res = supabase.table("room_settings").select("pool_length").eq("room_pin", str(pin)).execute()
+                if res.data and str(res.data[0].get("pool_length") or "") in ("25", "50"): val = str(res.data[0]["pool_length"])
+            except Exception: pass
+            if val is None:
+                try:
+                    _gsum = load_gala_summary(pin)
+                    if _gsum and str(_gsum[2]) in ("25m", "50m"): val = str(_gsum[2])[:2]
+                except Exception: pass
+        st.session_state["_pool_val"], st.session_state["_pool_key"] = val, pin
+    return st.session_state.get("_pool_val")
+
+def room_pool_length():
+    """'25' or '50' for the connected room. Nothing on record = '50' (no conversion, as before)."""
+    return room_pool_saved() or "50"
+
+def sc_to_lc(sec, event_str):
+    """25m time (seconds) -> 50m equivalent for an event like '100m Free' or a full event name. None if there is no factor (e.g. 100m IM)."""
+    std = extract_standard_event(event_str) or ""
+    m = re.match(r"(\d+)m\s+([A-Za-z]+)", std)
+    f = _TURN_FACTORS.get((m.group(2).lower(), int(m.group(1)))) if m else None
+    if sec is None or not f: return None
+    n = 2 * (int(m.group(1)) / 100) ** 2
+    return round((sec + (sec * sec + 4 * n * f) ** 0.5) / 2, 1)
+
+def reg_basis(sec, row):
+    """The time to compare with a REGIONAL time: converted to 50m when the room is a 25m gala (unchanged if it cannot be converted)."""
+    if sec is None or room_pool_length() != "25": return sec
+    conv = sc_to_lc(sec, row.get("Event", "") if hasattr(row, "get") else row)
+    return conv if conv is not None else sec
+
 def target_age(row):
     """Age used to look up County/Regional times: the age the swimmer will be on 31 Dec of the cut-off year (cut-off year minus birth year,
     the birth year being read from the accepted-entries report). Without a birth year: their age on the day."""
@@ -2011,14 +2059,14 @@ def get_target_analysis(row, target_df, has_targets, multiline=True):
         v = calculate_variance(ach_sec, ent_sec)
         if v and v != "N/A": res.append(f"PB: {v}")
         if has_targets:
-            v_c, v_r = calculate_variance(ach_sec, c_sec), calculate_variance(ach_sec, r_sec)
+            v_c, v_r = calculate_variance(ach_sec, c_sec), calculate_variance(reg_basis(ach_sec, row), r_sec)
             if v_c and v_c != "N/A": res.append(f"County: {v_c}")
             if v_r and v_r != "N/A": res.append(f"Region: {v_r}")
         return separator.join(res) if res else "Logged"
     else:
         if has_targets:
             res = []
-            v_c, v_r = calculate_variance(ent_sec, c_sec), calculate_variance(ent_sec, r_sec)
+            v_c, v_r = calculate_variance(ent_sec, c_sec), calculate_variance(reg_basis(ent_sec, row), r_sec)
             if v_c and v_c != "N/A": res.append(f"County: {v_c}")
             if v_r and v_r != "N/A": res.append(f"Region: {v_r}")
             return separator.join(res) if res else "No Targets"
@@ -2071,7 +2119,7 @@ def target_parts(row, target_df, has_targets):
     suspect = bool(logged and time_check(row.get('Achieved Time'), row.get('Entry Time')))
     if suspect: v_entry = f"⚠️ {v_entry}".strip()
     v_c = clean(calculate_variance(base, c_sec)) if has_targets else ""
-    v_r = clean(calculate_variance(base, r_sec)) if has_targets else ""
+    v_r = clean(calculate_variance(reg_basis(base, row), r_sec)) if has_targets else ""
     return v_entry, v_c, v_r, suspect
 
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
@@ -2750,6 +2798,18 @@ Tap **Download example file** to get a ready-made template to fill in, then uplo
                 st.rerun()
             except Exception as _e:
                 st.error(f"Not saved: {_e}. The room_settings table may be missing in Supabase.")
+        st.markdown("#### 🏊 Pool length")
+        st.caption("Regional times are 50m (long course) and accept 25m times converted to 50m. For a 25m gala, pick 25m: swims are converted to 50m before they are compared with Regional times (County is not changed).")
+        _pl_cur = room_pool_length()   # saved setting, else the pool length chosen for the Gala Summary, else 50m
+        _pl_new = st.radio("This gala was swum in a", ["25m pool", "50m pool"], index=0 if _pl_cur == "25" else 1, horizontal=True, key="pool_len_pick")
+        _pl_val = "25" if _pl_new.startswith("25") else "50"
+        if _pl_val != _pl_cur and st.button("✅ Save pool length", key="pool_len_save", type="primary", use_container_width=True):
+            try:
+                supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "pool_length": _pl_val}).execute()
+                st.session_state["_pool_val"], st.session_state["_pool_key"] = _pl_val, st.session_state["room_pin"]
+                st.rerun()
+            except Exception as _e:
+                st.error(f"Not saved: {_e}. The room_settings table may need the pool_length column (see the SQL in the notes).")
         if _ca_room is not None and not _ca_room.empty:
             _ca_has = int((_ca_room["Birth Year"].astype(str).str.strip().replace({"nan": "", "None": ""}) != "").sum()) if "Birth Year" in _ca_room.columns else 0
             if _ca_has < len(_ca_room):
@@ -3080,8 +3140,9 @@ def build_gala_report(df, target_df, meet="", full_names=False):
             if not m.empty:
                 c_sec, r_sec = time_to_seconds(m.iloc[0].get("County_Time", "")), time_to_seconds(m.iloc[0].get("Regional_Time", ""))
                 if c_sec and ach <= c_sec: n_cou += 1
-                if r_sec and ach <= r_sec: n_reg += 1
-                if r_sec and ach <= r_sec and ent and ent > r_sec: reg.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("Regional_Time", "")))
+                _ach_r, _ent_r = reg_basis(ach, r), reg_basis(ent, r)
+                if r_sec and _ach_r <= r_sec: n_reg += 1
+                if r_sec and _ach_r <= r_sec and _ent_r and _ent_r > r_sec: reg.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("Regional_Time", "")))
                 elif c_sec and ach <= c_sec and ent and ent > c_sec: cou.append((nm(r["Swimmer"]), evt, r["Achieved Time"], m.iloc[0].get("County_Time", "")))
     faster.sort(key=lambda x: -x[0])
     total, n_done, n_dq, n_out = len(d), int(is_done.sum()), int(is_dq.sum()), int(is_out.sum())
@@ -3548,7 +3609,7 @@ def render_heat_view(all_races, current_race):
                 _a, _e = time_to_seconds(saved), time_to_seconds(r.get("Entry Time"))
                 _c, _g = target_seconds(r, tdf)
                 if _a is not None:
-                    if _g and _a <= _g: badge += " · Regional!"
+                    if _g and reg_basis(_a, r) <= _g: badge += " · Regional!"
                     elif _c and _a <= _c: badge += " · County!"
                     elif _e and _a < _e: badge += " · PB!"
                     if _e and _a >= _e: card_bg, status_col = "var(--card-amber)", "var(--amber)"
@@ -3774,7 +3835,7 @@ if page_selection == VIEW_LOGGER:
                 _ach_s, _ent_s = time_to_seconds(current_race.get("Achieved Time")), time_to_seconds(current_race.get("Entry Time"))
                 _cty_s, _reg_s = target_seconds(current_race, st.session_state["target_df"])
                 if _ach_s is not None:
-                    if _reg_s and _ach_s <= _reg_s: badge += " · Regional!"
+                    if _reg_s and reg_basis(_ach_s, current_race) <= _reg_s: badge += " · Regional!"
                     elif _cty_s and _ach_s <= _cty_s: badge += " · County!"
                     elif _ent_s and _ach_s < _ent_s: badge += " · PB!"
                     # Colour follows the PB only: on the entry time or slower is amber, even if a County/Regional time was hit
@@ -4106,7 +4167,7 @@ elif page_selection == VIEW_SUMMARY:
                         event_name = extract_standard_event(r.get("Event", "")) or r.get("Event", "")
                         
                         got_county = bool(c_sec and ach_sec <= c_sec)
-                        got_regional = bool(r_sec and ach_sec <= r_sec)
+                        got_regional = bool(r_sec and reg_basis(ach_sec, r) <= r_sec)
                         if got_county:
                             county_achieved += 1
                             county_list.append((swimmer_name, r.get("Event", ""), r.get("Achieved Time"), match.iloc[0].get("County_Time", "")))
@@ -4115,7 +4176,7 @@ elif page_selection == VIEW_SUMMARY:
                             regional_list.append((swimmer_name, r.get("Event", ""), r.get("Achieved Time"), match.iloc[0].get("Regional_Time", "")))
                         # "Brand new" = they beat the standard today for the first time (entry time was slower).
                         # One line per swim: a regional time is also a county time, so only the higher one is listed.
-                        if got_regional and ent_sec and ent_sec > r_sec:
+                        if got_regional and ent_sec and reg_basis(ent_sec, r) > r_sec:
                             new_regional.append(f"**{swimmer_name}** — {event_name} *(New Regional Time!)*")
                         elif got_county and ent_sec and ent_sec > c_sec:
                             new_county.append(f"**{swimmer_name}** — {event_name} *(New County Time!)*")
@@ -4389,7 +4450,8 @@ elif page_selection == VIEW_GALA:
             _gs_url = st.text_input("Results link", value=_g_url, key="gs_url", placeholder="https://...")
     else:
         _gs_url = st.text_input("Results link", value="", key="gs_url", placeholder="https://...  (the same Sportsystems link; no room is open, so it is needed here)")
-    _gs_course = st.radio("Pool length (required)", ["25m", "50m"], index=None, horizontal=True, key="gs_course")
+    _gs_known = room_pool_saved() if st.session_state.get("room_pin") else None   # pre-select when this room already has a pool length
+    _gs_course = st.radio("Pool length (required)", ["25m", "50m"], index=None if _gs_known is None else (0 if _gs_known == "25" else 1), horizontal=True, key="gs_course")
     _gs_host = st.text_input("Host club (left out of the visiting club award)", value=st.session_state.get("room_club") or "", key="gs_host", placeholder="e.g. Warrington W")
     if st.button("Build gala summary", key="gs_build", use_container_width=True, type="primary"):
         if not _gs_url.strip(): st.warning("Paste the results link first.")
@@ -4403,6 +4465,7 @@ elif page_selection == VIEW_GALA:
                     if st.session_state.get("room_pin") and len(_gs_rows):
                         _built["note"] = "Saved to this room, so it shows on any device." if save_gala_summary(st.session_state["room_pin"], _gs_rows, _gs_host, _gs_course) else "Could not save to the room (the database column has not been added yet), so it is only on this device."
                     st.session_state["_gala_sum"] = _built
+                    st.session_state.pop("_pool_key", None)   # re-read the room's pool length (it may now come from this summary)
                 except Exception as _ge:
                     st.session_state.pop("_gala_sum", None)
                     st.error(f"Couldn't read that link: {_ge}")
