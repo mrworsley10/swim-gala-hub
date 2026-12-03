@@ -2787,29 +2787,31 @@ Tap **Download example file** to get a ready-made template to fill in, then uplo
     _ca_room = st.session_state.get("gala_df")
     with _load_box:
         st.markdown("---")
-        st.markdown("#### 🎂 County age")
-        st.caption("County and Regional times use the age each swimmer will be on 31 December of this year. Change it and every swimmer updates straight away.")
-        _ca_cur_year = county_cutoff_year()
-        _ca_year = st.number_input("Age on 31 Dec of", min_value=2020, max_value=2050, value=int(_ca_cur_year), step=1, key="ca_year")
-        if int(_ca_year) != int(_ca_cur_year) and st.button("✅ Save year", key="ca_year_save", type="primary", use_container_width=True):
-            try:
-                supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "county_cutoff_year": int(_ca_year)}).execute()
-                st.session_state["_cut_val"], st.session_state["_cut_key"] = int(_ca_year), st.session_state["room_pin"]
-                st.rerun()
-            except Exception as _e:
-                st.error(f"Not saved: {_e}. The room_settings table may be missing in Supabase.")
-        st.markdown("#### 🏊 Pool length")
-        st.caption("Regional times are 50m (long course) and accept 25m times converted to 50m. For a 25m gala, pick 25m: swims are converted to 50m before they are compared with Regional times (County is not changed).")
-        _pl_cur = room_pool_length()   # saved setting, else the pool length chosen for the Gala Summary, else 50m
-        _pl_new = st.radio("This gala was swum in a", ["25m pool", "50m pool"], index=0 if _pl_cur == "25" else 1, horizontal=True, key="pool_len_pick")
-        _pl_val = "25" if _pl_new.startswith("25") else "50"
-        if _pl_val != _pl_cur and st.button("✅ Save pool length", key="pool_len_save", type="primary", use_container_width=True):
-            try:
-                supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "pool_length": _pl_val}).execute()
-                st.session_state["_pool_val"], st.session_state["_pool_key"] = _pl_val, st.session_state["room_pin"]
-                st.rerun()
-            except Exception as _e:
-                st.error(f"Not saved: {_e}. The room_settings table may need the pool_length column (see the SQL in the notes).")
+        # County age + Pool length live in a closed box once the room has them (open when no pool length is on record yet)
+        with st.expander(f"⚙️ County age {int(county_cutoff_year())} · {room_pool_length()}m pool", expanded=room_pool_saved() is None):
+            st.markdown("#### 🎂 County age")
+            st.caption("County and Regional times use the age each swimmer will be on 31 December of this year. Change it and every swimmer updates straight away.")
+            _ca_cur_year = county_cutoff_year()
+            _ca_year = st.number_input("Age on 31 Dec of", min_value=2020, max_value=2050, value=int(_ca_cur_year), step=1, key="ca_year")
+            if int(_ca_year) != int(_ca_cur_year) and st.button("✅ Save year", key="ca_year_save", type="primary", use_container_width=True):
+                try:
+                    supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "county_cutoff_year": int(_ca_year)}).execute()
+                    st.session_state["_cut_val"], st.session_state["_cut_key"] = int(_ca_year), st.session_state["room_pin"]
+                    st.rerun()
+                except Exception as _e:
+                    st.error(f"Not saved: {_e}. The room_settings table may be missing in Supabase.")
+            st.markdown("#### 🏊 Pool length")
+            st.caption("Regional times are 50m (long course) and accept 25m times converted to 50m. For a 25m gala, pick 25m: swims are converted to 50m before they are compared with Regional times (County is not changed).")
+            _pl_cur = room_pool_length()   # saved setting, else the pool length chosen for the Gala Summary, else 50m
+            _pl_new = st.radio("This gala was swum in a", ["25m pool", "50m pool"], index=0 if _pl_cur == "25" else 1, horizontal=True, key="pool_len_pick")
+            _pl_val = "25" if _pl_new.startswith("25") else "50"
+            if _pl_val != _pl_cur and st.button("✅ Save pool length", key="pool_len_save", type="primary", use_container_width=True):
+                try:
+                    supabase.table("room_settings").upsert({"room_pin": str(st.session_state["room_pin"]), "pool_length": _pl_val}).execute()
+                    st.session_state["_pool_val"], st.session_state["_pool_key"] = _pl_val, st.session_state["room_pin"]
+                    st.rerun()
+                except Exception as _e:
+                    st.error(f"Not saved: {_e}. The room_settings table may need the pool_length column (see the SQL in the notes).")
         if _ca_room is not None and not _ca_room.empty:
             _ca_has = int((_ca_room["Birth Year"].astype(str).str.strip().replace({"nan": "", "None": ""}) != "").sum()) if "Birth Year" in _ca_room.columns else 0
             if _ca_has < len(_ca_room):
