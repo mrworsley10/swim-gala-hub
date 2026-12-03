@@ -2757,10 +2757,13 @@ else:
 if st.session_state.get("room_pin"):
     with _load_box:
         st.markdown("---")
-        st.markdown("#### 🎯 Room Target Times")
-        if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
-        else: st.info("No targets loaded.")
-        help_popover("""Targets are the county / regional qualifying times. With them loaded, the app can flag swimmers who beat a qualifying time.
+        # Closed once targets are loaded; open when the room has none
+        _tg_n = len(st.session_state["target_df"])
+        with st.expander(f"🎯 Room Target Times · {_tg_n} active" if _tg_n else "🎯 Room Target Times · none loaded", expanded=_tg_n == 0):
+            st.markdown("#### 🎯 Room Target Times")
+            if not st.session_state["target_df"].empty: st.success(f"{len(st.session_state['target_df'])} Targets active.")
+            else: st.info("No targets loaded.")
+            help_popover("""Targets are the county / regional qualifying times. With them loaded, the app can flag swimmers who beat a qualifying time.
 
 Upload a **CSV file** (made in Excel or Google Sheets, saved as CSV) with these five columns, one row per age and event:
 
@@ -2771,18 +2774,18 @@ Upload a **CSV file** (made in Excel or Google Sheets, saved as CSV) with these 
 - **Regional_Time**: e.g. 1:01.50 (leave blank if there isn't one)
 
 Tap **Download example file** to get a ready-made template to fill in, then upload it and tap **Link Targets**. Uploading again replaces the old targets.""")
-        st.download_button("⬇️ Download example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="dl_targets_example", use_container_width=True)
-        target_file = st.file_uploader("Upload Targets (CSV)", type=["csv"])
-        if target_file and st.button("Link Targets"):
-            with st.spinner("Uploading..."):
-                try:
-                    upload_df = pd.read_csv(target_file)
-                    records = [{"room_pin": st.session_state["room_pin"], "gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in upload_df.iterrows()]
-                    supabase.table("target_times").delete().eq("room_pin", st.session_state["room_pin"]).execute()
-                    for i in range(0, len(records), 100): supabase.table("target_times").insert(records[i:i+100]).execute()
-                    st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
-                    st.rerun()
-                except Exception as e: st.error(f"Upload failed: {e}")
+            st.download_button("⬇️ Download example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="dl_targets_example", use_container_width=True)
+            target_file = st.file_uploader("Upload Targets (CSV)", type=["csv"])
+            if target_file and st.button("Link Targets"):
+                with st.spinner("Uploading..."):
+                    try:
+                        upload_df = pd.read_csv(target_file)
+                        records = [{"room_pin": st.session_state["room_pin"], "gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in upload_df.iterrows()]
+                        supabase.table("target_times").delete().eq("room_pin", st.session_state["room_pin"]).execute()
+                        for i in range(0, len(records), 100): supabase.table("target_times").insert(records[i:i+100]).execute()
+                        st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+                        st.rerun()
+                    except Exception as e: st.error(f"Upload failed: {e}")
 
     _ca_room = st.session_state.get("gala_df")
     with _load_box:
