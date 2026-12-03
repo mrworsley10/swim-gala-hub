@@ -1736,14 +1736,17 @@ if _upd_mode:
 _METHODS = ["Upload PDF", "Web Link (URL)", "Paste Text"]
 if st.session_state.get("load_method") not in _METHODS: st.session_state["load_method"] = "Upload PDF"
 if st.session_state.get("room_pin"):
-    _load_box.markdown("**Heat info and start lists**")
-    input_method = _load_box.radio("Where are they?", _METHODS, key="load_method")
+    # connected room: the load controls sit in their own box, closed once the heat info is in and open while the room has none
+    _heat_in = not room_is_prestart(st.session_state.get("gala_df"))
+    _in_box = _load_box.expander("📋 Heat info & start lists · " + ("loaded" if _heat_in else "not loaded yet"), expanded=not _heat_in)
+    input_method = _in_box.radio("Where are they?", _METHODS, key="load_method")
 else:
+    _in_box = _load_box
     # no room yet: the acceptance sheet is always a PDF, so that is all that shows; the other ways to load are one tap away
     with _load_box.expander("No acceptance sheet? Use a link or pasted text", expanded=st.session_state.get("load_method") != "Upload PDF"):
         input_method = st.radio("Input Method", _METHODS, key="load_method")
 if st.session_state.get("room_pin") and not room_is_prestart(st.session_state.get("gala_df")):
-    _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
+    _in_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
 # --- ROBUST FETCH FUNCTION ---
 def fetch_url_content(url):
@@ -2552,13 +2555,13 @@ def finish_import(entries):
         new_df = new_df[_keep].reset_index(drop=True)
         st.session_state["_upd_unmatched"] = _all_n - len(new_df)
         if new_df.empty:
-            _load_box.warning(f"⚠️ None of the {_all_n} swimmers read match a swimmer in this room, so nothing was changed. Check it is the right gala." if _all_n else "⚠️ No swimmers were read from this link or file.")
+            _in_box.warning(f"⚠️ None of the {_all_n} swimmers read match a swimmer in this room, so nothing was changed. Check it is the right gala." if _all_n else "⚠️ No swimmers were read from this link or file.")
             return
         st.session_state["pending_add"] = new_df
         st.session_state["_pending_club"] = ""
     elif st.session_state.get("room_pin") and st.session_state.get("add_mode"):
         if not (club_filter or "").strip():
-            _load_box.warning("Type your Club Keyword (e.g. Warrington) above first. Without it every swimmer from every club would be added to your room. Nothing was added.")
+            _in_box.warning("Type your Club Keyword (e.g. Warrington) above first. Without it every swimmer from every club would be added to your room. Nothing was added.")
             return
         st.session_state["pending_add"] = new_df
         st.session_state["_pending_club"] = club_filter.strip()
@@ -2587,12 +2590,12 @@ def import_or_offer_clubs(entries):
 
 parsed_entries = []
 if input_method == "Web Link (URL)":
-    url_input = _load_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
-    if url_input and _load_box.button("Process URL"):
+    url_input = _in_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
+    if url_input and _in_box.button("Process URL"):
         st.session_state["last_url"] = url_input
         st.session_state["_acc_club"] = None
         st.session_state.pop("_club_entries", None)
-        with _load_box, st.spinner("⏳ Reading the link, one moment... your clubs will appear below."):
+        with _in_box, st.spinner("⏳ Reading the link, one moment... your clubs will appear below."):
             try:
                 visited = set([url_input])
                 pages = [url_input]
@@ -2624,11 +2627,11 @@ if input_method == "Web Link (URL)":
                 if parsed_entries:
                     import_or_offer_clubs(parsed_entries)
                 else:
-                    _load_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
-            except Exception as e: _load_box.error(f"Error: {e}")
+                    _in_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
+            except Exception as e: _in_box.error(f"Error: {e}")
 
 elif input_method == "Upload PDF":
-    up = _load_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True, key="pdf_up")
+    up = _in_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True, key="pdf_up")
     # A single accepted-entries PDF (every club's entries): offer a drop-down of the clubs in it, so no keyword has to be typed
     _acc = None
     if up and len(up) == 1:
@@ -2637,7 +2640,7 @@ elif input_method == "Upload PDF":
         if st.session_state.get("_acc_key") != _k0:
             st.session_state["_acc_key"], st.session_state["_acc_clubs"], st.session_state["_acc_lines"] = _k0, None, None
             try:
-                with _load_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
+                with _in_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
                     _f0.seek(0)
                     with pdfplumber.open(_f0) as _pdf0: _ln0 = pdf_to_lines(_pdf0)
                     _f0.seek(0)
@@ -2652,9 +2655,9 @@ elif input_method == "Upload PDF":
         _labels = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _acc.items()}
         _kwl = (club_filter or "").strip().lower()
         _idx = next((i for i, c in enumerate(_labels.values()) if c.lower() == _kwl), None) if _kwl else None
-        _load_box.caption("This is the accepted-entries list for every club. Pick your club below.")
-        _pick = _load_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
-        if _load_box.button("Load this club", disabled=_pick is None, key="acc_load"):
+        _in_box.caption("This is the accepted-entries list for every club. Pick your club below.")
+        _pick = _in_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
+        if _in_box.button("Load this club", disabled=_pick is None, key="acc_load"):
             _chosen = _labels[_pick]
             _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
             if _acc_entries:
@@ -2663,9 +2666,9 @@ elif input_method == "Upload PDF":
                 if _t and not st.session_state.get("room_pin") and not str(st.session_state.get("meet_kw", "") or "").strip(): st.session_state["meet_name"] = _t
                 finish_import(_acc_entries)
             else:
-                _load_box.warning("⚠️ Nothing was found for that club.")
-    if up and not _acc and _load_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
-        with _load_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
+                _in_box.warning("⚠️ Nothing was found for that club.")
+    if up and not _acc and _in_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
+        with _in_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
             st.session_state["_acc_club"] = None
             st.session_state.pop("_club_entries", None)
             empty_files = []
@@ -2685,13 +2688,13 @@ elif input_method == "Upload PDF":
                 import_or_offer_clubs(parsed_entries)
             else:
                 if st.session_state.pop("_acc_need_club", False):
-                    _load_box.warning("⚠️ This is an accepted-entries list covering many clubs. Type your Club Keyword first, exactly as your club is written in the list (e.g. Warrington W), then press the button again.")
+                    _in_box.warning("⚠️ This is an accepted-entries list covering many clubs. Type your Club Keyword first, exactly as your club is written in the list (e.g. Warrington W), then press the button again.")
                 else:
-                    _load_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
+                    _in_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
 
 elif input_method == "Paste Text":
-    txt = _load_box.text_area("Paste Text", height=200)
-    if txt and _load_box.button("Process Text"):
+    txt = _in_box.text_area("Paste Text", height=200)
+    if txt and _in_box.button("Process Text"):
         with st.spinner("Processing..."):
             st.session_state["_acc_club"] = None
             parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
@@ -2699,14 +2702,14 @@ elif input_method == "Paste Text":
             if parsed_entries: 
                 finish_import(parsed_entries)
             else:
-                _load_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
+                _in_box.warning("⚠️ Could not detect swimmers in the pasted text. Ensure the text includes standard Event, Heat, and Lane information.")
 
 if _upd_view: _render_update_panel()
 if _acc_view: _render_acc_panel()
 
 _ce = st.session_state.get("_club_entries")
 if _ce:
-    with _load_box:
+    with _in_box:
         st.markdown("---")
         st.markdown("#### Which club are you?")
         _cc = st.session_state.get("_club_counts") or {}
