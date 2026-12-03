@@ -1537,7 +1537,7 @@ st.sidebar.divider()
 # order they are created, so these empty slots reserve the places for expanders whose content is filled in further down the script.
 _pre_slot = st.sidebar.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
-_load_box = st.sidebar.expander("📄 Load acceptance sheet" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📋 Heat info, start lists & settings", expanded=not st.session_state.get("room_pin"))
+_load_box = st.sidebar.expander("📋 Heat info, start lists & settings" if st.session_state.get("room_pin") else "📄 Load acceptance sheet", expanded=not st.session_state.get("room_pin"))
 _gen_slot = st.sidebar.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
