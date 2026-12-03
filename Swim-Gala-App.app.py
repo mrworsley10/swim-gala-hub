@@ -1366,19 +1366,19 @@ GUIDE_TABS = [
 
 **Before the gala: the accepted-entries list**
 
-1. Open **Load acceptance list / start lists** (left menu), choose **Upload PDF** and add the accepted-entries PDF the chairman sends.
+1. Open **Load acceptance sheet** (left menu) and upload the accepted-entries PDF the chairman sends.
 2. Pick your club from the list and tap **Load this club**.
 3. Check the totals in the *Check import* box, then tap **Generate New PIN & Upload Gala**. This makes your room.
 4. Open **Roll Call**. Tap a swimmer to mark them **Withdrawn**. **Tell the officials** lists the withdrawals to pass on.
 
 **When the start lists are published**
 
-1. Open **Load acceptance list / start lists** while connected to your room. **Update this room with the start lists** is already ticked.
+1. Open **Heat info, start lists & settings** while connected to your room. Upload the start-list PDF (or use a link or pasted text); it is added to your room, which keeps your PIN and attendance.
 2. Paste the **Sportsystems link** or upload the PDFs, then tap **Process**.
 3. Check the summary, then tap **Update room**. Heats and lanes are added. Your PIN, links and attendance marks stay as they are. Withdrawn swimmers stay on the Tell the officials list.
 4. The Logger, Overview and Swimmer Race Info appear in the menu. Optional: open **Room Target Times** to add county / regional qualifying times.
 
-**No acceptance list?** Open **Load Data Source**, paste the link or upload the PDFs, pick your club from the list, then tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
+**No acceptance sheet?** Open **Load acceptance sheet**, then **No acceptance sheet? Use a link or pasted text**, paste the link or upload the PDFs, pick your club from the list, then tap **Generate New PIN & Upload Gala**, then send each person their link from **Role links**.
 """),
     ("🚩 Team manager", """**On the day**
 
@@ -1537,7 +1537,7 @@ st.sidebar.divider()
 # order they are created, so these empty slots reserve the places for expanders whose content is filled in further down the script.
 _pre_slot = st.sidebar.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
-_load_box = st.sidebar.expander("📥 Load acceptance list / start lists" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📥 Load Data Source", expanded=not st.session_state.get("room_pin"))
+_load_box = st.sidebar.expander("📄 Load acceptance sheet" if (_pre_nav or _gd_nav is None or _gd_nav.empty) else "📋 Heat info, start lists & settings", expanded=not st.session_state.get("room_pin"))
 _gen_slot = st.sidebar.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
@@ -1728,15 +1728,21 @@ if st.session_state.get("room_pin") and not (club_filter or "").strip() and st.s
     club_filter = st.session_state["room_club"]
     pass
 # Updating a room that only has accepted entries: the swimmers are matched by name against the room, so the club does not have to be spelled the same in the start lists
+if st.session_state.get("room_pin") and room_is_prestart(st.session_state.get("gala_df")): st.session_state["add_mode"] = True   # accepted entries only: start lists always update this room
 _upd_mode = bool(st.session_state.get("room_pin") and st.session_state.get("add_mode") and room_is_prestart(st.session_state.get("gala_df")))
 if _upd_mode:
     club_filter = ""
     pass
-input_method = _load_box.radio("Input Method", ["Web Link (URL)", "Upload PDF", "Paste Text"], key="load_method")
-if st.session_state.get("room_pin") and room_is_prestart(st.session_state.get("gala_df")):
-    if "add_mode" not in st.session_state: st.session_state["add_mode"] = True
-    _load_box.checkbox("🔄 Update this room with the start lists (keeps your PIN and attendance)", key="add_mode", help="Tick this to add heats and lanes from the start lists to this room. You see a summary first and nothing changes until you confirm.")
-elif st.session_state.get("room_pin"):
+_METHODS = ["Upload PDF", "Web Link (URL)", "Paste Text"]
+if st.session_state.get("load_method") not in _METHODS: st.session_state["load_method"] = "Upload PDF"
+if st.session_state.get("room_pin"):
+    _load_box.markdown("**Heat info and start lists**")
+    input_method = _load_box.radio("Where are they?", _METHODS, key="load_method")
+else:
+    # no room yet: the acceptance sheet is always a PDF, so that is all that shows; the other ways to load are one tap away
+    with _load_box.expander("No acceptance sheet? Use a link or pasted text", expanded=st.session_state.get("load_method") != "Upload PDF"):
+        input_method = st.radio("Input Method", _METHODS, key="load_method")
+if st.session_state.get("room_pin") and not room_is_prestart(st.session_state.get("gala_df")):
     _load_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
 # --- ROBUST FETCH FUNCTION ---
