@@ -179,10 +179,9 @@ _CSS = """
     [data-testid="stSidebar"] hr { margin: 0.4rem 0 !important; }
     [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
     [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { padding: 0.3rem 0 0.2rem 0 !important; }
-    /* Menu rows: a proper 48px tap target, the whole row selects, and the chosen view is a highlighted band */
-    .st-key-nav_selection [role="radiogroup"] { gap: 6px !important; }
-    .st-key-nav_selection [role="radiogroup"] label, .st-key-nav_selection [data-baseweb="radio"] { min-height: 48px !important; padding: 0 12px !important; margin: 0 !important; border-radius: 10px !important; align-items: center !important; width: 100% !important; font-size: 1.05rem !important; border: 1px solid rgba(255,255,255,0.10) !important; background: rgba(255,255,255,0.04) !important; cursor: pointer !important; }
-    .st-key-nav_selection [role="radiogroup"] label:has(input:checked), .st-key-nav_selection [data-baseweb="radio"]:has(input:checked) { background: rgba(250,204,21,0.16) !important; border: 1px solid #facc15 !important; font-weight: 700 !important; }
+    /* Menu: big full-width buttons (52px), text on the left; the chosen view is the highlighted (primary) one */
+    .st-key-nav_buttons { gap: 8px !important; }
+    .st-key-nav_buttons button { min-height: 52px !important; font-size: 1.05rem !important; justify-content: flex-start !important; text-align: left !important; padding: 0 16px !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child { display: none !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] { background-color: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 15px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; width: 100%; }
     div[role="radiogroup"] label[data-baseweb="radio"]:hover { background-color: var(--surface-hover); border-color: var(--accent); }
@@ -551,7 +550,12 @@ _nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMG
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if _pre_nav else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
-_nav_pick = st.sidebar.radio("Select View", _nav_views, key="nav_selection")
+def _pick_view(v): st.session_state["nav_selection"] = v
+st.sidebar.caption("Select view")
+with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
+    for _i, _v in enumerate(_nav_views):
+        st.button(_v, key=f"nav_btn_{_i}", on_click=_pick_view, args=(_v,), use_container_width=True, type="primary" if st.session_state["nav_selection"] == _v else "secondary")
+_nav_pick = st.session_state["nav_selection"]
 page_selection = st.session_state["tm_sub"] if _nav_pick == VIEW_TMGRP else _nav_pick   # the page actually shown
 
 # Keep the address bar in step with the chosen view so any screen can be saved as a link
