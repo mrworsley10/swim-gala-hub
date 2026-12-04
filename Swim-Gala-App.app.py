@@ -179,6 +179,10 @@ _CSS = """
     [data-testid="stSidebar"] hr { margin: 0.4rem 0 !important; }
     [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
     [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { padding: 0.3rem 0 0.2rem 0 !important; }
+    /* Menu rows: a proper 48px tap target, the whole row selects, and the chosen view is a highlighted band */
+    .st-key-nav_selection [role="radiogroup"] { gap: 6px !important; }
+    .st-key-nav_selection [role="radiogroup"] > label { min-height: 48px !important; padding: 0 12px !important; margin: 0 !important; border-radius: 10px !important; align-items: center !important; width: 100% !important; font-size: 1.05rem !important; border: 1px solid rgba(255,255,255,0.10) !important; background: rgba(255,255,255,0.04) !important; cursor: pointer !important; }
+    .st-key-nav_selection [role="radiogroup"] > label:has(input:checked) { background: rgba(250,204,21,0.16) !important; border: 1px solid #facc15 !important; font-weight: 700 !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] > div:first-child { display: none !important; }
     div[role="radiogroup"] label[data-baseweb="radio"] { background-color: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 15px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; width: 100%; }
     div[role="radiogroup"] label[data-baseweb="radio"]:hover { background-color: var(--surface-hover); border-color: var(--accent); }
