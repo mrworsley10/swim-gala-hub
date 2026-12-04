@@ -24,9 +24,10 @@ VIEW_TM = "🚩 TM Marshalling"
 VIEW_TMGRP = "🚩 TM"   # the single sidebar entry for Roll Call, Marshalling and Race Info (the button row switches between them)
 VIEW_GALA = "🏆 Gala Summary"
 VIEW_MEDALS = "🏅 Medal Table"
+VIEW_OFFICIAL = "📥 Official Results"   # fetch/publish official placings, times and DQs (was a box in the left menu)
 
 # --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
-VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "roll": VIEW_ROLL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS}
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "roll": VIEW_ROLL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS, "official": VIEW_OFFICIAL}
 _qp_view = str(st.query_params.get("view", "")).lower()
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
@@ -546,7 +547,7 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if _pre_nav else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
@@ -753,7 +754,7 @@ def short_name(name, max_first=10):
     first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
-icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "🚩 MARSHALLING"
+icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "📥 OFFICIAL" if page_selection == VIEW_OFFICIAL else "🚩 MARSHALLING"
 _header_slot = st.empty()
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
@@ -1413,7 +1414,7 @@ The full heat sheet: every event with its swimmers, heats, lanes and times as th
 **Swimmer Race Info** (in the left menu): type a name to see that swimmer's races, and print or download the full schedule."""),
     ("🏅 Results posted", """**When the official results are published**
 
-Open **Official Results** (left menu).
+Tap **📥 Official Results** in the menu (between TM and Team Summary).
 
 - **Results on a web link:** tap **Fetch & Publish Official Placements**. That is all you need to do.
 - **Results as PDFs:** upload them, then tap **Publish placements & times from PDFs**. Add more PDFs later: they add up and never overwrite each other.
@@ -2417,8 +2418,10 @@ def publish_results_found(room_pin, found, list_unmatched=True):
         safe_bulk_update(ids, "official_placement", badge)
     return matched, unmatched
 
-if st.session_state.get("room_pin"):
-    with _pre_slot.expander("🏅 Official Results", expanded=False):
+if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
+    with st.container():
+        st.markdown("### 📥 Official Results")
+        st.caption("After the gala: fetch the official placings, times and DQs from the results link, or upload the results PDFs. Official results replace the coaches' logged times (the coach's time goes into Coach Notes).")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
             room_url = room_gala_url(_gdf)
