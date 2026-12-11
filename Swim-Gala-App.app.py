@@ -1754,6 +1754,8 @@ else:
     # no room yet: the acceptance sheet is always a PDF, so that is all that shows; the other ways to load are one tap away
     with _load_box.expander("No acceptance sheet? Use a link or pasted text", expanded=st.session_state.get("load_method") != "Upload PDF"):
         input_method = st.radio("Input Method", _METHODS, key="load_method")
+_in_box.text_input("Session starts at event no. (Hy-Tek lists only)", placeholder="e.g. 1, 5, 20", key="session_starts",
+                   help="Hy-Tek lists do not say which session each event is in. Type the first event of each session, separated by commas. Xmas meet: 1, 5, 20 = Friday, Saturday, Sunday.")
 if st.session_state.get("room_pin") and not room_is_prestart(st.session_state.get("gala_df")):
     _in_box.checkbox("➕ Add to the connected room (don't replace it)", key="add_mode", help="Tick this to add a later session to the room you are connected to. You see a preview first and nothing already in the room is changed.")
 
@@ -2029,6 +2031,16 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
                                             f"until you load the start lists.")
     return entries
 
+def _hytek_session(en):
+    """Hy-Tek lists carry no sessions. The 'Session starts at event no.' box (e.g. '1, 5, 20') says where each one begins."""
+    try: starts = sorted({int(x) for x in re.findall(r"\d+", str(st.session_state.get("session_starts", "") or ""))})
+    except Exception: starts = []
+    return max(sum(1 for x in starts if x <= int(en)), 1)
+
+def _hytek_session_note():
+    return ("Sessions follow your 'Session starts at event no.' box." if re.search(r"\d", str(st.session_state.get("session_starts", "") or ""))
+            else "The list has no sessions, so every swim is in Session 1 (fill in 'Session starts at event no.' to split them).")
+
 # --- HY-TEK MEET MANAGER "Team Entries - All Events" FORMAT ---
 # Club heading, then one block per swimmer: " 5 Wade, Isla - Female - Age: 9 - Ind/Rel: 8 / 0" followed by lines of
 # "#8 Girls 9-18 50 Breast 41.80 9/3" (event number, event, entry time, heat/lane). Sessions and birth dates are not in the list.
@@ -2071,12 +2083,12 @@ def parse_hytek_entry_lines(lines, club_keyword):
         if "," in name:
             sur, first = name.split(",", 1)
             name = f"{first.strip()} {sur.strip()}"
-        entries.append({"Session": 1, "Swimmer": name.title(), "Age": age, "Birth Year": "", "Event": f"Event {en} {grp}{dist}m {stroke}".strip(),
+        entries.append({"Session": _hytek_session(en), "Swimmer": name.title(), "Age": age, "Birth Year": "", "Event": f"Event {en} {grp}{dist}m {stroke}".strip(),
                         "Heat": int(heat), "Lane": int(lane), "Entry Time": "N/A" if t == "NT" else t, "Achieved Time": "", "Coach Notes": "",
                         "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     if entries:
         st.session_state["_import_note"] = (f"Hy-Tek entry list read for: {', '.join(use)}. Heats and lanes come from the list, so check them against "
-                                            f"the final start lists. The list has no sessions, so every swim is in Session 1.")
+                                            f"the final start lists. " + _hytek_session_note())
     return entries
 
 # Hy-Tek "Meet Program" heat sheet: "Event 4 Girls 9-18 200 LC Meter IM", "Heat 2 of 7 Finals", then "lane Surname, First age Team seed".
@@ -2112,12 +2124,12 @@ def parse_hytek_heat_lines(lines, club_keyword):
         if m and cur and heat:
             lane, sur, first, age, team, seed = m.groups()
             if kw not in team.lower() or int(lane) > 10: continue
-            entries.append({"Session": 1, "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
+            entries.append({"Session": _hytek_session(cur), "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
                             "Heat": heat, "Lane": int(lane), "Entry Time": "N/A" if seed == "NT" else seed, "Achieved Time": "", "Coach Notes": "",
                             "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     if entries:
-        st.session_state["_import_note"] = ("Hy-Tek heat sheet read. The heat sheet has no sessions, so every swim is in Session 1. "
-                                            "If a newer heat sheet comes out, load it again to update heats and lanes.")
+        st.session_state["_import_note"] = ("Hy-Tek heat sheet read. " + _hytek_session_note() +
+                                            " If a newer heat sheet comes out, load it again to update heats and lanes.")
     return entries
 
 def parse_any_lines(lines, club_keyword):
