@@ -2147,10 +2147,64 @@ def parse_hytek_heat_lines(lines, club_keyword):
                                             " If a newer heat sheet comes out, load it again to update heats and lanes.")
     return entries
 
+# --- HY-TEK MEET MANAGER "Swimmers' Confirmation of Entry" FORMAT (e.g. Manchester Snow'pen) ---
+# Club heading, then per swimmer "Alise Lea Sulaimana 15 (Year of Birth)" and lines like
+# "Event 103 Female 50m Butterfly Comp.No 43 46.60 S01 20/12/25 - W/U 07.45am, Start 08.50am". Has birth year and session, but no heats or lanes.
+CE_SW = re.compile(r"^(.+?)\s+(\d{2})\s+\(Year of Birth\)\s*$")
+CE_EV = re.compile(r"^Event\s+(\d+)\s+(.+?)\s+Comp\.No\s+\d+\s+(NT|\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d)\s+S(\d+)\s+\d\d/\d\d/(\d\d)\b")
+CE_PAGE = re.compile(r"^Page\s+\d+\s+of\s+\d+\s*$")
+
+def is_confirmation_entries(lines):
+    return any("CONFIRMATION OF ENTRY" in str(l).upper() for l in lines[:40]) and any(CE_SW.match(str(l).strip()) for l in lines[:400])
+
+def _ce_scan(lines):
+    """[(club, name, birth yy, event no, event text, entry time, session, meet yy)] for every swim in a Confirmation of Entry list."""
+    clean = [str(l).strip() for l in lines if str(l).strip() and not CE_PAGE.match(str(l).strip())]
+    club, sw, recs = None, None, []
+    for i, l in enumerate(clean):
+        m = CE_SW.match(l)
+        if m:
+            sw = (club, m.group(1).strip(), int(m.group(2)))
+            continue
+        e = CE_EV.match(l)
+        if e:
+            if sw: recs.append((sw[0], sw[1], sw[2], e.group(1), e.group(2), e.group(3), int(e.group(4)), int(e.group(5))))
+            continue
+        if i + 1 < len(clean) and CE_SW.match(clean[i + 1]): club = l
+    return recs
+
+def parse_confirmation_lines(lines, club_keyword):
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    recs = _ce_scan(lines)
+    def _tidy(d):
+        d = re.sub(r"Breaststrok\b", "Breaststroke", d)
+        return re.sub(r"Ov(\d)", r"Ov \1", d).strip()
+    full = {r[3]: _tidy(r[4]) for r in recs if re.search(r"\d+m", r[4])}   # a few lines lose the distance ("Female Breaststroke"): use the same event's full name
+    clubs = sorted({r[0] for r in recs if r[0]})
+    use = [c for c in clubs if c.lower() == kw] or [c for c in clubs if kw in c.lower()]
+    entries = []
+    for club, name, yy, en, desc, t, sess, myy in recs:
+        if club not in use: continue
+        by = (2000 + yy) if yy <= myy else (1900 + yy)
+        name = " ".join(w.capitalize() if w.islower() else w for w in name.split())
+        entries.append({"Session": sess, "Swimmer": name, "Age": str(2000 + myy - by), "Birth Year": str(by), "Event": f"Event {en} " + (_tidy(desc) if re.search(r"\d+m", desc) else full.get(en, _tidy(desc))),
+                        "Heat": "", "Lane": 0, "Entry Time": "N/A" if t == "NT" else t, "Achieved Time": "", "Coach Notes": "",
+                        "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = (f"Confirmation-of-entry list read for: {', '.join(use)}. Sessions and birth years come from the list. "
+                                            f"Heats and lanes are not in it, so they stay blank until you load the heat sheet.")
+    return entries
+
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
     seen = {}
-    if is_hytek_entries(lines):
+    if is_confirmation_entries(lines):
+        for r in _ce_scan(lines):
+            if r[0]: seen.setdefault(r[0], set()).add((r[1], r[2]))
+    elif is_hytek_entries(lines):
         club = None
         for raw in lines:
             l = raw.strip()
@@ -2166,6 +2220,8 @@ def hytek_clubs(lines):
 
 def parse_any_lines(lines, club_keyword):
     """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
+    if is_confirmation_entries(lines):
+        return parse_confirmation_lines(lines, club_keyword)
     if is_hytek_entries(lines):
         return parse_hytek_entry_lines(lines, club_keyword)
     if is_hytek_heats(lines):
@@ -2808,7 +2864,7 @@ elif input_method == "Upload PDF":
                     if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
                         st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
                         st.session_state["_acc_just_found"] = True
-                    elif is_hytek_entries(_ln0) or is_hytek_heats(_ln0):
+                    elif is_confirmation_entries(_ln0) or is_hytek_entries(_ln0) or is_hytek_heats(_ln0):
                         st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, hytek_clubs(_ln0)
                         st.session_state["_acc_just_found"] = True
             except Exception:
@@ -2824,7 +2880,8 @@ elif input_method == "Upload PDF":
         if _in_box.button("Load this club", disabled=_pick is None, key="acc_load"):
             _chosen = _labels[_pick]
             _ln_c = st.session_state.get("_acc_lines") or []
-            if is_hytek_entries(_ln_c): _acc_entries = parse_hytek_entry_lines(_ln_c, _chosen)
+            if is_confirmation_entries(_ln_c): _acc_entries = parse_confirmation_lines(_ln_c, _chosen)
+            elif is_hytek_entries(_ln_c): _acc_entries = parse_hytek_entry_lines(_ln_c, _chosen)
             elif is_hytek_heats(_ln_c): _acc_entries = parse_hytek_heat_lines(_ln_c, _chosen)
             else: _acc_entries = parse_acceptance_lines(_ln_c, _chosen, exact=True)
             if _acc_entries:
