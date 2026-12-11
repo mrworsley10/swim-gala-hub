@@ -2018,8 +2018,60 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
                                             f"until you load the start lists.")
     return entries
 
+# --- HY-TEK MEET MANAGER "Team Entries - All Events" FORMAT ---
+# Club heading, then one block per swimmer: " 5 Wade, Isla - Female - Age: 9 - Ind/Rel: 8 / 0" followed by lines of
+# "#8 Girls 9-18 50 Breast 41.80 9/3" (event number, event, entry time, heat/lane). Sessions and birth dates are not in the list.
+HT_SW = re.compile(r"^\s*\d+\s+(.+?)\s+-\s+(Female|Male)\s+-\s+Age:\s*(\d+)\s+-\s+Ind/Rel:\s*\d+\s*/\s*\d+\s*$")
+HT_EV = re.compile(r"#(\d+)\s+((?:Girls|Boys|Women|Men|Female|Male|Mixed)\s+\d+-\d+\s+)(\d+)\s+(Free|Back|Breast|Fly|IM)\s+(NT|\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d)\s+(\d+)/(\d+)")
+HT_TOTAL = re.compile(r"Total Individual Entries:\s*(\d+)")
+
+def is_hytek_entries(lines):
+    return any("MEET MANAGER" in l.upper() and "HY-TEK" in l.upper() for l in lines[:40]) and any(HT_SW.match(l) for l in lines[:400])
+
+def parse_hytek_entry_lines(lines, club_keyword):
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    club, sw, recs = None, None, []
+    for raw in lines:
+        l = raw.strip()
+        if not l: continue
+        m = HT_SW.match(l)
+        if m:
+            sw = (club, m.group(1).strip(), m.group(3))
+            continue
+        evs = list(HT_EV.finditer(l))
+        if evs and sw:
+            recs.extend((sw, e) for e in evs)
+            continue
+        if HT_TOTAL.search(l):
+            sw = None
+            continue
+        # anything else that is not a page header can be a club heading (it is the line just before a club's first swimmer)
+        if not re.search(r"MEET MANAGER|Team Entries|^If you don't|\d{2}/\d{2}/\d{4}", l):
+            club = l
+    clubs = sorted({r[0][0] for r in recs if r[0][0]})
+    use = [c for c in clubs if c.lower() == kw] or [c for c in clubs if kw in c.lower()]
+    entries = []
+    for (c, name, age), m in recs:
+        if c not in use: continue
+        en, grp, dist, stroke, t, heat, lane = m.groups()
+        if "," in name:
+            sur, first = name.split(",", 1)
+            name = f"{first.strip()} {sur.strip()}"
+        entries.append({"Session": 1, "Swimmer": name.title(), "Age": age, "Birth Year": "", "Event": f"Event {en} {grp}{dist}m {stroke}".strip(),
+                        "Heat": int(heat), "Lane": int(lane), "Entry Time": "N/A" if t == "NT" else t, "Achieved Time": "", "Coach Notes": "",
+                        "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = (f"Hy-Tek entry list read for: {', '.join(use)}. Heats and lanes come from the list, so check them against "
+                                            f"the final start lists. The list has no sessions, so every swim is in Session 1.")
+    return entries
+
 def parse_any_lines(lines, club_keyword):
     """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
+    if is_hytek_entries(lines):
+        return parse_hytek_entry_lines(lines, club_keyword)
     if any(ACC_SW.match(l.strip()) for l in lines[:600]):
         return parse_acceptance_lines(lines, club_keyword)
     if any(MC_START.match(l.strip()) for l in lines):
