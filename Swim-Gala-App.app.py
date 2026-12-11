@@ -1777,6 +1777,9 @@ def acc_meet_name(lines):
     """The gala's name from an accepted-entries PDF: the heading above the 'Report generated' line on each page."""
     for _i in range(len(lines) - 1):
         if str(lines[_i + 1]).strip().lower().startswith("report generated") and str(lines[_i]).strip(): return str(lines[_i]).strip()
+    for _l in lines[:12]:   # Hy-Tek: "Meet name - 11/12/2026 to 13/12/2026"
+        _m = re.match(r"^(.{8,}?)\s+-\s+\d\d/\d\d/\d{4}\s+to\s+\d\d/\d\d/\d{4}\s*$", str(_l).strip())
+        if _m: return _m.group(1).strip()
     return ""
 
 def _good_meet_name(txt):
@@ -2123,14 +2126,34 @@ def parse_hytek_heat_lines(lines, club_keyword):
         m = HH_ROW.match(l)
         if m and cur and heat:
             lane, sur, first, age, team, seed = m.groups()
-            if kw not in team.lower() or int(lane) > 10: continue
-            entries.append({"Session": _hytek_session(cur), "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
+            if int(lane) > 10: continue
+            entries.append({"_team": team.strip(), "Session": _hytek_session(cur), "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
                             "Heat": heat, "Lane": int(lane), "Entry Time": "N/A" if seed == "NT" else seed, "Achieved Time": "", "Coach Notes": "",
                             "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    teams = {e["_team"] for e in entries}
+    use = [t for t in teams if t.lower() == kw] or [t for t in teams if kw in t.lower()]
+    entries = [{k: v for k, v in e.items() if k != "_team"} for e in entries if e["_team"] in use]
     if entries:
         st.session_state["_import_note"] = ("Hy-Tek heat sheet read. " + _hytek_session_note() +
                                             " If a newer heat sheet comes out, load it again to update heats and lanes.")
     return entries
+
+def hytek_clubs(lines):
+    """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
+    seen = {}
+    if is_hytek_entries(lines):
+        club = None
+        for raw in lines:
+            l = raw.strip()
+            if not l or HT_EV.search(l) or HT_TOTAL.search(l): continue
+            if HT_SW.match(l):
+                if club: seen.setdefault(club, set()).add(l)
+            elif not re.search(r"MEET MANAGER|Team Entries|^If you don't|\d{2}/\d{2}/\d{4}", l): club = l
+    elif is_hytek_heats(lines):
+        for raw in lines:
+            m = HH_ROW.match(raw.strip())
+            if m: seen.setdefault(m.group(5).strip(), set()).add((m.group(2), m.group(3)))
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
 
 def parse_any_lines(lines, club_keyword):
     """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
@@ -2776,6 +2799,9 @@ elif input_method == "Upload PDF":
                     if any(ACC_SW.match(l.strip()) for l in _ln0[:600]):
                         st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, acc_clubs(_ln0)
                         st.session_state["_acc_just_found"] = True
+                    elif is_hytek_entries(_ln0) or is_hytek_heats(_ln0):
+                        st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, hytek_clubs(_ln0)
+                        st.session_state["_acc_just_found"] = True
             except Exception:
                 pass
         _acc = st.session_state.get("_acc_clubs") or None
@@ -2788,7 +2814,10 @@ elif input_method == "Upload PDF":
         _pick = _in_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
         if _in_box.button("Load this club", disabled=_pick is None, key="acc_load"):
             _chosen = _labels[_pick]
-            _acc_entries = parse_acceptance_lines(st.session_state.get("_acc_lines") or [], _chosen, exact=True)
+            _ln_c = st.session_state.get("_acc_lines") or []
+            if is_hytek_entries(_ln_c): _acc_entries = parse_hytek_entry_lines(_ln_c, _chosen)
+            elif is_hytek_heats(_ln_c): _acc_entries = parse_hytek_heat_lines(_ln_c, _chosen)
+            else: _acc_entries = parse_acceptance_lines(_ln_c, _chosen, exact=True)
             if _acc_entries:
                 st.session_state["_acc_club"] = _chosen
                 _t = acc_meet_name(st.session_state.get("_acc_lines") or [])
