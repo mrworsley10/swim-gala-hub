@@ -2817,7 +2817,8 @@ elif input_method == "Upload PDF":
                 import_or_offer_clubs(parsed_entries)
             else:
                 if st.session_state.pop("_acc_need_club", False):
-                    _in_box.warning("⚠️ This is an accepted-entries list covering many clubs. Type your Club Keyword first, exactly as your club is written in the list (e.g. Warrington W), then press the button again.")
+                    st.session_state["_need_kw"] = True   # shows the Club Keyword box (hidden for PDFs until the club names could not be read)
+                    st.rerun()
                 else:
                     _in_box.warning("⚠️ Could not detect swimmers matching your filters in this PDF. Please check the 'Club Keyword' or try using the 'Paste Text' method.")
 
