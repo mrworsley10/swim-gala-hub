@@ -2044,6 +2044,15 @@ def _hytek_session_note():
     return ("Sessions follow your 'Session starts at event no.' box." if re.search(r"\d", str(st.session_state.get("session_starts", "") or ""))
             else "The list has no sessions, so every swim is in Session 1 (fill in 'Session starts at event no.' to split them).")
 
+def _hytek_birth_year(lines, age):
+    """Hy-Tek lists give an age but no birth date. The age is as at the meet, so the birth year is the meet's year minus the age
+    (right unless the birthday falls between the end of the meet and 31 Dec). It lets the County age setting work. '' if unknown."""
+    try:
+        ref = next(int(m.group(1)) for l in lines[:120] for m in [re.search(r"\bto\s+\d\d/\d\d/(\d{4})\b", l)] if m)
+        return str(ref - int(age))
+    except Exception:
+        return ""
+
 # --- HY-TEK MEET MANAGER "Team Entries - All Events" FORMAT ---
 # Club heading, then one block per swimmer: " 5 Wade, Isla - Female - Age: 9 - Ind/Rel: 8 / 0" followed by lines of
 # "#8 Girls 9-18 50 Breast 41.80 9/3" (event number, event, entry time, heat/lane). Sessions and birth dates are not in the list.
@@ -2086,7 +2095,7 @@ def parse_hytek_entry_lines(lines, club_keyword):
         if "," in name:
             sur, first = name.split(",", 1)
             name = f"{first.strip()} {sur.strip()}"
-        entries.append({"Session": _hytek_session(en), "Swimmer": name.title(), "Age": age, "Birth Year": "", "Event": f"Event {en} {grp}{dist}m {stroke}".strip(),
+        entries.append({"Session": _hytek_session(en), "Swimmer": name.title(), "Age": age, "Birth Year": _hytek_birth_year(lines, age), "Event": f"Event {en} {grp}{dist}m {stroke}".strip(),
                         "Heat": int(heat), "Lane": int(lane), "Entry Time": "N/A" if t == "NT" else t, "Achieved Time": "", "Coach Notes": "",
                         "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     if entries:
@@ -2127,7 +2136,7 @@ def parse_hytek_heat_lines(lines, club_keyword):
         if m and cur and heat:
             lane, sur, first, age, team, seed = m.groups()
             if int(lane) > 10: continue
-            entries.append({"_team": team.strip(), "Session": _hytek_session(cur), "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
+            entries.append({"_team": team.strip(), "Session": _hytek_session(cur), "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": _hytek_birth_year(lines, age), "Event": events[cur],
                             "Heat": heat, "Lane": int(lane), "Entry Time": "N/A" if seed == "NT" else seed, "Achieved Time": "", "Coach Notes": "",
                             "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
     teams = {e["_team"] for e in entries}
