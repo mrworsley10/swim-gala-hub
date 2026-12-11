@@ -1893,6 +1893,17 @@ def pdf_to_lines(pdf):
     for page in pdf.pages:
         words = page.extract_words()
         half = page.width / 2
+        _wt = {w["text"] for w in words}
+        if "Finals" in _wt and "Heat" in _wt and any(t.startswith("HY-TEK") for t in _wt):
+            # Hy-Tek heat sheet: two columns of heats per page. Read the left column, then the right column, word by word
+            # (a team name or time can run a little past the middle, so words are placed by where they start).
+            for _col in ([w for w in words if w["x0"] < half], [w for w in words if w["x0"] >= half]):
+                _rows = {}
+                for w in sorted(_col, key=lambda w: w["top"]):
+                    _k = next((k for k in _rows if abs(k - w["top"]) < 3), w["top"])
+                    _rows.setdefault(_k, []).append(w)
+                lines.extend(" ".join(x["text"] for x in sorted(_rows[k], key=lambda x: x["x0"])) for k in sorted(_rows))
+            continue
         lanes = [w for w in words if re.fullmatch(r"L\d", w["text"])]
         if any(w["x0"] < half for w in lanes) and any(w["x0"] > half for w in lanes):
             tops = [w["top"] for w in words if re.fullmatch(r"Event|H\d+", w["text"])]
@@ -2068,10 +2079,53 @@ def parse_hytek_entry_lines(lines, club_keyword):
                                             f"the final start lists. The list has no sessions, so every swim is in Session 1.")
     return entries
 
+# Hy-Tek "Meet Program" heat sheet: "Event 4 Girls 9-18 200 LC Meter IM", "Heat 2 of 7 Finals", then "lane Surname, First age Team seed".
+# A heat that runs over a page break is headed "Heat 6 Finals (#4 Girls 9-18 200 LC Meter IM)" with no "of N".
+HH_EVENT = re.compile(r"^Event\s+(\d+)\s+(Girls|Boys|Women|Men|Female|Male|Mixed)\s+(\d+-\d+)\s+(\d+)\s+(?:LC|SC)\s+Meter\s+(Freestyle|Backstroke|Breaststroke|Butterfly|IM)\s*$")
+HH_HEAT = re.compile(r"^Heat\s+(\d+)(?:\s+of\s+\d+)?\s+Finals(?:\s+\(#(\d+)\s+.*\))?\s*$")
+HH_ROW = re.compile(r"^(\d{1,2})\s+([^,]+),\s+(.+?)\s+(\d{1,2})\s+(\D.*?)\s+(NT|\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d)\s*$")
+_HH_STROKE = {"Freestyle": "Free", "Backstroke": "Back", "Breaststroke": "Breast", "Butterfly": "Fly", "IM": "IM"}
+
+def is_hytek_heats(lines):
+    return any("MEET MANAGER" in l.upper() and "HY-TEK" in l.upper() for l in lines[:400]) and any(HH_EVENT.match(l.strip()) for l in lines[:400]) and any(HH_HEAT.match(l.strip()) for l in lines[:400])
+
+def parse_hytek_heat_lines(lines, club_keyword):
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    events, cur, heat, entries = {}, None, None, []
+    for raw in lines:
+        l = raw.strip()
+        m = HH_EVENT.match(l)
+        if m:
+            en, sex, grp, dist, stroke = m.groups()
+            events[en] = f"Event {en} {sex} {grp} {dist}m {_HH_STROKE[stroke]}"
+            cur = en
+            continue
+        m = HH_HEAT.match(l)
+        if m:
+            heat = int(m.group(1))
+            if m.group(2) and m.group(2) in events: cur = m.group(2)
+            continue
+        m = HH_ROW.match(l)
+        if m and cur and heat:
+            lane, sur, first, age, team, seed = m.groups()
+            if kw not in team.lower() or int(lane) > 10: continue
+            entries.append({"Session": 1, "Swimmer": f"{first.strip()} {sur.strip()}".title(), "Age": age, "Birth Year": "", "Event": events[cur],
+                            "Heat": heat, "Lane": int(lane), "Entry Time": "N/A" if seed == "NT" else seed, "Achieved Time": "", "Coach Notes": "",
+                            "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = ("Hy-Tek heat sheet read. The heat sheet has no sessions, so every swim is in Session 1. "
+                                            "If a newer heat sheet comes out, load it again to update heats and lanes.")
+    return entries
+
 def parse_any_lines(lines, club_keyword):
     """Use the Meet Centre reader when the text is in that format, otherwise the original Sportsystems reader."""
     if is_hytek_entries(lines):
         return parse_hytek_entry_lines(lines, club_keyword)
+    if is_hytek_heats(lines):
+        return parse_hytek_heat_lines(lines, club_keyword)
     if any(ACC_SW.match(l.strip()) for l in lines[:600]):
         return parse_acceptance_lines(lines, club_keyword)
     if any(MC_START.match(l.strip()) for l in lines):
