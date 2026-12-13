@@ -3151,10 +3151,15 @@ def rg_live_ui(pin, kp):  # (called just after its definition below)
     _u0 = ""
     try: _u0 = room_gala_url(st.session_state.get("gala_df")) if pin else ""
     except Exception: _u0 = ""
+    if pin is None:   # fill the link from the one used for the heat sheet above (when it is a web link), whenever that changes
+        _hl = str(st.session_state.get("rgo_url", "") or "").strip()
+        if _hl and st.session_state.get(kp + "_url_src") != _hl:
+            st.session_state[kp + "_url"] = _hl
+            st.session_state[kp + "_url_src"] = _hl
     _url = st.text_input("Results link", value=str(_u0 or st.session_state.get("last_url", "") or ""), key=kp + "_url", help="The Sportsystems results link for the meet.").strip()
     _pn = pin
     if pin is None:
-        _last = str(st.session_state.get("rgo_last", "") or "")
+        _last = str(st.session_state.get("rgo_pin", "") or st.session_state.get("rgo_last", "") or "").strip()   # the PIN picked or typed above, else the one just published
         if _last and st.session_state.get(kp + "_pin_src") != _last:   # a guide was just published: use its PIN here without typing it again
             st.session_state[kp + "_pin"] = _last
             st.session_state[kp + "_pin_src"] = _last
