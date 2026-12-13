@@ -1614,6 +1614,9 @@ if st.session_state.get("room_pin"):
         for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")] + ([("Team manager - Race guide", "guide")] if _tm_url else []):
             st.caption(_label)
             st.code(f"{(_tm_url if _slug in ('roll', 'tm', 'wall', 'guide') and _tm_url else _base)}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+        if _tm_url:
+            st.caption("Other clubs' team managers (they pick their own club and get their own room)")
+            st.code(f"{_tm_url}?guide={st.session_state['room_pin']}", language=None)
         if not _tm_url: st.caption("To give the team manager their own app, add TM_APP_URL (its web address) to this app's secrets.")
         st.caption("Parents - paste into the parents' WhatsApp group")
         _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
@@ -2478,6 +2481,42 @@ def heat_sheet_lines_from_url(url, likely_pdfs_only=False):
         except Exception: continue
         if is_hytek_heats(ln): got.extend(ln)
     return got or lines
+
+def _guide_rows(guide_pin, cols, club=None):
+    """Rows of a published race guide (paged: the database returns 1000 at a time), optionally one club only."""
+    out, start = [], 0
+    while True:
+        q = supabase.table("race_guide").select(cols).eq("room_pin", str(guide_pin))
+        if club: q = q.eq("club", club)
+        r = q.order("id").range(start, start + 999).execute()
+        out.extend(r.data or [])
+        if len(r.data or []) < 1000: break
+        start += 1000
+    return out
+
+def guide_clubs(guide_pin):
+    """{club: number of swimmers} for a published race guide ({} if there is none)."""
+    seen = {}
+    for r in _guide_rows(guide_pin, "club,swimmer"):
+        c = str(r.get("club") or "").strip()
+        if c: seen.setdefault(c, set()).add(str(r.get("swimmer") or "").strip())
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
+
+def room_from_guide(guide_pin, club):
+    """Make a new room for ONE club out of the published race guide (every club's swims, heats and lanes are in it), so any club's
+    team manager can set themselves up without a heat sheet. Returns (new PIN, error)."""
+    rows = _guide_rows(guide_pin, "event,session,heat,lane,swimmer,age,entry_time", club)
+    if not rows: return None, "No swims found for that club in the race guide."
+    entries = [{"Session": r.get("session") or 1, "Swimmer": r.get("swimmer"), "Age": r.get("age") or "", "Event": r.get("event"),
+                "Heat": r.get("heat"), "Lane": r.get("lane") or 0, "Entry Time": r.get("entry_time") or "N/A", "Achieved Time": "", "Coach Notes": "",
+                "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False} for r in rows]
+    df, _merged = merge_same_swim_events(clean_import(entries))
+    pin, err = create_room(df, "")
+    if not pin: return None, err
+    save_room_club(pin, club)
+    try: save_room_meet(pin, load_room_meet(guide_pin))
+    except Exception: pass
+    return pin, None
 
 def get_unique_guide_pin():
     """A 5-digit PIN used by no room and no race guide. None if that could not be checked."""
@@ -4424,7 +4463,32 @@ def render_heat_view(all_races, current_race):
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
 if TM_MODE and not st.session_state.get("room_pin"):
-    st.info("👋 Enter the room PIN in the sidebar (or open the link you were given) to start.")
+    st.info("👋 Enter your room PIN in the sidebar (or open the link you were given) to start.")
+    with st.expander("🏊 First time? Set up your club", expanded=bool(st.query_params.get("guide"))):
+        st.caption("Any club can use this. Enter the meet's guide PIN (from whoever published the race guide), pick your club, and your own room is made from the published heats and lanes.")
+        _gp = st.text_input("Meet guide PIN", value=str(st.query_params.get("guide", "") or ""), key="tm_guide_pin").strip()
+        _gc = {}
+        if _gp:
+            try: _gc = guide_clubs(_gp)
+            except Exception: _gc = {}
+            if not _gc: st.warning("No race guide found for that PIN. Check the PIN with whoever gave it to you.")
+        _gl = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _gc.items()}
+        _gpick = st.selectbox("Your club", list(_gl), index=None, placeholder="Choose your club", key="tm_guide_club") if _gl else None
+        if st.button("Create my club's room", disabled=_gpick is None, key="tm_make_room", type="primary"):
+            with st.spinner("Setting up your room..."):
+                _np, _ne = room_from_guide(_gp, _gl[_gpick])
+            if _np:
+                _nd = fetch_room(_np)
+                if not _nd.empty:
+                    st.session_state["gala_df"] = _nd
+                    st.session_state["room_pin"] = _np
+                    st.session_state["target_df"] = fetch_room_targets(_np)
+                    st.session_state["room_club"] = load_room_club(_np)
+                    st.session_state["meet_name"] = load_room_meet(_np) or "Swim Gala Live"
+                    st.session_state["_add_msg"] = f"Room {_np} created for {_gl[_gpick]}. Keep this PIN: it is how you (and anyone else from your club) rejoin."
+                    st.rerun()
+                else: st.error("The room was made but could not be read back. Try joining it with its PIN.")
+            else: st.error(f"Could not set up the room: {_ne}")
 if page_selection == VIEW_LOGGER:
     
     if not df_final.empty:
