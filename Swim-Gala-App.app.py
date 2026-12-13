@@ -2741,8 +2741,9 @@ def rg_publish_ui(pin, kp):
     if _src == "PDF": _f = st.file_uploader("Entries list or heat sheet PDF", type=["pdf"], key=kp + "_pdf")
     else: _u = st.text_input("Link to the heat sheet (the PDF, or the results page that lists it)", key=kp + "_url").strip()
     _ss = st.text_input("Session starts at event no. (e.g. 1, 5, 20)", value=str(st.session_state.get("session_starts", "") or ""), key=kp + "_ss")
-    _pin_in = ""
+    _pin_in, _gname = "", ""
     if pin is None:
+        _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
         _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
     if st.button("📤 Publish race guide", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
         try:
@@ -2769,6 +2770,11 @@ def rg_publish_ui(pin, kp):
             if not _pn: st.error("Could not set up a PIN (connection problem, or the race_guide table is missing - run the SQL once). Nothing was published.")
             else:
                 _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (_entries_only and (pin or _pin_in)))
+                if _ok and pin is None:
+                    _nm = _gname or acc_meet_name(_ln)
+                    if _nm:
+                        save_room_meet(_pn, _nm)
+                        _msg += f" Gala name: {_nm}."
                 (st.success if _ok else st.error)(_msg)
                 if _ok and pin is None: st.session_state[kp + "_last"] = _pn
     if pin is None and st.session_state.get(kp + "_last"):
