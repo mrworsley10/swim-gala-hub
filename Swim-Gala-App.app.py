@@ -2769,7 +2769,7 @@ def rg_publish_ui(pin, kp):
                 _rows = [r for r in _rows if r["heat"] is not None or int(r["event_no"]) not in _have]
             if not _pn: st.error("Could not set up a PIN (connection problem, or the race_guide table is missing - run the SQL once). Nothing was published.")
             else:
-                _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (_entries_only and (pin or _pin_in)))
+                _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (pin or _pin_in))
                 if _ok and pin is None:
                     _nm = _gname or acc_meet_name(_ln)
                     if _nm:
