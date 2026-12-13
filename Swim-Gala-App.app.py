@@ -3054,9 +3054,10 @@ def scrape_results_pages(gala_url, club_keyword=""):
     found, official = [], []
     target_club = club_keyword.strip().lower() if club_keyword else ""
 
-    for link in set(links):
+    def _one(link):
+        found, official = [], []
         try:
-            psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=4).text, 'html.parser')
+            psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, 'html.parser')
             
             evt_num = ""
             raw_stroke = ""
@@ -3116,7 +3117,12 @@ def scrape_results_pages(gala_url, club_keyword=""):
                             if m_nm: official.append((evt_num, raw_stroke, m_nm.group(1).strip(), m_tok.group(1)))
         except Exception as scrape_err: 
             print(f"Scraper sub-link error: {scrape_err}")
-            continue
+        return found, official
+
+    from concurrent.futures import ThreadPoolExecutor   # the pages are read 8 at a time instead of one after another
+    with ThreadPoolExecutor(max_workers=8) as _pool:
+        for _f, _o in _pool.map(_one, sorted(set(links))):
+            found.extend(_f); official.extend(_o)
     return found, official
 
 def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
