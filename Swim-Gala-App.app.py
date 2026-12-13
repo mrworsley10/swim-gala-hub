@@ -2795,7 +2795,7 @@ if not st.session_state.get("room_pin"):
         rg_publish_ui(None, "rgo")
         st.divider()
         st.markdown("**📡 Live results**")
-        rg_live_ui(None, "rglo")
+        _rg_live_holder = st.container()   # filled in once rg_live_ui is defined further down
 
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
@@ -3110,7 +3110,7 @@ def update_guide_results(pin, url):
         except Exception: note = " (Could not move the 'racing now' marker: the current_event column may be missing.)"
     return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
 
-def rg_live_ui(pin, kp):
+def rg_live_ui(pin, kp):  # (called just after its definition below)
     """Live results for the race guide: an 'Update now' button, and optionally a refresh every 2 minutes while the hub is open."""
     _u0 = ""
     try: _u0 = room_gala_url(st.session_state.get("gala_df")) if pin else ""
@@ -3137,6 +3137,9 @@ def rg_live_ui(pin, kp):
         _m = st.session_state.get(kp + "_msg")
         if _m: st.caption(f"{datetime.now():%H:%M:%S} · {_m}")
     _tick()
+
+if not st.session_state.get("room_pin"):
+    with _rg_live_holder: rg_live_ui(None, "rglo")
 
 
 # --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
