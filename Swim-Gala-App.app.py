@@ -2685,9 +2685,9 @@ def get_unique_guide_pin():
 def rg_publish_ui(pin, kp):
     """Race-guide publisher: a heat sheet PDF or a link, the session starts, then Publish. pin=None means a guide with no room
     and no club: it gets a new PIN, or a PIN typed in to update an earlier guide."""
-    _src = st.radio("Heat sheet from", ["PDF", "Web link"], horizontal=True, key=kp + "_src")
+    _src = st.radio("Entries list / heat sheet from", ["PDF", "Web link"], horizontal=True, key=kp + "_src")
     _f, _u = None, ""
-    if _src == "PDF": _f = st.file_uploader("Heat sheet PDF", type=["pdf"], key=kp + "_pdf")
+    if _src == "PDF": _f = st.file_uploader("Entries list or heat sheet PDF", type=["pdf"], key=kp + "_pdf")
     else: _u = st.text_input("Link to the heat sheet (the PDF, or the results page that lists it)", key=kp + "_url").strip()
     _ss = st.text_input("Session starts at event no. (e.g. 1, 5, 20)", value=str(st.session_state.get("session_starts", "") or ""), key=kp + "_ss")
     _pin_in = ""
@@ -2700,18 +2700,24 @@ def rg_publish_ui(pin, kp):
                     _f.seek(0)
                     with pdfplumber.open(_f) as _p: _ln = pdf_to_lines(_p)
                 else: _ln = heat_sheet_lines_from_url(_u)
-            _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else []
+            _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else entries_programme_rows(_ln)
         except Exception as _e:
             _rows = []
             st.error(f"Could not read that {'PDF' if _src == 'PDF' else 'link'}: {_e}")
         if not _rows:
-            st.warning("⚠️ No races were found. This needs a Hy-Tek heat sheet (the 'Meet Program' with Event / Heat / lane rows)" + (", or a page that links to it." if _src != "PDF" else "."))
+            st.warning("⚠️ No races were found. This needs a Hy-Tek heat sheet (the 'Meet Program' with Event / Heat / lane rows) or an entries list (accepted entries / confirmation of entry)" + (", or a page that links to it." if _src != "PDF" else "."))
         else:
-            _rows = list({(r["event_no"], r["heat"], r["lane"]): r for r in _rows}.values())
+            _rows = list({(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else ""): r for r in _rows}.values())
             _pn = pin or _pin_in or get_unique_guide_pin()
+            _entries_only = any(r["heat"] is None for r in _rows)
+            if _pn and _entries_only and (pin or _pin_in):
+                try:
+                    _have = {int(g["event_no"]) for g in _guide_rows(_pn, "event_no,heat") if g.get("heat") is not None}
+                except Exception: _have = set()
+                _rows = [r for r in _rows if r["heat"] is not None or int(r["event_no"]) not in _have]
             if not _pn: st.error("Could not set up a PIN (connection problem, or the race_guide table is missing - run the SQL once). Nothing was published.")
             else:
-                _ok, _msg = publish_race_guide(_pn, _rows)
+                _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (_entries_only and (pin or _pin_in)))
                 (st.success if _ok else st.error)(_msg)
                 if _ok and pin is None: st.session_state[kp + "_last"] = _pn
     if pin is None and st.session_state.get(kp + "_last"):
@@ -2722,8 +2728,8 @@ def rg_publish_ui(pin, kp):
         else: st.caption("Parents open the parents' app, enter this PIN and pick Race guide. (Add PARENTS_APP_URL to the secrets to show a ready-made link here.)")
 
 if not st.session_state.get("room_pin"):
-    with _rg_slot.expander("📋 Race guide only (no club needed)"):
-        st.caption("Publish a whole-meet race guide for parents without loading a club or making a room. It gets its own PIN.")
+    with _rg_slot.expander("🏁 Main gala room - all clubs (no club needed)"):
+        st.caption("Load the whole meet for EVERY club: the entries list (accepted entries / confirmation of entry) or the heat sheet, as a PDF or a link. It gets one PIN. Parents use it for the race guide and each club's team manager uses it in the Team Manager app (First time? Set up your club). Load the heat sheet on the same PIN when it comes out.")
         rg_publish_ui(None, "rgo")
         with st.expander("One-off Supabase setup (SQL)"):
             st.code(RACE_GUIDE_SQL, language="sql")
