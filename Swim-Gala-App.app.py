@@ -786,7 +786,7 @@ if _tm_menu:
     </style>""", unsafe_allow_html=True)
     _tm_bar = st.container(key="tm_bar")
     with _tm_bar:
-        if len(_nav_views) > 1:
+        if len(_nav_views) > 1 or _nav_views:   # (one view is still drawn as a button, so the ⚙️ menu sits beside it exactly as before)
             _tm_cols = st.columns([2] * len(_nav_views) + [1])
             for _i, _v in enumerate(_nav_views):
                 _tm_cols[_i].button(_v, key=f"nav_btn_{_i}", on_click=_pick_view, args=(_v,), use_container_width=True, type="primary" if st.session_state["nav_selection"] == _v else "secondary")
