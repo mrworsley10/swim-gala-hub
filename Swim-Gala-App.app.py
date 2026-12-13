@@ -561,7 +561,7 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = ([] if _hub_nogala else [VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]) if _hub_noroom else ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = ([] if _hub_nogala else [VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]) if _hub_noroom else ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = (_nav_views[0] if _nav_views else VIEW_GALA) if _hub_noroom else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
@@ -3494,11 +3494,6 @@ def publish_results_found(room_pin, found, list_unmatched=True):
     for badge, ids in to_update.items():
         safe_bulk_update(ids, "official_placement", badge)
     return matched, unmatched
-
-if _hub_noroom and page_selection == VIEW_OFFICIAL:
-    st.markdown("### 📥 Official Results")
-    st.caption("Reads the official times and placings from the results link into the main gala room (every club). Tick the box to keep it updating while this page is open.")
-    rg_live_ui(None, "rgp")
 
 if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
     with st.container():
