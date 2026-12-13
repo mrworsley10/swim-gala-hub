@@ -2876,7 +2876,7 @@ def rg_publish_ui(pin, kp):
                 if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"], st.session_state["_gala_open_pin"], st.session_state["_gala_open_name"] = _v[0], _v[1], _v[0], (_v[1] or "")
             st.selectbox("Update an existing gala", list(_lab), index=None, placeholder="Pick one to update it (or leave empty for a new gala)", key=kp + "_pick", on_change=_pick_gala)
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
-        _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
+        _pin_in = str(st.session_state.get(kp + "_pin", "") or "").strip() if st.session_state.get(kp + "_pick") else ""   # the gala picked in the drop-down above; empty = a new gala
     if pin is None and _pin_in and _gname and st.button("💾 Save the gala name only", key=kp + "_savename"):
         if save_room_meet(_pin_in, _gname):
             st.session_state.pop("_gl_cache", None)
@@ -2936,7 +2936,7 @@ def rg_publish_ui(pin, kp):
                 (st.success if _ok else st.error)(_msg)
     if pin is None and st.session_state.get(kp + "_last"):
         _lp = st.session_state[kp + "_last"]
-        st.markdown(f"**Guide PIN: {_lp}** (type it above to update this guide later)")
+        st.markdown(f"**Gala PIN: {_lp}** (parents enter this. To update this gala later, pick it in the drop-down above)")
         _pu = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _pu: st.code(f"{_pu}/?pin={_lp}&view=guide", language=None)
         else: st.caption("Parents open the parents' app, enter this PIN and pick Race guide. (Add PARENTS_APP_URL to the secrets to show a ready-made link here.)")
@@ -3299,12 +3299,9 @@ def rg_live_ui(pin, kp):  # (called just after its definition below)
             st.session_state[kp + "_url_src"] = _hl
     _url = st.text_input("Results link", value=str(_u0 or st.session_state.get("last_url", "") or ""), key=kp + "_url", help="The Sportsystems results link for the meet.").strip()
     _pn = pin
-    if pin is None:
-        _last = str(st.session_state.get("rgo_pin", "") or st.session_state.get("rgo_last", "") or st.session_state.get("_gala_open_pin", "") or "").strip()   # the PIN picked or typed above, else the one just published
-        if _last and st.session_state.get(kp + "_pin_src") != _last:   # a guide was just published: use its PIN here without typing it again
-            st.session_state[kp + "_pin"] = _last
-            st.session_state[kp + "_pin_src"] = _last
-        _pn = st.text_input("Guide PIN", key=kp + "_pin").strip()
+    if pin is None:   # the gala that was just created or picked above (no PIN to type)
+        _pn = str(st.session_state.get("_gala_open_pin", "") or st.session_state.get("rgo_last", "") or "").strip()
+        if not _pn: st.caption("Create or pick a gala above first.")
     _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", key=kp + "_auto")
     def _go():
         try:
