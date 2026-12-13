@@ -1,4 +1,5 @@
 import os
+import io
 import streamlit as st
 import streamlit.components.v1 as components
 import pdfplumber
@@ -1550,6 +1551,7 @@ _load_box = st.sidebar.expander("📋 Heat info, start lists & settings" if st.s
 _gen_slot = st.sidebar.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
+_rg_slot = st.sidebar.container()   # the "race guide only" box; filled in once rg_publish_ui is defined further down
 _add_slot = st.sidebar.container()
 _role_slot = st.sidebar.container()
 if st.session_state.get("room_pin"):
@@ -2198,6 +2200,138 @@ def parse_confirmation_lines(lines, club_keyword):
                                             f"Heats and lanes are not in it, so they stay blank until you load the heat sheet.")
     return entries
 
+# --- RACE GUIDE: the whole meet (every club) from a Hy-Tek heat sheet, published for the parents' app ---
+RACE_GUIDE_SQL = """create table if not exists race_guide (
+  id bigserial primary key,
+  room_pin text not null,
+  event_no int, event text, session int, heat int, lane int,
+  swimmer text, club text, age text, entry_time text,
+  result_time text, "placing" text
+);
+create index if not exists race_guide_room on race_guide (room_pin, event_no, heat, lane);
+alter table race_guide enable row level security;
+create policy "parents read race_guide" on race_guide for select to anon using (true);
+alter table gala_settings add column if not exists current_event int;"""
+
+def hytek_programme_rows(lines, session_starts=""):
+    """Every swim in a Hy-Tek heat sheet, all clubs: [{event_no, event, session, heat, lane, swimmer, club, age, entry_time}]."""
+    try: starts = sorted({int(x) for x in re.findall(r"\d+", str(session_starts or ""))})
+    except Exception: starts = []
+    events, cur, heat, rows = {}, None, None, []
+    for raw in lines:
+        l = raw.strip()
+        m = HH_EVENT.match(l)
+        if m:
+            en, sex, grp, dist, stroke = m.groups()
+            events[en] = f"Event {en} {sex} {grp} {dist}m {_HH_STROKE[stroke]}"
+            cur = en
+            continue
+        m = HH_HEAT.match(l)
+        if m:
+            heat = int(m.group(1))
+            if m.group(2) and m.group(2) in events: cur = m.group(2)
+            continue
+        m = HH_ROW.match(l)
+        if m and cur and heat:
+            lane, sur, first, age, team, seed = m.groups()
+            if int(lane) > 10: continue
+            rows.append({"event_no": int(cur), "event": events[cur], "session": max(sum(1 for x in starts if x <= int(cur)), 1), "heat": heat, "lane": int(lane),
+                         "swimmer": f"{first.strip()} {sur.strip()}".title(), "club": team.strip(), "age": age, "entry_time": "N/A" if seed == "NT" else seed})
+    return rows
+
+def publish_race_guide(pin, rows):
+    """Replace the room's race guide with these rows. Returns (ok, message)."""
+    try:
+        supabase.table("race_guide").delete().eq("room_pin", str(pin)).execute()
+        recs = [dict(r, room_pin=str(pin)) for r in rows]
+        for i in range(0, len(recs), 200): supabase.table("race_guide").insert(recs[i:i+200]).execute()
+        return True, f"Race guide published: {len(recs)} swims in {len({r['event_no'] for r in rows})} events."
+    except Exception as e:
+        return False, f"Not published: {e}. The race_guide table may be missing in Supabase (run the SQL shown below once)."
+
+def heat_sheet_lines_from_url(url):
+    """Lines of a Hy-Tek heat sheet from a web link. The link can be the PDF itself, a page that holds the sheet as text, or a page
+    that links to it (a results page listing PDFs): same-site links and frames are followed, the likely ones (program / heat / start / session) first."""
+    def _read(u):
+        resp = fetch_url_content(u)
+        if resp.content[:5] == b"%PDF-" or "pdf" in resp.headers.get("content-type", "").lower():
+            with pdfplumber.open(io.BytesIO(resp.content)) as _p: return pdf_to_lines(_p), None
+        soup = BeautifulSoup(resp.text, "html.parser")
+        return [l.strip() for l in soup.get_text("\n").split("\n") if l.strip()], soup
+    lines, soup = _read(url)
+    if is_hytek_heats(lines) or soup is None: return lines
+    base, cands, seen = urlparse(url).netloc, [], {url}
+    for tag in soup.find_all(["frame", "iframe", "a"]):
+        href = tag.get("src") or tag.get("href")
+        if not href: continue
+        full = urljoin(url, href).split("#")[0]
+        if full in seen or urlparse(full).netloc != base or not re.search(r"\.(pdf|html?)(\?|$)", full, re.IGNORECASE): continue
+        seen.add(full)
+        label = (tag.get_text(" ", strip=True) + " " + full).lower()
+        cands.append((0 if re.search(r"program|heat|start|session", label) else 1, len(cands), full))
+    got = []
+    for _, _, full in sorted(cands)[:25]:
+        try: ln, _s = _read(full)
+        except Exception: continue
+        if is_hytek_heats(ln): got.extend(ln)
+    return got or lines
+
+def get_unique_guide_pin():
+    """A 5-digit PIN used by no room and no race guide. None if that could not be checked."""
+    for _ in range(20):
+        cand = str(random.randint(10000, 99999))
+        try:
+            a = supabase.table("live_gala_data").select("id").eq("room_pin", cand).limit(1).execute()
+            b = supabase.table("race_guide").select("id").eq("room_pin", cand).limit(1).execute()
+        except Exception:
+            return None
+        if not a.data and not b.data: return cand
+    return None
+
+def rg_publish_ui(pin, kp):
+    """Race-guide publisher: a heat sheet PDF or a link, the session starts, then Publish. pin=None means a guide with no room
+    and no club: it gets a new PIN, or a PIN typed in to update an earlier guide."""
+    _src = st.radio("Heat sheet from", ["PDF", "Web link"], horizontal=True, key=kp + "_src")
+    _f, _u = None, ""
+    if _src == "PDF": _f = st.file_uploader("Heat sheet PDF", type=["pdf"], key=kp + "_pdf")
+    else: _u = st.text_input("Link to the heat sheet (the PDF, or the results page that lists it)", key=kp + "_url").strip()
+    _ss = st.text_input("Session starts at event no. (e.g. 1, 5, 20)", value=str(st.session_state.get("session_starts", "") or ""), key=kp + "_ss")
+    _pin_in = ""
+    if pin is None:
+        _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
+    if st.button("📤 Publish race guide", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
+        try:
+            with st.spinner("Reading the heat sheet..."):
+                if _src == "PDF":
+                    _f.seek(0)
+                    with pdfplumber.open(_f) as _p: _ln = pdf_to_lines(_p)
+                else: _ln = heat_sheet_lines_from_url(_u)
+            _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else []
+        except Exception as _e:
+            _rows = []
+            st.error(f"Could not read that {'PDF' if _src == 'PDF' else 'link'}: {_e}")
+        if not _rows:
+            st.warning("⚠️ No races were found. This needs a Hy-Tek heat sheet (the 'Meet Program' with Event / Heat / lane rows)" + (", or a page that links to it." if _src != "PDF" else "."))
+        else:
+            _rows = list({(r["event_no"], r["heat"], r["lane"]): r for r in _rows}.values())
+            _pn = pin or _pin_in or get_unique_guide_pin()
+            if not _pn: st.error("Could not set up a PIN (connection problem, or the race_guide table is missing - run the SQL once). Nothing was published.")
+            else:
+                _ok, _msg = publish_race_guide(_pn, _rows)
+                (st.success if _ok else st.error)(_msg)
+                if _ok and pin is None: st.session_state[kp + "_last"] = _pn
+    if pin is None and st.session_state.get(kp + "_last"):
+        _lp = st.session_state[kp + "_last"]
+        st.markdown(f"**Guide PIN: {_lp}** (type it above to update this guide later)")
+        _pu = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
+        if _pu: st.code(f"{_pu}/?pin={_lp}&view=guide", language=None)
+        else: st.caption("Parents open the parents' app, enter this PIN and pick Race guide. (Add PARENTS_APP_URL to the secrets to show a ready-made link here.)")
+
+if not st.session_state.get("room_pin"):
+    with _rg_slot.expander("📋 Race guide only (no club needed)"):
+        st.caption("Publish a whole-meet race guide for parents without loading a club or making a room. It gets its own PIN.")
+        rg_publish_ui(None, "rgo")
+
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
     seen = {}
@@ -2628,6 +2762,11 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
     with st.container():
         st.markdown("### 📥 Official Results")
         st.caption("After the gala: fetch the official placings, times and DQs from the results link, or upload the results PDFs. Official results replace the coaches' logged times (the coach's time goes into Coach Notes).")
+        with st.expander("📋 Race guide for parents (whole meet)"):
+            st.caption("Upload the Hy-Tek heat sheet or paste its link (it lists every club) and publish it, so parents can follow every race, heat and lane from their phones. Re-publish if a new heat sheet comes out.")
+            rg_publish_ui(st.session_state["room_pin"], "rg")
+            with st.expander("One-off Supabase setup (SQL)"):
+                st.code(RACE_GUIDE_SQL, language="sql")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
             room_url = room_gala_url(_gdf)
@@ -2714,6 +2853,8 @@ with st.sidebar.expander("🔐 Owner Tools"):
                     _gone = len(_res.data or [])
                     supabase.table("target_times").delete().eq("room_pin", _wpin).execute()
                     supabase.table("gala_settings").delete().eq("room_pin", _wpin).execute()
+                    try: supabase.table("race_guide").delete().eq("room_pin", _wpin).execute()
+                    except Exception: pass   # table not created yet
                     if _gone == 0 and _wn > 0:
                         st.error("Nothing was deleted. The database refused it or the room had already gone, so nothing has been changed here.")
                     else:
