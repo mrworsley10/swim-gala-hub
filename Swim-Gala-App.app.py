@@ -1367,6 +1367,8 @@ def add_rows_to_room(pin, df, gala_url=""):
     except Exception as e:
         return str(e)
 
+ROOM_COLS_RENAME = {"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told", "birth_year": "Birth Year"}
+
 def fetch_room(pin):
     flush_saves()
     try:
@@ -1374,7 +1376,7 @@ def fetch_room(pin):
         data = response.data
         if not data: return pd.DataFrame()
         
-        df = pd.DataFrame(data).rename(columns={"session": "Session", "swimmer": "Swimmer", "age": "Age", "event": "Event", "heat": "Heat", "lane": "Lane", "entry_time": "Entry Time", "achieved_time": "Achieved Time", "coach_notes": "Coach Notes", "checked_in": "Checked In", "checked_out": "Checked Out", "seen_coach": "Seen Coach", "in_marshalling": "In Marshalling", "official_placement": "Placement", "away_since": "Away Since", "attendance": "Attendance", "attendance_at": "Attendance At", "officials_told": "Officials Told", "birth_year": "Birth Year"})
+        df = pd.DataFrame(data).rename(columns=ROOM_COLS_RENAME)
         st.session_state["_away_ok"] = "Away Since" in df.columns   # False until the away_since column exists in Supabase
         st.session_state["_att_ok"] = "Attendance" in df.columns    # False until the attendance columns exist in Supabase
         
@@ -1384,6 +1386,24 @@ def fetch_room(pin):
         return df
     except Exception as e:
         st.error(f"Failed to pull from cloud: {e}")
+        return pd.DataFrame()
+
+def fetch_gala_club(pin, club):
+    """One club's swims out of the main gala room, shaped exactly like a club room's data so the club screens (Team Summary) can read it."""
+    try:
+        data, start = [], 0
+        while True:
+            r = supabase.table("live_gala_data").select("*").eq("room_pin", str(pin)).eq("club", club).order("id").range(start, start + 999).execute().data or []
+            data.extend(r)
+            if len(r) < 1000: break
+            start += 1000
+        if not data: return pd.DataFrame()
+        df = pd.DataFrame(data).rename(columns=ROOM_COLS_RENAME)
+        for c in ("Heat", "Lane"):   # a swim with no heat yet is stored as heat "" / lane 0
+            if c in df.columns: df[c] = pd.to_numeric(df[c], errors="coerce"); df[c] = df[c].where(df[c] > 0)
+        return df.sort_values("id").reset_index(drop=True)
+    except Exception as e:
+        st.error(f"Failed to pull the team from the gala: {e}")
         return pd.DataFrame()
 
 def fetch_room_targets(pin):
@@ -3278,7 +3298,7 @@ def rg_live_ui(pin, kp):  # (called just after its definition below)
     _url = st.text_input("Results link", value=str(_u0 or st.session_state.get("last_url", "") or ""), key=kp + "_url", help="The Sportsystems results link for the meet.").strip()
     _pn = pin
     if pin is None:
-        _last = str(st.session_state.get("rgo_pin", "") or st.session_state.get("rgo_last", "") or "").strip()   # the PIN picked or typed above, else the one just published
+        _last = str(st.session_state.get("rgo_pin", "") or st.session_state.get("rgo_last", "") or st.session_state.get("_gala_open_pin", "") or "").strip()   # the PIN picked or typed above, else the one just published
         if _last and st.session_state.get(kp + "_pin_src") != _last:   # a guide was just published: use its PIN here without typing it again
             st.session_state[kp + "_pin"] = _last
             st.session_state[kp + "_pin_src"] = _last
@@ -3474,6 +3494,11 @@ def publish_results_found(room_pin, found, list_unmatched=True):
     for badge, ids in to_update.items():
         safe_bulk_update(ids, "official_placement", badge)
     return matched, unmatched
+
+if _hub_noroom and page_selection == VIEW_OFFICIAL:
+    st.markdown("### 📥 Official Results")
+    st.caption("Reads the official times and placings from the results link into the main gala room (every club). Tick the box to keep it updating while this page is open.")
+    rg_live_ui(None, "rgp")
 
 if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
     with st.container():
@@ -3874,6 +3899,17 @@ if room_is_prestart(st.session_state.get("gala_df")) != _pre_nav: st.rerun()
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
 # ---------------------------------------------------------
+_gala_pin = str(st.session_state.get("_gala_open_pin") or "").strip()
+if _hub_noroom and _gala_pin:   # no club room: Team Summary reads one club out of the main gala room, picked here
+    if page_selection == VIEW_SUMMARY:
+        _gcl = list(guide_clubs(_gala_pin))
+        _gteam = st.selectbox("Team", _gcl, index=None, placeholder="Pick a team to see its summary", key="gsum_club")
+        if _gteam:
+            st.session_state["gala_df"] = fetch_gala_club(_gala_pin, _gteam)
+            st.session_state["room_club"] = _gteam
+            st.session_state["meet_name"] = f"{_gteam} - {load_room_meet(_gala_pin) or 'Gala'}"
+        else: st.session_state["gala_df"] = pd.DataFrame()
+    elif not st.session_state["gala_df"].empty: st.session_state["gala_df"] = pd.DataFrame()
 df = st.session_state["gala_df"]
 if not df.empty:
     df["_sort_heat"] = pd.to_numeric(df["Heat"], errors='coerce').fillna(9999)
@@ -5483,7 +5519,8 @@ elif page_selection == VIEW_SUMMARY:
                 st.download_button("⬇️ Download PDF report", data=_rp[0], file_name=re.sub(r"[^A-Za-z0-9]+", "-", str(rp_title or "gala")).strip("-").lower() + "-team-report.pdf", mime="application/pdf", use_container_width=True, key="dl_report")
         st.caption("A printable team report: headline numbers, charts, medals, new qualifying times, DQs and every swim. Covers the whole gala (not the search filter) and opens in your phone's PDF viewer, where you can print or share it.")
     else: 
-        render_empty_state()
+        if _hub_noroom: st.info("Pick a team above to see its summary.")
+        else: render_empty_state()
 
 
 # --- 📋 SWIMMER WALL PLANNER VIEW ---
