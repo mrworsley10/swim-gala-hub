@@ -2940,6 +2940,10 @@ def rg_publish_ui(pin, kp):
         _pu = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _pu: st.code(f"{_pu}/?pin={_lp}&view=guide", language=None)
         else: st.caption("Parents open the parents' app, enter this PIN and pick Race guide. (Add PARENTS_APP_URL to the secrets to show a ready-made link here.)")
+        _tu = str(st.secrets.get("TM_APP_URL", "")).strip().rstrip("/")
+        if _tu:
+            st.caption("Team managers (they pick this gala, then their club)")
+            st.code(f"{_tu}/?guide={_lp}", language=None)
 
 if not st.session_state.get("room_pin"):
     with _rg_slot.expander("🏁 Main gala room - all clubs (no club needed)"):
