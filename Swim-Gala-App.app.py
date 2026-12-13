@@ -2458,7 +2458,7 @@ def rg_is_ours(r, ours):
     return k in ours or (k + "|" + rg_key(r.get("club"))) in ours
 
 def rg_event_title(ev):
-    return re.sub(r"^Event\s+\d+\s*", "", str(ev)).strip()
+    return re.sub(r"^Event\s+\d+\s*", "", str(ev), flags=re.IGNORECASE).strip(" -\u2013\u2014\t")
 
 def rg_secs(t):
     """Entry time text to seconds for sorting ('1:05.30' -> 65.3); unknown times sort last."""
