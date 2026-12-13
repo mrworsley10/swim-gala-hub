@@ -2934,8 +2934,8 @@ def rg_publish_ui(pin, kp):
                     st.session_state[kp + "_flash"] = (True, _msg)
                     st.rerun()   # the buttons that need a gala appear now; the message above is kept across the rerun
                 (st.success if _ok else st.error)(_msg)
-    if pin is None and st.session_state.get(kp + "_last"):
-        _lp = st.session_state[kp + "_last"]
+    if pin is None and (st.session_state.get("_gala_open_pin") or st.session_state.get(kp + "_last")):
+        _lp = st.session_state.get("_gala_open_pin") or st.session_state[kp + "_last"]   # the gala that is open now (just created or picked)
         st.markdown(f"**Gala PIN: {_lp}** (parents enter this. To update this gala later, pick it in the drop-down above)")
         _pu = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _pu: st.code(f"{_pu}/?pin={_lp}&view=guide", language=None)
