@@ -2361,6 +2361,8 @@ if not st.session_state.get("room_pin"):
     with _rg_slot.expander("📋 Race guide only (no club needed)"):
         st.caption("Publish a whole-meet race guide for parents without loading a club or making a room. It gets its own PIN.")
         rg_publish_ui(None, "rgo")
+        with st.expander("One-off Supabase setup (SQL)"):
+            st.code(RACE_GUIDE_SQL, language="sql")
 
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
@@ -2792,11 +2794,6 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
     with st.container():
         st.markdown("### 📥 Official Results")
         st.caption("After the gala: fetch the official placings, times and DQs from the results link, or upload the results PDFs. Official results replace the coaches' logged times (the coach's time goes into Coach Notes).")
-        with st.expander("📋 Race guide for parents (whole meet)"):
-            st.caption("The race guide is published automatically when you load a Hy-Tek heat sheet into a room. Use this only to re-publish or to fix it: upload the heat sheet or paste its link.")
-            rg_publish_ui(st.session_state["room_pin"], "rg")
-            with st.expander("One-off Supabase setup (SQL)"):
-                st.code(RACE_GUIDE_SQL, language="sql")
         if st.button("🔄 Fetch & Publish Official Placements", key="sync_placements"):
             _gdf = st.session_state["gala_df"]
             room_url = room_gala_url(_gdf)
