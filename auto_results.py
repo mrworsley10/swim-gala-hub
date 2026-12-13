@@ -15,7 +15,7 @@ import ast, os, re, sys
 from collections import defaultdict
 
 APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Swim-Gala-App.app.py")
-NEEDED = ["scrape_results_pages", "match_placements", "plan_official_times", "plan_guide_results"]
+NEEDED = ["scrape_results_pages", "match_placements", "plan_official_times", "plan_guide_results", "fetch_main_room", "main_room_change_rows"]
 
 
 def load_app_functions():
@@ -69,18 +69,14 @@ def run_room(sb, fn, pin, url_env, club_env, fill_only):
     for _id, _new, notes in chosen:
         if notes is not None: sb.table("live_gala_data").update({"coach_notes": notes}).eq("id", _id).execute()
     skipped = len(updates) - len(chosen)
-    try:   # the parents' race guide (every club), if one is published for this room
-        guide, start = [], 0
-        while True:
-            g = sb.table("race_guide").select("id,event_no,event,swimmer,result_time,placing").eq("room_pin", pin).order("id").range(start, start + 999).execute().data or []
-            guide.extend(g)
-            if len(g) < 1000: break
-            start += 1000
+    try:   # the main gala room (every club), if this PIN is one
+        guide, full = fn["fetch_main_room"](sb, pin)
         if guide:
             f2, o2 = (found, official) if not club else fn["scrape_results_pages"](url, "")
             changes, gm, cur = fn["plan_guide_results"](guide, f2, o2)
-            for i in range(0, len(changes), 200):
-                sb.table("race_guide").upsert([dict(c, room_pin=pin) for c in changes[i:i+200]], on_conflict="id").execute()
+            _wr = fn["main_room_change_rows"](changes, full)
+            for i in range(0, len(_wr), 200):
+                sb.table("live_gala_data").upsert(_wr[i:i+200], on_conflict="id").execute()
             if cur is not None:
                 try: sb.table("gala_settings").update({"current_event": int(cur)}).eq("room_pin", pin).execute()
                 except Exception: pass
