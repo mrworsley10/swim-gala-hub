@@ -1630,6 +1630,8 @@ if _tm_menu and st.session_state.get("room_pin"):
         st.caption(f"Room {st.session_state['room_pin']}")
         if st.button("🔄 Refresh live data", key="tm_m_refresh", use_container_width=True):
             with st.spinner("Syncing latest data..."):
+                _rgp = tm_guide_pin_for_room() if TM_MODE and st.session_state.get("room_club") else ""
+                if _rgp: sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state.get("room_club"))   # official times and placings from the main gala
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                 st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
                 st.session_state.pop("_cut_key", None)
@@ -1652,6 +1654,8 @@ elif st.session_state.get("room_pin"):
     if _am: st.sidebar.success(_am)
     if st.sidebar.button("🔄 Refresh Live Data"):
         with st.spinner("Syncing latest data..."):
+            _rgp = tm_guide_pin_for_room() if TM_MODE and st.session_state.get("room_club") else ""
+            if _rgp: sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state.get("room_club"))
             st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state.pop("_cut_key", None)
@@ -2826,6 +2830,58 @@ def sync_room_from_guide(room_pin, guide_pin, club):
     st.session_state["gala_df"] = fetch_room(room_pin)
     return f"Heats and lanes updated for {pl['matched']} swims" + (f", {len(pl['to_add'])} new swims added" if len(pl["to_add"]) else "") + "."
 
+def plan_results_for_room(room_df, guide_rows):
+    """Times and placings the main gala has for a club's swims that the club room does not have yet. room_df: the club room (fetch_room shape);
+    guide_rows: that club's rows from the main gala ({event_no, swimmer, result_time, placing}). Swims match on swimmer name + event number.
+    Where the room already holds a different time (a coach's), the official time replaces it and the coach's goes into Coach Notes.
+    Returns [(room row id, {db fields})]."""
+    if room_df is None or room_df.empty: return []
+    have = {}
+    for _, r in room_df.iterrows():
+        n = _evt_no(r["Event"])
+        if n != -1: have.setdefault((_name_key(r["Swimmer"]), n), r)
+    out = []
+    for g in guide_rows:
+        t, pl = str(g.get("result_time") or "").strip(), str(g.get("placing") or "").strip()
+        if not (t or pl) or g.get("event_no") is None: continue
+        r = have.get((_name_key(g.get("swimmer")), int(g["event_no"])))
+        if r is None or r.get("id") is None: continue
+        f = {}
+        cur_t, cur_p = str(r.get("Achieved Time") or "").strip(), str(r.get("Placement") or "").strip()
+        if t and t != cur_t:
+            f["achieved_time"] = t
+            if cur_t and cur_t.lower() not in ("nan", "none"):
+                note = str(r.get("Coach Notes") or "").strip()
+                if "nan" == note.lower(): note = ""
+                if f"Coach logged: {cur_t}" not in note: f["coach_notes"] = (note + " | " if note else "") + f"Coach logged: {cur_t}"
+        if pl and pl != cur_p: f["official_placement"] = pl
+        if f: out.append((r["id"], f))
+    return out
+
+def sync_results_to_room(room_pin, guide_pin, club):
+    """Copy the main gala's official times and placings for this club into the club's room. Returns how many swims changed (None on a problem)."""
+    try:
+        rows = _guide_rows(guide_pin, "event_no,swimmer,result_time,placing", club)
+        ups = plan_results_for_room(fetch_room(room_pin), rows)
+        if ups and apply_room_updates(ups) is not None: return None
+        return len(ups)
+    except Exception:
+        return None
+
+def tm_guide_pin_for_room():
+    """The main gala a club room was made from: remembered this session, from the link, or the gala whose name matches the room's name."""
+    gp = str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or "").strip()
+    if gp: return gp
+    nm = str(st.session_state.get("meet_name") or "").strip()
+    if nm and nm != "Swim Gala Live":
+        try:
+            hit = [k for k, n, _c, _h in guide_list() if (n or "").strip() == nm]
+            if len(hit) == 1:
+                st.session_state["_tm_guide_pin"] = hit[0]
+                return hit[0]
+        except Exception: pass
+    return ""
+
 def get_unique_guide_pin():
     """A 5-digit PIN used by no room and no race guide. None if that could not be checked."""
     for _ in range(20):
@@ -3899,6 +3955,12 @@ if room_is_prestart(st.session_state.get("gala_df")) != _pre_nav: st.rerun()
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
 # ---------------------------------------------------------
+if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_club") and datetime.now().timestamp() - st.session_state.get("_res_pull_t", 0) >= 60:
+    st.session_state["_res_pull_t"] = datetime.now().timestamp()   # the TM's room picks up the main gala's official results, at most once a minute
+    _rgp = tm_guide_pin_for_room()
+    if _rgp:
+        _chg = sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state["room_club"])
+        if _chg: st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
 _gala_pin = str(st.session_state.get("_gala_open_pin") or "").strip()
 if _hub_noroom and _gala_pin:   # no club room: Team Summary reads one club out of the main gala room, picked here
     if page_selection == VIEW_SUMMARY:
