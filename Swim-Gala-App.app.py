@@ -2794,6 +2794,9 @@ def rg_publish_ui(pin, kp):
 if not st.session_state.get("room_pin"):
     with _rg_slot.expander("🏁 Main gala room - all clubs (no club needed)"):
         rg_publish_ui(None, "rgo")
+        st.divider()
+        st.markdown("**📡 Live results**")
+        rg_live_ui(None, "rglo")
 
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
@@ -3115,7 +3118,12 @@ def rg_live_ui(pin, kp):
     except Exception: _u0 = ""
     _url = st.text_input("Results link", value=str(_u0 or st.session_state.get("last_url", "") or ""), key=kp + "_url", help="The Sportsystems results link for the meet.").strip()
     _pn = pin
-    if pin is None: _pn = st.text_input("Guide PIN", value=str(st.session_state.get("rgo_last", "") or ""), key=kp + "_pin").strip()
+    if pin is None:
+        _last = str(st.session_state.get("rgo_last", "") or "")
+        if _last and st.session_state.get(kp + "_pin_src") != _last:   # a guide was just published: use its PIN here without typing it again
+            st.session_state[kp + "_pin"] = _last
+            st.session_state[kp + "_pin_src"] = _last
+        _pn = st.text_input("Guide PIN", key=kp + "_pin").strip()
     _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", key=kp + "_auto")
     def _go():
         try:
@@ -3131,9 +3139,6 @@ def rg_live_ui(pin, kp):
         if _m: st.caption(f"{datetime.now():%H:%M:%S} · {_m}")
     _tick()
 
-if not st.session_state.get("room_pin"):
-    with _live_slot.expander("📡 Live results for a guide-only PIN"):
-        rg_live_ui(None, "rglo")
 
 # --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
 RES_TIME = r"(?:\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})"
