@@ -892,6 +892,40 @@ def get_unique_pin():
             return candidate
     return None
 
+def publish_race_guide(pin, rows, replace_all=True):
+    """Publish these rows as the room's race guide. replace_all=True swaps the whole guide; False only replaces the events in rows,
+    so a heat sheet that covers one session does not wipe the others. Returns (ok, message)."""
+    try:
+        if replace_all: supabase.table("race_guide").delete().eq("room_pin", str(pin)).execute()
+        else:
+            _evs = sorted({int(r["event_no"]) for r in rows})
+            for i in range(0, len(_evs), 50): supabase.table("race_guide").delete().eq("room_pin", str(pin)).in_("event_no", _evs[i:i+50]).execute()
+        recs = [dict(r, room_pin=str(pin)) for r in rows]
+        for i in range(0, len(recs), 200): supabase.table("race_guide").insert(recs[i:i+200]).execute()
+        return True, f"Race guide published: {len(recs)} swims in {len({r['event_no'] for r in rows})} events."
+    except Exception as e:
+        return False, f"Not published: {e}. The race_guide table may be missing in Supabase (run the SQL shown below once)."
+
+def _rg_reset():
+    st.session_state.pop("_rg_pending", None)
+    st.session_state.pop("_link_heat_lines", None)
+
+def _rg_stash(lines):
+    """Remember the whole-meet programme of a Hy-Tek heat sheet that is being loaded, so the race guide is published when the room is made or updated."""
+    try: rows = hytek_programme_rows(lines, st.session_state.get("session_starts", ""))
+    except Exception: return
+    if rows:
+        d = st.session_state.get("_rg_pending") or {}
+        for r in rows: d[(r["event_no"], r["heat"], r["lane"])] = r
+        st.session_state["_rg_pending"] = d
+
+def _rg_publish_pending(pin):
+    """Publish the remembered heat sheet as this room's race guide. Returns a short sentence for the user ('' if there was nothing to publish)."""
+    d = st.session_state.pop("_rg_pending", None)
+    if not d: return ""
+    ok, msg = publish_race_guide(pin, list(d.values()), replace_all=False)
+    return (" " + msg) if ok else (" ⚠️ " + msg)
+
 def _evt_no(event):
     m = re.search(r'Event\s+(\d+)', str(event), re.IGNORECASE)
     return int(m.group(1)) if m else -1
@@ -1513,6 +1547,8 @@ else:
                             _mk = str(st.session_state.get("meet_kw", "") or "").strip()
                             if _mk: st.session_state["meet_name"] = _mk
                             save_room_meet(pin, st.session_state.get("meet_name"))
+                            _gm = _rg_publish_pending(pin)
+                            if _gm: st.session_state["_add_msg"] = "Room created." + _gm
                             st.rerun()
                         else:
                             st.error("Upload succeeded, but could not read data back.")
@@ -1670,7 +1706,7 @@ def _render_update_panel():
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                 st.session_state.pop("pending_add", None)
                 st.session_state.pop("_pdf_empty_files", None)
-                st.session_state["_add_msg"] = f"Start lists loaded: {_pl['matched']} swims updated" + (f", {_nadd} added" if _nadd else "") + ". Other devices see them after 'Refresh Live Data'."
+                st.session_state["_add_msg"] = f"Start lists loaded: {_pl['matched']} swims updated" + (f", {_nadd} added" if _nadd else "") + ". Other devices see them after 'Refresh Live Data'." + _rg_publish_pending(st.session_state["room_pin"])
                 st.rerun()
         if st.button("Cancel", key="cancel_upd", use_container_width=True):
             st.session_state.pop("pending_add", None)
@@ -1703,7 +1739,7 @@ if st.session_state.get("room_pin"):
                 else:
                     st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                     st.session_state.pop("pending_add", None)
-                    st.session_state["_add_msg"] = f"Added {len(_to_add)} swims to the room. Other devices see them after 'Refresh Live Data'."
+                    st.session_state["_add_msg"] = f"Added {len(_to_add)} swims to the room. Other devices see them after 'Refresh Live Data'." + _rg_publish_pending(st.session_state["room_pin"])
                     st.session_state.pop("_pdf_empty_files", None)
                     st.rerun()
             if _c2.button("Cancel", key="cancel_add"):
@@ -2116,6 +2152,7 @@ def is_hytek_heats(lines):
     return any("MEET MANAGER" in l.upper() and "HY-TEK" in l.upper() for l in lines[:400]) and any(HH_EVENT.match(l.strip()) for l in lines[:400]) and any(HH_HEAT.match(l.strip()) for l in lines[:400])
 
 def parse_hytek_heat_lines(lines, club_keyword):
+    _rg_stash(lines)
     kw = (club_keyword or "").strip().lower()
     if not kw:
         st.session_state["_acc_need_club"] = True
@@ -2239,19 +2276,10 @@ def hytek_programme_rows(lines, session_starts=""):
                          "swimmer": f"{first.strip()} {sur.strip()}".title(), "club": team.strip(), "age": age, "entry_time": "N/A" if seed == "NT" else seed})
     return rows
 
-def publish_race_guide(pin, rows):
-    """Replace the room's race guide with these rows. Returns (ok, message)."""
-    try:
-        supabase.table("race_guide").delete().eq("room_pin", str(pin)).execute()
-        recs = [dict(r, room_pin=str(pin)) for r in rows]
-        for i in range(0, len(recs), 200): supabase.table("race_guide").insert(recs[i:i+200]).execute()
-        return True, f"Race guide published: {len(recs)} swims in {len({r['event_no'] for r in rows})} events."
-    except Exception as e:
-        return False, f"Not published: {e}. The race_guide table may be missing in Supabase (run the SQL shown below once)."
-
-def heat_sheet_lines_from_url(url):
+def heat_sheet_lines_from_url(url, likely_pdfs_only=False):
     """Lines of a Hy-Tek heat sheet from a web link. The link can be the PDF itself, a page that holds the sheet as text, or a page
-    that links to it (a results page listing PDFs): same-site links and frames are followed, the likely ones (program / heat / start / session) first."""
+    that links to it (a results page listing PDFs): same-site links and frames are followed, the likely ones (program / heat / start / session) first.
+    likely_pdfs_only=True (used when loading a gala) only follows up to 6 PDF links that look like a heat sheet, so an ordinary results page is not slowed down."""
     def _read(u):
         resp = fetch_url_content(u)
         if resp.content[:5] == b"%PDF-" or "pdf" in resp.headers.get("content-type", "").lower():
@@ -2268,9 +2296,11 @@ def heat_sheet_lines_from_url(url):
         if full in seen or urlparse(full).netloc != base or not re.search(r"\.(pdf|html?)(\?|$)", full, re.IGNORECASE): continue
         seen.add(full)
         label = (tag.get_text(" ", strip=True) + " " + full).lower()
-        cands.append((0 if re.search(r"program|heat|start|session", label) else 1, len(cands), full))
+        likely = bool(re.search(r"program|heat|start|session", label))
+        if likely_pdfs_only and not (likely and re.search(r"\.pdf(\?|$)", full, re.IGNORECASE)): continue
+        cands.append((0 if likely else 1, len(cands), full))
     got = []
-    for _, _, full in sorted(cands)[:25]:
+    for _, _, full in sorted(cands)[:(6 if likely_pdfs_only else 25)]:
         try: ln, _s = _read(full)
         except Exception: continue
         if is_hytek_heats(ln): got.extend(ln)
@@ -2763,7 +2793,7 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
         st.markdown("### 📥 Official Results")
         st.caption("After the gala: fetch the official placings, times and DQs from the results link, or upload the results PDFs. Official results replace the coaches' logged times (the coach's time goes into Coach Notes).")
         with st.expander("📋 Race guide for parents (whole meet)"):
-            st.caption("Upload the Hy-Tek heat sheet or paste its link (it lists every club) and publish it, so parents can follow every race, heat and lane from their phones. Re-publish if a new heat sheet comes out.")
+            st.caption("The race guide is published automatically when you load a Hy-Tek heat sheet into a room. Use this only to re-publish or to fix it: upload the heat sheet or paste its link.")
             rg_publish_ui(st.session_state["room_pin"], "rg")
             with st.expander("One-off Supabase setup (SQL)"):
                 st.code(RACE_GUIDE_SQL, language="sql")
@@ -2950,11 +2980,30 @@ parsed_entries = []
 if input_method == "Web Link (URL)":
     url_input = _in_box.text_input("SPORTSYSTEMS URL", value=st.session_state["last_url"])
     if url_input and _in_box.button("Process URL"):
+        _rg_reset()
         st.session_state["last_url"] = url_input
         st.session_state["_acc_club"] = None
         st.session_state.pop("_club_entries", None)
         with _in_box, st.spinner("⏳ Reading the link, one moment... your clubs will appear below."):
             try:
+                _hl = None
+                try: _hl = heat_sheet_lines_from_url(url_input, likely_pdfs_only=True)
+                except Exception: _hl = None
+                if _hl and is_hytek_heats(_hl):
+                    st.session_state["_link_heat_lines"] = _hl
+                    _t = acc_meet_name(_hl)
+                    if _t and not st.session_state.get("room_pin") and not str(st.session_state.get("meet_kw", "") or "").strip(): st.session_state["meet_name"] = _t
+                    _rc = str(st.session_state.get("room_club") or "").strip()
+                    if st.session_state.get("room_pin") and _rc:   # a room already knows its club: no need to ask
+                        st.session_state.pop("_link_heat_lines", None)
+                        _le = parse_hytek_heat_lines(_hl, _rc)
+                        if _le:
+                            st.session_state["_acc_club"] = _rc
+                            finish_import(_le)
+                        else: _in_box.warning(f"⚠️ No swims for {_rc} were found in that heat sheet.")
+                    else:
+                        st.rerun()
+                    raise StopIteration
                 visited = set([url_input])
                 pages = [url_input]
                 resp = fetch_url_content(url_input)
@@ -2986,7 +3035,21 @@ if input_method == "Web Link (URL)":
                     import_or_offer_clubs(parsed_entries)
                 else:
                     _in_box.warning("⚠️ Could not detect standard Sportsystems race tables in this URL. The layout might be unsupported. Please try using the 'Paste Text' method instead.")
+            except StopIteration: pass
             except Exception as e: _in_box.error(f"Error: {e}")
+    _lh = st.session_state.get("_link_heat_lines")
+    if _lh:
+        _lc = hytek_clubs(_lh)
+        _ll = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _lc.items()}
+        _in_box.caption("Hy-Tek heat sheet found. It lists every club, and the race guide for parents is published from it. Pick your club below.")
+        _lp = _in_box.selectbox("Which club are you?", list(_ll), index=None, placeholder="Choose your club", key="link_club_pick")
+        if _in_box.button("Load this club", disabled=_lp is None, key="link_club_load"):
+            _le = parse_hytek_heat_lines(_lh, _ll[_lp])
+            if _le:
+                st.session_state["_acc_club"] = _ll[_lp]
+                st.session_state.pop("_link_heat_lines", None)
+                finish_import(_le)
+            else: _in_box.warning("⚠️ Nothing was found for that club.")
 
 elif input_method == "Upload PDF":
     up = _in_box.file_uploader("Upload PDF", type=["pdf"], accept_multiple_files=True, key="pdf_up")
@@ -3020,6 +3083,7 @@ elif input_method == "Upload PDF":
         _pick = _in_box.selectbox("Which club are you?", list(_labels), index=_idx, placeholder="Choose your club", key="acc_club_pick")
         if _in_box.button("Load this club", disabled=_pick is None, key="acc_load"):
             _chosen = _labels[_pick]
+            _rg_reset()
             _ln_c = st.session_state.get("_acc_lines") or []
             if is_confirmation_entries(_ln_c): _acc_entries = parse_confirmation_lines(_ln_c, _chosen)
             elif is_hytek_entries(_ln_c): _acc_entries = parse_hytek_entry_lines(_ln_c, _chosen)
@@ -3034,6 +3098,7 @@ elif input_method == "Upload PDF":
                 _in_box.warning("⚠️ Nothing was found for that club.")
     if up and not _acc and _in_box.button("Process PDF" if len(up) == 1 else f"Process {len(up)} PDFs"):
         with _in_box, st.spinner("⏳ Reading the PDF, one moment... your clubs will appear below."):
+            _rg_reset()
             st.session_state["_acc_club"] = None
             st.session_state.pop("_club_entries", None)
             empty_files = []
@@ -3062,6 +3127,7 @@ elif input_method == "Paste Text":
     txt = _in_box.text_area("Paste Text", height=200)
     if txt and _in_box.button("Process Text"):
         with st.spinner("Processing..."):
+            _rg_reset()
             st.session_state["_acc_club"] = None
             parsed_entries = parse_any_lines(txt.split("\n"), club_filter)
             
