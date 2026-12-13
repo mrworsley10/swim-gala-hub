@@ -13,6 +13,7 @@ import urllib3
 import random
 from concurrent.futures import ThreadPoolExecutor
 from html import escape as html_escape
+from zoneinfo import ZoneInfo
 from supabase import create_client, Client
 
 # --- DEFINE PAGE NAMES GLOBALLY ---
@@ -25,16 +26,21 @@ VIEW_TM = "🚩 TM Marshalling"
 VIEW_TMGRP = "🚩 TM"   # the single sidebar entry for Roll Call, Marshalling and Race Info (the button row switches between them)
 VIEW_GALA = "🏆 Gala Summary"
 VIEW_MEDALS = "🏅 Medal Table"
+VIEW_GUIDE = "📋 Race guide"   # team-manager app only: the whole-meet race guide
 VIEW_OFFICIAL = "📥 Official Results"   # fetch/publish official placings, times and DQs (was a box in the left menu)
 
 # --- ROLE-BASED LINKS: ?view=logger|overview|summary|wall|tm  and  ?room=12345 ---
-VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "roll": VIEW_ROLL, "tm": VIEW_TM, "gala": VIEW_GALA, "medals": VIEW_MEDALS, "official": VIEW_OFFICIAL}
+VIEW_SLUGS = {"logger": VIEW_LOGGER, "overview": VIEW_OVERVIEW, "summary": VIEW_SUMMARY, "wall": VIEW_WALL, "roll": VIEW_ROLL, "tm": VIEW_TM, "guide": VIEW_GUIDE, "gala": VIEW_GALA, "medals": VIEW_MEDALS, "official": VIEW_OFFICIAL}
 _qp_view = str(st.query_params.get("view", "")).lower()
+# TEAM MANAGER APP: the same code deployed a second time with the secret APP_MODE = "tm". It shows only the team manager screens
+# (Roll Call, Marshalling, Race Info, Race guide) and hides every setup / admin tool. Without the secret the app is the full hub, as before.
+try: TM_MODE = str(st.secrets.get("APP_MODE", "")).strip().lower() == "tm"
+except Exception: TM_MODE = False
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
 _ASSETS = os.path.join(os.path.dirname(os.path.abspath(globals().get("__file__", ""))), "assets")
 _ICON = os.path.join(_ASSETS, "icon.png")
-st.set_page_config(page_title="Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+st.set_page_config(page_title="Gala Team Manager" if TM_MODE else "Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
 try:
     if os.path.exists(os.path.join(_ASSETS, "logo.png")): st.logo(os.path.join(_ASSETS, "logo.png"), icon_image=_ICON, size="large")
 except Exception:
@@ -548,9 +554,9 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
-if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if _pre_nav else VIEW_LOGGER
+if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
 def _pick_view(v): st.session_state["nav_selection"] = v
 st.sidebar.caption("Select view")
@@ -755,7 +761,7 @@ def short_name(name, max_first=10):
     first = parts[0] if len(parts[0]) <= max_first else parts[0][:max_first - 1] + "…"
     return f"{first} {parts[-1][0]}." if len(parts) > 1 else first
 
-icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "📥 OFFICIAL" if page_selection == VIEW_OFFICIAL else "🚩 MARSHALLING"
+icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "📥 OFFICIAL" if page_selection == VIEW_OFFICIAL else "📋 RACE GUIDE" if page_selection == VIEW_GUIDE else "🚩 MARSHALLING"
 _header_slot = st.empty()
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
@@ -1472,6 +1478,7 @@ else:
 
 def quick_guide_button():
     """Sidebar button that opens the step-by-step guide (a pop-up window; a pop-over on very old Streamlit)."""
+    if TM_MODE: return
     if quick_guide_dialog:
         if st.sidebar.button("📖 Quick start guide", key="open_guide", use_container_width=True): quick_guide_dialog()
     else:
@@ -1515,7 +1522,7 @@ if st.session_state.get("room_pin"):
         st.sidebar.markdown(f"<div style='font-size:0.72rem;color:var(--muted);font-weight:700;margin-top:4px;'>Results link in use</div>"
                             f"<a href='{html_escape(_rl_url, quote=True)}' target='_blank' rel='noopener' style='font-size:0.78rem;word-break:break-all;'>{html_escape(_rl_url)}</a>", unsafe_allow_html=True)
 else:
-    st.sidebar.info("Sync across devices by creating a new room or rejoining an existing one.")
+    st.sidebar.info("Enter your room PIN below to join." if TM_MODE else "Sync across devices by creating a new room or rejoining an existing one.")
     
     def _gen_block():
         # Shown right under the load box (see _gen_slot below) so the next step is next to the Load button
@@ -1581,16 +1588,20 @@ elif "room" in st.query_params:
 st.sidebar.divider()
 # Sidebar order, top to bottom: ... Official Results, Load Data Source, (Add to this room), Role links, Owner Tools. Streamlit places things in the
 # order they are created, so these empty slots reserve the places for expanders whose content is filled in further down the script.
-_pre_slot = st.sidebar.container()
+if TM_MODE:   # setup and admin tools still exist in the code, but live in a hidden box the team manager never sees
+    st.markdown("<style>.st-key-tm_hidden{display:none !important;}</style>", unsafe_allow_html=True)
+    _hide = st.sidebar.container(key="tm_hidden")
+_tool_host = _hide if TM_MODE else st.sidebar
+_pre_slot = _tool_host.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
-_load_box = st.sidebar.expander("📋 Heat info, start lists & settings" if st.session_state.get("room_pin") else "📄 Load acceptance sheet", expanded=not st.session_state.get("room_pin"))
-_gen_slot = st.sidebar.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
+_load_box = _tool_host.expander("📋 Heat info, start lists & settings" if st.session_state.get("room_pin") else "📄 Load acceptance sheet", expanded=not st.session_state.get("room_pin"))
+_gen_slot = _tool_host.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
-_rg_slot = st.sidebar.container()   # the "race guide only" box; filled in once rg_publish_ui is defined further down
-_live_slot = st.sidebar.container()   # live results for the race guide; filled in once the results reader is defined further down
-_add_slot = st.sidebar.container()
-_role_slot = st.sidebar.container()
+_rg_slot = _tool_host.container()   # the "race guide only" box; filled in once rg_publish_ui is defined further down
+_live_slot = _tool_host.container()   # live results for the race guide; filled in once the results reader is defined further down
+_add_slot = _tool_host.container()
+_role_slot = _tool_host.container()
 if st.session_state.get("room_pin"):
     with _role_slot.expander("🔗 Role links", expanded=False):
         try: _host = st.context.headers.get("Host", "")
@@ -1598,9 +1609,11 @@ if st.session_state.get("room_pin"):
         _scheme = "http" if _host.startswith(("localhost", "127.")) else "https"
         _base = f"{_scheme}://{_host}/" if _host else "/"
         help_popover("Save one on each person's home screen. Each link joins this room and opens their screen.")
-        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")]:
+        _tm_url = str(st.secrets.get("TM_APP_URL", "")).strip().rstrip("/") + "/" if str(st.secrets.get("TM_APP_URL", "")).strip() else ""
+        for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")] + ([("Team manager - Race guide", "guide")] if _tm_url else []):
             st.caption(_label)
-            st.code(f"{_base}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+            st.code(f"{(_tm_url if _slug in ('roll', 'tm', 'wall', 'guide') and _tm_url else _base)}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+        if not _tm_url: st.caption("To give the team manager their own app, add TM_APP_URL (its web address) to this app's secrets.")
         st.caption("Parents - paste into the parents' WhatsApp group")
         _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
@@ -2237,6 +2250,164 @@ def parse_confirmation_lines(lines, club_keyword):
         st.session_state["_import_note"] = (f"Confirmation-of-entry list read for: {', '.join(use)}. Sessions and birth years come from the list. "
                                             f"Heats and lanes are not in it, so they stay blank until you load the heat sheet.")
     return entries
+
+# --- RACE GUIDE VIEWER (same as the parents' app; used by the team manager app) ---
+RG_CSS = """<style>
+.rg-now { background:#7f1d1d; border:2px solid #fca5a5; border-radius:12px; padding:12px 14px; margin-bottom:14px; text-align:center; }
+.rg-now b { color:#fff; font-size:1.1rem; } .rg-now span { color:#fecaca; font-size:0.85rem; }
+.rg-heat { background:#1e293b; border-radius:12px; padding:10px 12px; margin-bottom:12px; border-left:5px solid #334155; }
+.rg-heat-title { font-weight:800; color:#94a3b8; font-size:0.85rem; margin-bottom:6px; }
+.rg-row { display:grid; grid-template-columns:34px 1fr auto; gap:8px; align-items:center; padding:6px 4px; border-top:1px solid #334155; font-size:0.95rem; }
+.rg-lane { color:#64748b; font-weight:800; text-align:center; }
+.rg-club { color:#94a3b8; font-size:0.78rem; }
+.rg-time { color:#94a3b8; font-weight:700; text-align:right; }
+.rg-res { color:#4ade80; font-weight:900; text-align:right; }
+.rg-res.rg-bad { color:#f87171; }
+.rg-ours { background:#3b2f06; border-left:4px solid #facc15; border-radius:6px; }
+.rg-ours .rg-name { color:#facc15; font-weight:800; }
+.st-key-rg_event label p, .st-key-rg_find label p, .st-key-rg_session label p, .st-key-rg_club label p, .st-key-rg_swimmer label p { color:#e2e8f0 !important; font-weight:700; }
+.st-key-rg_event div[data-baseweb="select"] > div, .st-key-rg_club div[data-baseweb="select"] > div, .st-key-rg_swimmer div[data-baseweb="select"] > div { background:#1e293b !important; border:1px solid #475569 !important; }
+.st-key-rg_event div[data-baseweb="select"] div, .st-key-rg_event div[data-baseweb="select"] span, .st-key-rg_club div[data-baseweb="select"] div, .st-key-rg_club div[data-baseweb="select"] span, .st-key-rg_swimmer div[data-baseweb="select"] div, .st-key-rg_swimmer div[data-baseweb="select"] span { color:#f8fafc !important; }
+.st-key-rg_event div[data-baseweb="select"] svg, .st-key-rg_club div[data-baseweb="select"] svg, .st-key-rg_swimmer div[data-baseweb="select"] svg { fill:#f8fafc !important; }
+</style>"""
+
+def rg_key(n):
+    return re.sub(r"[^a-z]", "", str(n).lower())
+
+def rg_is_ours(r, ours):
+    """A swim is ours if the swimmer's name is in `ours`, or name|club is (used when a club has been picked, so two people with the same name in different clubs are not mixed up)."""
+    k = rg_key(r.get("swimmer"))
+    return k in ours or (k + "|" + rg_key(r.get("club"))) in ours
+
+def rg_event_title(ev):
+    return re.sub(r"^Event\s+\d+\s*", "", str(ev)).strip()
+
+def rg_heats_html(rows, ours):
+    """HTML cards, one per heat, for the swims of ONE event. Swimmers in `ours` (name keys) are highlighted."""
+    out, by_heat = [], {}
+    for r in rows: by_heat.setdefault(r.get("heat"), []).append(r)
+    n_heats = len(by_heat)
+    for h in sorted(by_heat, key=lambda x: (x is None, x)):
+        cells = []
+        for r in sorted(by_heat[h], key=lambda x: x.get("lane") or 0):
+            mine = rg_is_ours(r, ours)
+            res = str(r.get("result_time") or "").strip()
+            plc = str(r.get("placing") or "").strip()
+            right = (f"<div class='rg-res{' rg-bad' if res.upper() in ('DQ', 'DNS', 'DNC', 'WD') else ''}'>{html_escape(res)}{(' · ' + html_escape(plc)) if plc else ''}</div>" if res
+                     else f"<div class='rg-time'>{html_escape(str(r.get('entry_time') or ''))}</div>")
+            cells.append(f"<div class='rg-row{' rg-ours' if mine else ''}'><div class='rg-lane'>{html_escape(str(r.get('lane') or ''))}</div>"
+                         f"<div><div class='rg-name'>{'⭐ ' if mine else ''}{html_escape(str(r.get('swimmer') or ''))}</div>"
+                         f"<div class='rg-club'>{html_escape(str(r.get('club') or ''))} · age {html_escape(str(r.get('age') or ''))}</div></div>{right}</div>")
+        out.append(f"<div class='rg-heat'><div class='rg-heat-title'>HEAT {h} of {n_heats}</div>{''.join(cells)}</div>")
+    return "".join(out)
+
+@st.cache_data(ttl=25)
+def load_race_guide(pin):
+    """Every swim in this room's published race guide, or None if the table is missing. Pages through it: the database returns 1000 rows at a time."""
+    rows, start = [], 0
+    try:
+        while True:
+            r = (supabase.table("race_guide").select("event_no,event,session,heat,lane,swimmer,club,age,entry_time,result_time,placing")
+                 .eq("room_pin", str(pin)).order("event_no").order("heat").order("lane").order("id").range(start, start + 999).execute())
+            rows.extend(r.data or [])
+            if len(r.data or []) < 1000: break
+            start += 1000
+    except Exception:
+        return None
+    return rows
+
+def load_current_event(pin):
+    """The event the Team Manager says the meet has reached (None if not set)."""
+    try:
+        r = supabase.table("gala_settings").select("current_event").eq("room_pin", str(pin)).execute()
+        v = (r.data or [{}])[0].get("current_event")
+        return int(v) if v is not None else None
+    except Exception:
+        return None
+
+def render_race_guide(pin, our_names):
+    st.markdown(RG_CSS, unsafe_allow_html=True)
+    rows = load_race_guide(pin)
+    if rows is None:
+        st.info("The race guide is not available yet.")
+        return
+    if not rows:
+        st.info("The race guide has not been published yet. It appears once the Team Manager has loaded the heat sheet.")
+        return
+    ours = {rg_key(n) for n in our_names}
+    cur = load_current_event(pin)
+    events = {}
+    for r in rows: events.setdefault(r["event_no"], (r.get("event"), r.get("session") or 1))
+    nos = sorted(events)
+    st.caption(f"Last updated {datetime.now(ZoneInfo('Europe/London')):%H:%M:%S} · updates every 30 seconds · ⭐ = our swimmers")
+    if cur in events:
+        nxt = events.get(cur + 1)
+        st.markdown(f"<div class='rg-now'><span>RACING NOW</span><br><b>Event {cur} · {html_escape(rg_event_title(events[cur][0]))}</b>"
+                    f"{('<br><span>Up next: Event ' + str(cur + 1) + ' · ' + html_escape(rg_event_title(nxt[0])) + '</span>') if nxt else ''}</div>", unsafe_allow_html=True)
+
+    # Pick your club (all its swimmers are highlighted), then optionally your swimmer (only they are highlighted, and their races are listed)
+    clubs = sorted({str(r.get("club") or "").strip() for r in rows if str(r.get("club") or "").strip()}, key=str.lower)
+    if "rg_club" not in st.session_state:
+        _qc = st.query_params.get("gclub", "")
+        if _qc not in clubs and ours:   # the room's own swimmers tell us which club this is
+            _cnt = {}
+            for r in rows:
+                if rg_key(r.get("swimmer")) in ours and str(r.get("club") or "").strip(): _cnt[str(r["club"]).strip()] = _cnt.get(str(r["club"]).strip(), 0) + 1
+            _qc = max(_cnt, key=_cnt.get) if _cnt else None
+        st.session_state["rg_club"] = _qc if _qc in clubs else None
+        _qs = st.query_params.get("gswim", "")
+        if _qs: st.session_state["rg_swimmer"] = _qs
+    if st.session_state.get("rg_club") not in clubs: st.session_state["rg_club"] = None
+    club = st.selectbox("🏊 Your club", clubs, index=None, placeholder="Choose your club to highlight its swimmers", key="rg_club")
+    names = sorted({str(r.get("swimmer") or "").strip() for r in rows if club and str(r.get("club") or "").strip() == club and str(r.get("swimmer") or "").strip()}, key=str.lower)
+    if st.session_state.get("rg_swimmer") not in names: st.session_state["rg_swimmer"] = None
+    swimmer = st.selectbox("Your swimmer", names, index=None, placeholder=(f"All {club} swimmers" if club else "Choose a club first"), key="rg_swimmer", disabled=not club)
+    for _k, _v in (("gclub", club), ("gswim", swimmer)):
+        try:
+            if _v: st.query_params[_k] = _v
+            elif _k in st.query_params: del st.query_params[_k]
+        except Exception: pass
+    if club:
+        if swimmer: ours = {rg_key(swimmer) + "|" + rg_key(club)}
+        else: ours = {rg_key(n) + "|" + rg_key(club) for n in names}
+    if swimmer:
+        mine_rows = sorted([r for r in rows if rg_is_ours(r, ours)], key=lambda r: r["event_no"])
+        st.markdown(f"**{html_escape(swimmer)}: {len(mine_rows)} race{'s' if len(mine_rows) != 1 else ''}**")
+        for r in mine_rows:
+            icon = "✅" if cur and r["event_no"] < cur else "🔴" if r["event_no"] == cur else "⏳" if cur else ""
+            st.markdown(f"<div class='rg-heat rg-ours'><div class='rg-heat-title'>{icon} EVENT {r['event_no']} · {html_escape(rg_event_title(r.get('event')))} · Session {r.get('session') or 1}</div>"
+                        f"<div class='rg-club'>Heat {r.get('heat')} · Lane {r.get('lane')} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
+
+    find = st.text_input("🔎 Find a swimmer or club", key="rg_find", placeholder="e.g. Isla or Warrington").strip().lower()
+    if len(find) >= 2:
+        hits = [r for r in rows if find in str(r.get("swimmer", "")).lower() or find in str(r.get("club", "")).lower()]
+        if not hits:
+            st.warning("No one found with that name.")
+            return
+        st.caption(f"{len(hits)} race{'s' if len(hits) != 1 else ''} found" + (" (showing the first 60)" if len(hits) > 60 else ""))
+        for r in hits[:60]:
+            mine = rg_is_ours(r, ours)
+            icon = "✅" if cur and r["event_no"] < cur else "🔴" if r["event_no"] == cur else "⏳" if cur else ""
+            st.markdown(f"<div class='rg-heat{' rg-ours' if mine else ''}'><div class='rg-heat-title'>{icon} EVENT {r['event_no']} · {html_escape(rg_event_title(r.get('event')))} · Session {r.get('session') or 1}</div>"
+                        f"<div class='rg-name'>{'⭐ ' if mine else ''}<b>{html_escape(str(r.get('swimmer') or ''))}</b> <span class='rg-club'>{html_escape(str(r.get('club') or ''))}</span></div>"
+                        f"<div class='rg-club'>Heat {r.get('heat')} · Lane {r.get('lane')} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
+        return
+
+    sessions = sorted({events[n][1] for n in nos})
+    if st.session_state.get("rg_session") not in sessions:
+        st.session_state["rg_session"] = events[cur][1] if cur in events else sessions[0]
+    sess = st.radio("Session", sessions, horizontal=True, key="rg_session", format_func=lambda x: f"Session {x}")
+    sess_nos = [n for n in nos if events[n][1] == sess]
+    if st.session_state.get("rg_event") not in sess_nos:
+        st.session_state["rg_event"] = cur if cur in sess_nos else sess_nos[0]
+    def _label(n):
+        mark = "✅ " if cur and n < cur else "🔴 " if n == cur else ""
+        return f"{mark}Event {n} · {rg_event_title(events[n][0])}"
+    if cur in events:
+        def _jump(): st.session_state["rg_session"], st.session_state["rg_event"] = events[cur][1], cur
+        st.button("📍 Jump to the race on now", on_click=_jump, key="rg_jump")
+    ev = st.selectbox("Event", sess_nos, format_func=_label, key="rg_event")
+    st.markdown(rg_heats_html([r for r in rows if r["event_no"] == ev], ours), unsafe_allow_html=True)
 
 # --- RACE GUIDE: the whole meet (every club) from a Hy-Tek heat sheet, published for the parents' app ---
 RACE_GUIDE_SQL = """create table if not exists race_guide (
@@ -2967,7 +3138,7 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
 
 # Owner tools sit at the very bottom of the left menu
 st.sidebar.divider()
-with st.sidebar.expander("🔐 Owner Tools"):
+with (_hide if TM_MODE else st.sidebar).expander("🔐 Owner Tools"):
     admin_pin = st.text_input("Enter Owner PIN", type="password")
     if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
         st.success("Owner Access Granted")
@@ -4251,6 +4422,8 @@ def render_heat_view(all_races, current_race):
     if _hv_nrid is not None: hv_notes_dialog(_hv_nrid)
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
+if TM_MODE and not st.session_state.get("room_pin"):
+    st.info("👋 Enter the room PIN in the sidebar (or open the link you were given) to start.")
 if page_selection == VIEW_LOGGER:
     
     if not df_final.empty:
@@ -4847,6 +5020,12 @@ elif page_selection == VIEW_SUMMARY:
 
 
 # --- 📋 SWIMMER WALL PLANNER VIEW ---
+elif page_selection == VIEW_GUIDE:
+    section_title("Race guide")
+    _g_names = st.session_state["gala_df"]["Swimmer"].dropna().unique().tolist() if not st.session_state["gala_df"].empty else []
+    @st.fragment(run_every=30)
+    def _tm_guide(): render_race_guide(st.session_state["room_pin"], _g_names)
+    _tm_guide()
 elif page_selection == VIEW_WALL:
     if not df_final.empty:
         wall_df = df_final.sort_values(by=["Swimmer", "Session", "Event"])
