@@ -1637,8 +1637,8 @@ if _tm_menu and st.session_state.get("room_pin"):
                 st.session_state.pop("_cut_key", None)
             st.rerun()
         st.markdown("**🏁 Heats & lanes out?**")
-        st.caption("Fills in your heats and lanes from the meet guide. Your roll call ticks stay.")
-        _sgp = st.text_input("Meet guide PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
+        st.caption("Fills in your heats and lanes from the gala. Your roll call ticks stay. Refresh live data also pulls official times from this gala.")
+        _sgp = st.text_input("Gala PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
         if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club")), use_container_width=True):
             st.session_state["_tm_sync_req"] = (st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))   # done further down the page, where sync_room_from_guide exists
             st.rerun()
@@ -2870,7 +2870,7 @@ def sync_results_to_room(room_pin, guide_pin, club):
 
 def tm_guide_pin_for_room():
     """The main gala a club room was made from: remembered this session, from the link, or the gala whose name matches the room's name."""
-    gp = str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or "").strip()
+    gp = str(st.session_state.get("tm_sync_pin") or st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or "").strip()   # a PIN typed in the ⚙️ menu wins
     if gp: return gp
     nm = str(st.session_state.get("meet_name") or "").strip()
     if nm and nm != "Swim Gala Live":
@@ -3961,11 +3961,23 @@ if _sync_req:
     with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(*_sync_req)
     st.rerun()
 if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_club") and datetime.now().timestamp() - st.session_state.get("_res_pull_t", 0) >= 60:
+    _forced = not st.session_state.get("_res_pull_t", 0)   # Refresh live data was tapped: say what happened
     st.session_state["_res_pull_t"] = datetime.now().timestamp()   # the TM's room picks up the main gala's official results, at most once a minute
-    _rgp = tm_guide_pin_for_room()
-    if _rgp:
-        _chg = sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state["room_club"])
-        if _chg: st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+    _pm = ""
+    try:
+        _rgp = tm_guide_pin_for_room()
+        if not _rgp: _pm = "Could not tell which gala this room belongs to, so no results were pulled. Open ⚙️ and type the Gala PIN in the box."
+        else:
+            _chg = sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state["room_club"])
+            if _chg is None: _pm = f"Could not read or save results for gala {_rgp}."
+            else:
+                if _chg: st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                _pm = f"Official results from gala {_rgp}: {_chg} swim{'s' if _chg != 1 else ''} updated." if _chg else f"Gala {_rgp} found: no new official results for your club yet."
+    except Exception as _pe:
+        _pm = f"Could not pull results: {_pe}"
+    if _forced and _pm:
+        st.session_state["_add_msg"] = _pm
+        st.rerun()
 _gala_pin = str(st.session_state.get("_gala_open_pin") or "").strip()
 if _hub_noroom and _gala_pin:   # no club room: Team Summary reads one club out of the main gala room, picked here
     if page_selection == VIEW_SUMMARY:
