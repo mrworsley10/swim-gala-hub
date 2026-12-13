@@ -4897,8 +4897,17 @@ if _hub_nogala:
 if TM_MODE and not st.session_state.get("room_pin"):
     st.info("👋 Enter your room PIN in the sidebar (or open the link you were given) to start.")
     with st.expander("🏊 First time? Set up your club", expanded=bool(st.query_params.get("guide"))):
-        st.caption("Any club can use this. Enter the meet's guide PIN (from whoever published the race guide), pick your club, and your own room is made from the published heats and lanes.")
-        _gp = st.text_input("Meet guide PIN", value=str(st.query_params.get("guide", "") or ""), key="tm_guide_pin").strip()
+        st.caption("Any club can use this. Pick the gala, then your club, and your own room is made from the published heats and lanes.")
+        _qg = str(st.query_params.get("guide", "") or "").strip()
+        _gala_list = guide_list()
+        if _gala_list:
+            _names = [(n or "Gala") for _k, n, _c, _h in _gala_list]
+            _glab = {(f"{n} · PIN {k}" if _names.count(n or "Gala") > 1 else (n or "Gala")) + f" · {c} swims": k for k, n, c, h in _gala_list}
+            _gidx = next((i for i, k in enumerate(_glab.values()) if k == _qg), None)   # a link from the gala PIN opens with that gala already chosen
+            _gsel = st.selectbox("Gala", list(_glab), index=_gidx, placeholder="Choose the gala", key="tm_gala_pick")
+            _gp = _glab.get(_gsel, "") if _gsel else ""
+        else:
+            _gp = st.text_input("Gala PIN", value=_qg, key="tm_guide_pin").strip()
         _gc = {}
         if _gp:
             try: _gc = guide_clubs(_gp)
