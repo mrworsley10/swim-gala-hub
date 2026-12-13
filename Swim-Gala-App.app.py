@@ -550,6 +550,8 @@ if "active_race_key" not in st.session_state: st.session_state["active_race_key"
 # The hub with no club room open: only the screens that work for the whole gala (Gala Summary, Medal Table) are offered; the club-room screens
 # (Logger, Coach Overview, TM, Official Results, Team Summary) appear once a room is joined (add ?old=1 to the address to show them all)
 _hub_noroom = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
+# Until a main gala room has been created (or picked) the hub offers nothing but the main gala box; the buttons come back once it exists
+_hub_nogala = bool(_hub_noroom and not str(st.session_state.get("_gala_open_pin") or "").strip())
 st.sidebar.title("Navigation")
 _TM_SUBS = (VIEW_ROLL, VIEW_TM, VIEW_WALL)
 if "nav_selection" not in st.session_state:
@@ -559,15 +561,15 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_GALA, VIEW_MEDALS] if _hub_noroom else ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = ([] if _hub_nogala else [VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]) if _hub_noroom else ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
-if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = _nav_views[0] if _hub_noroom else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
+if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = (_nav_views[0] if _nav_views else VIEW_GALA) if _hub_noroom else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
 def _pick_view(v): st.session_state["nav_selection"] = v
 # Team manager app with a room joined: no sidebar at all. The view buttons sit at the top of the page and a small gear menu holds
 # Refresh / Heats & lanes / Disconnect. Before joining, the sidebar still holds the PIN box. Add ?sidebar=1 to the address to get it back.
 _tm_menu = bool(TM_MODE and st.session_state.get("room_pin") and st.query_params.get("sidebar") != "1")
-if not _tm_menu:
+if not _tm_menu and _nav_views:
     st.sidebar.caption("Select view")
     with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
         for _i, _v in enumerate(_nav_views):
@@ -1650,7 +1652,7 @@ elif st.session_state.get("room_pin"):
         st.sidebar.markdown(f"<div style='font-size:0.72rem;color:var(--muted);font-weight:700;margin-top:4px;'>Results link in use</div>"
                             f"<a href='{html_escape(_rl_url, quote=True)}' target='_blank' rel='noopener' style='font-size:0.78rem;word-break:break-all;'>{html_escape(_rl_url)}</a>", unsafe_allow_html=True)
 else:
-    st.sidebar.info("Enter your room PIN below to join." if TM_MODE else "Sync across devices by creating a new room or rejoining an existing one.")
+    if not _hub_nogala: st.sidebar.info("Enter your room PIN below to join." if TM_MODE else "Sync across devices by creating a new room or rejoining an existing one.")
     
     def _gen_block():
         # Shown right under the load box (see _gen_slot below) so the next step is next to the Load button
@@ -1692,9 +1694,11 @@ else:
                         st.error(f"Upload Failed: {err}")
                         st.session_state["gala_df"] = original_df
                     
-    st.sidebar.markdown("---")
-    join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:")
-    if st.sidebar.button("Join Room") and join_pin:
+    if _hub_nogala: st.markdown("<style>.st-key-join_box{display:none !important;}</style>", unsafe_allow_html=True)
+    _join_box = st.sidebar.container(key="join_box")
+    _join_box.markdown("---")
+    join_pin = _join_box.text_input("Enter 5-Digit Room PIN to Rejoin:")
+    if _join_box.button("Join Room") and join_pin:
         with st.spinner("Joining..."):
             new_df = fetch_room(join_pin)
             if not new_df.empty:
@@ -1705,7 +1709,7 @@ else:
                 st.session_state["meet_name"] = load_room_meet(join_pin) or "Swim Gala Live"
                 st.session_state["meet_kw"] = "" if st.session_state["meet_name"] == "Swim Gala Live" else st.session_state["meet_name"]
                 st.rerun()
-            else: st.sidebar.error("Invalid PIN.")
+            else: _join_box.error("Invalid PIN.")
 
 if st.session_state.get("room_pin"):
     if st.query_params.get("room") != str(st.session_state["room_pin"]):
@@ -2848,7 +2852,7 @@ def rg_publish_ui(pin, kp):
             _lab = {f"{(n or 'No name yet')} · PIN {k} · {c} swims · {'heats loaded' if h else 'entries only'}": (k, n) for k, n, c, h in _gl}
             def _pick_gala():
                 _v = _lab.get(st.session_state.get(kp + "_pick"))
-                if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"] = _v[0], _v[1]
+                if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"], st.session_state["_gala_open_pin"] = _v[0], _v[1], _v[0]
             st.selectbox("Update an existing gala", list(_lab), index=None, placeholder="Pick one to update it (or leave empty for a new gala)", key=kp + "_pick", on_change=_pick_gala)
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
         _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
@@ -2858,7 +2862,9 @@ def rg_publish_ui(pin, kp):
             st.success(f"Gala name saved for guide {_pin_in}: {_gname}")
         else: st.error("Could not save the name (the gala_settings table needs its meet_name column).")
     _ssname = ""
-    if st.button("📤 Publish race guide", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
+    if st.session_state.get(kp + "_flash"): (st.success if st.session_state[kp + "_flash"][0] else st.error)(st.session_state[kp + "_flash"][1])
+    if st.button("🏁 Create room", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
+        st.session_state.pop(kp + "_flash", None)
         try:
             with st.spinner("Reading the heat sheet..."):
                 if _src == "PDF":
@@ -2900,8 +2906,12 @@ def rg_publish_ui(pin, kp):
                     if _nm:
                         save_room_meet(_pn, _nm)
                         _msg += f" Gala name: {_nm}."
+                if _ok and pin is None:
+                    st.session_state[kp + "_last"] = _pn
+                    st.session_state["_gala_open_pin"] = str(_pn)
+                    st.session_state[kp + "_flash"] = (True, _msg)
+                    st.rerun()   # the buttons that need a gala appear now; the message above is kept across the rerun
                 (st.success if _ok else st.error)(_msg)
-                if _ok and pin is None: st.session_state[kp + "_last"] = _pn
     if pin is None and st.session_state.get(kp + "_last"):
         _lp = st.session_state[kp + "_last"]
         st.markdown(f"**Guide PIN: {_lp}** (type it above to update this guide later)")
@@ -4851,6 +4861,9 @@ def render_heat_view(all_races, current_race):
     if _hv_nrid is not None: hv_notes_dialog(_hv_nrid)
 
 # --- ⏱ LIVE RACE LOGGER (ULTRA-COMPACT MOBILE UI) ---
+if _hub_nogala:
+    st.info("👈 Open the left menu and create the main gala room: pick the entries list or heat sheet and tap Create room. The other screens appear once it exists.")
+    st.stop()
 if TM_MODE and not st.session_state.get("room_pin"):
     st.info("👋 Enter your room PIN in the sidebar (or open the link you were given) to start.")
     with st.expander("🏊 First time? Set up your club", expanded=bool(st.query_params.get("guide"))):
