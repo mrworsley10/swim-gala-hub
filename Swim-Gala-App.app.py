@@ -1662,8 +1662,9 @@ else:
                         st.session_state["gala_df"] = original_df
                     
     st.sidebar.markdown("---")
-    join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:")
-    if st.sidebar.button("Join Room") and join_pin:
+    _show_join = TM_MODE or st.query_params.get("old") == "1"   # the hub no longer shows the PIN box (add ?old=1 to bring it back); the team manager app needs it
+    join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:") if _show_join else ""
+    if _show_join and st.sidebar.button("Join Room") and join_pin:
         with st.spinner("Joining..."):
             new_df = fetch_room(join_pin)
             if not new_df.empty:
@@ -2740,7 +2741,7 @@ def rg_publish_ui(pin, kp):
     _f, _u = None, ""
     if _src == "PDF": _f = st.file_uploader("Entries list or heat sheet PDF", type=["pdf"], key=kp + "_pdf")
     else: _u = st.text_input("Link to the heat sheet (the PDF, or the results page that lists it)", key=kp + "_url").strip()
-    _ss = st.text_input("Session starts at event no. (e.g. 1, 5, 20)", value=str(st.session_state.get("session_starts", "") or ""), key=kp + "_ss")
+    _ss = ""   # session start numbers are not asked for any more
     _pin_in, _gname = "", ""
     if pin is None:
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
@@ -2762,6 +2763,12 @@ def rg_publish_ui(pin, kp):
             _rows = list({(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else ""): r for r in _rows}.values())
             _pn = pin or _pin_in or get_unique_guide_pin()
             _entries_only = any(r["heat"] is None for r in _rows)
+            if _pn and not _entries_only and (pin or _pin_in):   # a heat sheet has no session numbers: keep the ones the entries list already gave each event
+                try:
+                    _sess = {int(g["event_no"]): g.get("session") for g in _guide_rows(_pn, "event_no,session") if g.get("session")}
+                    for r in _rows:
+                        if int(r["event_no"]) in _sess: r["session"] = _sess[int(r["event_no"])]
+                except Exception: pass
             if _pn and _entries_only and (pin or _pin_in):
                 try:
                     _have = {int(g["event_no"]) for g in _guide_rows(_pn, "event_no,heat") if g.get("heat") is not None}
@@ -2786,10 +2793,7 @@ def rg_publish_ui(pin, kp):
 
 if not st.session_state.get("room_pin"):
     with _rg_slot.expander("🏁 Main gala room - all clubs (no club needed)"):
-        st.caption("Load the whole meet for EVERY club: the entries list (accepted entries / confirmation of entry) or the heat sheet, as a PDF or a link. It gets one PIN. Parents use it for the race guide and each club's team manager uses it in the Team Manager app (First time? Set up your club). Load the heat sheet on the same PIN when it comes out.")
         rg_publish_ui(None, "rgo")
-        with st.expander("One-off Supabase setup (SQL)"):
-            st.code(RACE_GUIDE_SQL, language="sql")
 
 def hytek_clubs(lines):
     """Clubs in a Hy-Tek entry list (club headings) or heat sheet (team names on the rows) with their swimmer counts: {club: swimmers}."""
