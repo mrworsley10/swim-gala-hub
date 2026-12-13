@@ -2733,6 +2733,29 @@ def get_unique_guide_pin():
         if not a.data and not b.data: return cand
     return None
 
+def guide_list(force=False):
+    """The galas that already have a race guide: [(pin, name, swims, has_heats)], newest first. Kept in the session; force=True re-reads it."""
+    if not force and "_gl_cache" in st.session_state: return st.session_state["_gl_cache"]
+    agg, out = {}, []
+    try:
+        _from = 0
+        while _from < 30000:
+            _r = supabase.table("race_guide").select("id,room_pin,heat").order("id").range(_from, _from + 999).execute().data or []
+            for g in _r:
+                a = agg.setdefault(str(g["room_pin"]), [0, False, 0])
+                a[0] += 1; a[1] = a[1] or g.get("heat") is not None; a[2] = max(a[2], int(g["id"]))
+            if len(_r) < 1000: break
+            _from += 1000
+        _names = {}
+        try:
+            for g in (supabase.table("gala_settings").select("room_pin,meet_name").in_("room_pin", list(agg)).execute().data or [] if agg else []): _names[str(g["room_pin"])] = str(g.get("meet_name") or "").strip()
+        except Exception: pass
+        out = [(k, _names.get(k, ""), v[0], v[1]) for k, v in sorted(agg.items(), key=lambda kv: -kv[1][2])]
+    except Exception:
+        out = []
+    st.session_state["_gl_cache"] = out
+    return out
+
 def rg_publish_ui(pin, kp):
     """Race-guide publisher: a heat sheet PDF or a link, the session starts, then Publish. pin=None means a guide with no room
     and no club: it gets a new PIN, or a PIN typed in to update an earlier guide."""
@@ -2743,8 +2766,20 @@ def rg_publish_ui(pin, kp):
     _ss = ""   # session start numbers are not asked for any more
     _pin_in, _gname = "", ""
     if pin is None:
+        _gl = guide_list()
+        if _gl:
+            _lab = {f"{(n or 'No name yet')} · PIN {k} · {c} swims · {'heats loaded' if h else 'entries only'}": (k, n) for k, n, c, h in _gl}
+            def _pick_gala():
+                _v = _lab.get(st.session_state.get(kp + "_pick"))
+                if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"] = _v[0], _v[1]
+            st.selectbox("Update an existing gala", list(_lab), index=None, placeholder="Pick one to update it (or leave empty for a new gala)", key=kp + "_pick", on_change=_pick_gala)
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
         _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
+    if pin is None and _pin_in and _gname and st.button("💾 Save the gala name only", key=kp + "_savename"):
+        if save_room_meet(_pin_in, _gname):
+            st.session_state.pop("_gl_cache", None)
+            st.success(f"Gala name saved for guide {_pin_in}: {_gname}")
+        else: st.error("Could not save the name (the gala_settings table needs its meet_name column).")
     if st.button("📤 Publish race guide", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
         try:
             with st.spinner("Reading the heat sheet..."):
@@ -2776,6 +2811,7 @@ def rg_publish_ui(pin, kp):
             if not _pn: st.error("Could not set up a PIN (connection problem, or the race_guide table is missing - run the SQL once). Nothing was published.")
             else:
                 _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (pin or _pin_in))
+                if _ok: st.session_state.pop("_gl_cache", None)
                 if _ok and pin is None:
                     _nm = _gname or acc_meet_name(_ln)
                     if _nm:
