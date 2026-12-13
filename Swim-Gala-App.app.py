@@ -552,6 +552,7 @@ if "active_race_key" not in st.session_state: st.session_state["active_race_key"
 _hub_noroom = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
 # Until a main gala room has been created (or picked) the hub offers nothing but the main gala box; the buttons come back once it exists
 _hub_nogala = bool(_hub_noroom and not str(st.session_state.get("_gala_open_pin") or "").strip())
+if _hub_noroom and not _hub_nogala: st.session_state["meet_name"] = st.session_state.get("_gala_open_name") or "Swim Gala Live"   # the header names the gala, not the last team looked at
 st.sidebar.title("Navigation")
 _TM_SUBS = (VIEW_ROLL, VIEW_TM, VIEW_WALL)
 if "nav_selection" not in st.session_state:
@@ -2872,7 +2873,7 @@ def rg_publish_ui(pin, kp):
             _lab = {f"{(n or 'No name yet')} · PIN {k} · {c} swims · {'heats loaded' if h else 'entries only'}": (k, n) for k, n, c, h in _gl}
             def _pick_gala():
                 _v = _lab.get(st.session_state.get(kp + "_pick"))
-                if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"], st.session_state["_gala_open_pin"] = _v[0], _v[1], _v[0]
+                if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"], st.session_state["_gala_open_pin"], st.session_state["_gala_open_name"] = _v[0], _v[1], _v[0], (_v[1] or "")
             st.selectbox("Update an existing gala", list(_lab), index=None, placeholder="Pick one to update it (or leave empty for a new gala)", key=kp + "_pick", on_change=_pick_gala)
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
         _pin_in = st.text_input("Guide PIN (leave empty for a new one, or type an earlier guide's PIN to update it)", key=kp + "_pin").strip()
@@ -2923,6 +2924,7 @@ def rg_publish_ui(pin, kp):
                 if _ok: st.session_state.pop("_gl_cache", None)
                 if _ok and pin is None:
                     _nm = _gname or acc_meet_name(_ln) or _ssname
+                    st.session_state["_gala_open_name"] = _nm or ""
                     if _nm:
                         save_room_meet(_pn, _nm)
                         _msg += f" Gala name: {_nm}."
@@ -3902,7 +3904,7 @@ if _hub_noroom and _gala_pin:   # no club room: Team Summary reads one club out 
         if _gteam:
             st.session_state["gala_df"] = fetch_gala_club(_gala_pin, _gteam)
             st.session_state["room_club"] = _gteam
-            st.session_state["meet_name"] = f"{_gteam} - {load_room_meet(_gala_pin) or 'Gala'}"
+            st.session_state["meet_name"] = f"{_gteam} - {st.session_state.get('_gala_open_name') or 'Gala'}"
         else: st.session_state["gala_df"] = pd.DataFrame()
     elif not st.session_state["gala_df"].empty: st.session_state["gala_df"] = pd.DataFrame()
 df = st.session_state["gala_df"]
@@ -5625,12 +5627,23 @@ elif page_selection == VIEW_MEDALS:
     @media print { section[data-testid="stSidebar"], header, .stButton, .app-header { display: none !important; } }
     </style>""", unsafe_allow_html=True)
     st.markdown("### 🏅 Medal Table")
-    st.caption("Gold, silver and bronze for every event and age group (all clubs), read from the official results link. Press Refresh when new results are published.")
+    _md_gala = str(st.session_state.get("_gala_open_pin") or "").strip() if _hub_noroom else ""   # no club room: the medals come from the main gala room itself
+    st.caption("Gold, silver and bronze for every event (all clubs), from the results already in the main gala room." if _md_gala else "Gold, silver and bronze for every event and age group (all clubs), read from the official results link. Press Refresh when new results are published.")
     _md_url = room_gala_url(st.session_state.get("gala_df")) or st.session_state.get("last_url", "") or str(st.session_state.get("rglo_url", "") or st.session_state.get("rgo_url", "") or "").strip()
-    if not _md_url:
+    if not _md_url and not _md_gala:
         _md_url = st.text_input("Results link", value="", key="md_url", placeholder="https://...  (the Sportsystems results link; no room is open, so it is needed here)").strip()
     def _md_read():
         try:
+            if _md_gala:
+                _gr, _ = fetch_main_room(supabase, _md_gala)
+                _rr = []
+                for _g in _gr:
+                    _pm = re.search(r"(\d+)\s*(?:st|nd|rd|th)", str(_g.get("placing") or ""))
+                    if _pm: _rr.append((f"Event {_g['event_no']} " + re.sub(r"^Event\s*\d*\s*", "", str(_g.get("event") or "")).strip(), int(_pm.group(1)), _g.get("swimmer"), _g.get("age"), _g.get("club"), _g.get("result_time") or "", ""))
+                _r = pd.DataFrame(_rr, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time", "Heading"])
+                st.session_state["_medals"] = {"df": _r, "at": datetime.now().strftime("%H:%M:%S")}
+                st.session_state.pop("_medals_err", None)
+                return
             _r, _d = read_gala_results(_md_url)
             st.session_state["_medals"] = {"df": _r, "at": datetime.now().strftime("%H:%M:%S")}
             st.session_state.pop("_medals_err", None)
@@ -5638,10 +5651,10 @@ elif page_selection == VIEW_MEDALS:
             st.session_state["_medals_err"] = str(_e)
     _md_c1, _md_c2 = st.columns([1, 1])
     with _md_c1:
-        _md_refresh = st.button("🔄 Refresh results", key="md_refresh", use_container_width=True, type="primary", disabled=not _md_url)
+        _md_refresh = st.button("🔄 Refresh results", key="md_refresh", use_container_width=True, type="primary", disabled=not (_md_url or _md_gala))
     with _md_c2:
         _md_latest = st.checkbox("Latest events first", value=True, key="md_latest")
-    if _md_url and (_md_refresh or "_medals" not in st.session_state):
+    if (_md_url or _md_gala) and (_md_refresh or _md_gala or "_medals" not in st.session_state):
         with st.spinner("⏳ Reading the results, one moment..."): _md_read()
     if st.session_state.get("_medals_err"): st.error(f"Couldn't read the results link: {st.session_state['_medals_err']}")
     _md = st.session_state.get("_medals")
