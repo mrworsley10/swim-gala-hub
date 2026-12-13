@@ -506,7 +506,9 @@ _CSS = """
         .st-key-hv_events div[data-testid="stHorizontalBlock"] { align-items: center !important; }
         .st-key-tm_nav button { padding-left: 4px !important; padding-right: 4px !important; }
         .st-key-tm_nav button { min-height: 52px !important; }
-        .st-key-tm_nav button p { font-size: 0.74rem !important; line-height: 1.15 !important; white-space: normal !important; }
+        .st-key-tm_nav button p { font-size: 0.74rem !important; line-height: 1.15 !important; white-space: normal !important; margin: 0 !important; }
+        .st-key-tm_nav button [data-testid="stMarkdownContainer"] { display: flex !important; flex-direction: column !important; align-items: center !important; gap: 2px !important; }
+        .st-key-tm_nav button [data-testid="stMarkdownContainer"] p:first-child { font-size: 1.15rem !important; }   /* the icon sits above the words */
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(1) { flex: 1 1 0 !important; }
         .st-key-search_row div[data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 0 0 112px !important; width: 112px !important; }
         .rc-act { display: none; }
@@ -876,10 +878,10 @@ def broadcast_dialog():
                 st.error(f"Failed to clear announcement: {e}")
 
 if page_selection in (VIEW_ROLL, VIEW_TM, VIEW_WALL):
-    _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅ Roll Call"), (VIEW_TM, "🚩 Marshalling"), (VIEW_WALL, "📋 Race Info")) if v in _tm_subs_ok]
+    _tmv = [(v, lbl) for v, lbl in ((VIEW_ROLL, "✅\n\nRoll Call"), (VIEW_TM, "🚩\n\nMarshalling"), (VIEW_WALL, "📋\n\nRace Info")) if v in _tm_subs_ok]
     if len(_tmv) > 1:
         with keyed_container("tm_nav"):
-            for _tc, (_tv, _tl) in zip(st.columns(len(_tmv) + 1), _tmv + [(None, "📢 Broadcast")]):
+            for _tc, (_tv, _tl) in zip(st.columns(len(_tmv) + 1), _tmv + [(None, "📢\n\nBroadcast")]):
                 if _tv is None:
                     _tc.button(_tl, key="tmnav_broadcast", use_container_width=True, on_click=_open_broadcast)
                 else:
