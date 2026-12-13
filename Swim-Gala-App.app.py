@@ -1588,6 +1588,7 @@ _gen_slot = st.sidebar.container()   # holds the Check import box and the Genera
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
 _rg_slot = st.sidebar.container()   # the "race guide only" box; filled in once rg_publish_ui is defined further down
+_live_slot = st.sidebar.container()   # live results for the race guide; filled in once the results reader is defined further down
 _add_slot = st.sidebar.container()
 _role_slot = st.sidebar.container()
 if st.session_state.get("room_pin"):
@@ -2616,6 +2617,95 @@ def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
         except Exception as _te: st.session_state["_scrape_times"] = {"error": str(_te)}
         return matched, None
     except Exception as e: return 0, str(e)
+
+# --- LIVE RESULTS INTO THE RACE GUIDE (every club, not just ours) ---
+def plan_guide_results(guide_rows, found, official):
+    """guide_rows: race_guide rows (id, event_no, swimmer, result_time, placing). found / official: from scrape_results_pages.
+    A result matches a guide swim when the event number and the FIRST and LAST name match (either order).
+    Returns (rows that need writing [{id, result_time, placing}], results matched, the event after the newest one with a result or None).
+    Pure function: the GitHub job uses it too."""
+    def _k(name):
+        t = _name_tokens(name)
+        return frozenset((t[0], t[-1])) if len(t) >= 2 else None
+    def _ev(e):
+        m = re.search(r"\d+", str(e or ""))
+        return int(m.group()) if m else None
+    idx = {}
+    for r in guide_rows:
+        k = _k(r.get("swimmer"))
+        if k and r.get("event_no") is not None: idx.setdefault((int(r["event_no"]), k), []).append(r)
+    want = {}
+    for evt, _stroke, name, badge in found:
+        for r in idx.get((_ev(evt), _k(name)), []): want.setdefault(r["id"], {})["placing"] = badge
+    for evt, _stroke, name, val in official:
+        for r in idx.get((_ev(evt), _k(name)), []): want.setdefault(r["id"], {})["result_time"] = val
+    out, done_events = [], set()
+    for r in guide_rows:
+        w = want.get(r["id"], {})
+        t = w.get("result_time", r.get("result_time")); pl = w.get("placing", r.get("placing"))
+        if (t or pl) and r.get("event_no") is not None: done_events.add(int(r["event_no"]))
+        if w and ((t or "") != (r.get("result_time") or "") or (pl or "") != (r.get("placing") or "")):
+            out.append({"id": r["id"], "result_time": t, "placing": pl})
+    cur = None
+    if done_events:
+        later = sorted({int(r["event_no"]) for r in guide_rows if r.get("event_no") is not None and int(r["event_no"]) > max(done_events)})
+        cur = later[0] if later else max(done_events)
+    return out, len(want), cur
+
+def update_guide_results(pin, url):
+    """Read the results link and write times and placings into the room's race guide (every club), then move the 'racing now' marker
+    to the event after the newest result. Returns a short message."""
+    guide, start = [], 0
+    while True:
+        r = supabase.table("race_guide").select("id,event_no,swimmer,result_time,placing").eq("room_pin", str(pin)).order("id").range(start, start + 999).execute()
+        guide.extend(r.data or [])
+        if len(r.data or []) < 1000: break
+        start += 1000
+    if not guide: return "No race guide is published for this room yet, so there is nothing to fill in."
+    found, official = scrape_results_pages(url, "")
+    changes, matched, cur = plan_guide_results(guide, found, official)
+    for i in range(0, len(changes), 200):
+        supabase.table("race_guide").upsert([dict(c, room_pin=str(pin)) for c in changes[i:i+200]], on_conflict="id").execute()
+    note = ""
+    if cur is not None:
+        try:
+            ex = supabase.table("gala_settings").select("room_pin").eq("room_pin", str(pin)).execute()
+            if ex.data: supabase.table("gala_settings").update({"current_event": int(cur)}).eq("room_pin", str(pin)).execute()
+            else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "current_event": int(cur)}).execute()
+            note = f" 'Racing now' set to event {cur}."
+        except Exception: note = " (Could not move the 'racing now' marker: the current_event column may be missing.)"
+    return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
+
+def rg_live_ui(pin, kp):
+    """Live results for the race guide: an 'Update now' button, and optionally a refresh every 2 minutes while the hub is open."""
+    _u0 = ""
+    try: _u0 = room_gala_url(st.session_state.get("gala_df")) if pin else ""
+    except Exception: _u0 = ""
+    _url = st.text_input("Results link", value=str(_u0 or st.session_state.get("last_url", "") or ""), key=kp + "_url", help="The Sportsystems results link for the meet.").strip()
+    _pn = pin
+    if pin is None: _pn = st.text_input("Guide PIN", value=str(st.session_state.get("rgo_last", "") or ""), key=kp + "_pin").strip()
+    _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", key=kp + "_auto")
+    def _go():
+        try:
+            with st.spinner("Reading the results..."): st.session_state[kp + "_msg"] = update_guide_results(_pn, _url)
+        except Exception as _e:
+            st.session_state[kp + "_msg"] = f"Could not update: {_e}"
+        st.session_state[kp + "_t"] = datetime.now().timestamp()
+    if st.button("🔄 Update results now", key=kp + "_now", disabled=not (_url and _pn)): _go()
+    @st.fragment(run_every=120 if (_auto and _url and _pn) else None)
+    def _tick():
+        if _auto and _url and _pn and datetime.now().timestamp() - st.session_state.get(kp + "_t", 0) >= 100: _go()
+        _m = st.session_state.get(kp + "_msg")
+        if _m: st.caption(f"{datetime.now():%H:%M:%S} · {_m}")
+    _tick()
+
+if st.session_state.get("room_pin"):
+    with _live_slot.expander("📡 Live results for the race guide"):
+        st.caption("Fills in times and placings for every club in the parents' race guide, from the results link.")
+        rg_live_ui(st.session_state["room_pin"], "rgl")
+else:
+    with _live_slot.expander("📡 Live results for a guide-only PIN"):
+        rg_live_ui(None, "rglo")
 
 # --- OFFICIAL RESULTS FROM A MEET CENTRE RESULTS PDF (one PDF per event) ---
 RES_TIME = r"(?:\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2})"
