@@ -915,6 +915,40 @@ def publish_race_guide(pin, rows, replace_all=True):
     except Exception as e:
         return False, f"Not published: {e}. The race_guide table may be missing in Supabase (run the SQL shown below once)."
 
+def entries_programme_rows(lines):
+    """Every club's swims from an ENTRIES list (accepted entries, confirmation of entry, team entries), as race guide rows. These lists
+    have no heats or lanes yet (heat/lane None), so the guide shows them as entries until the heat sheet is published."""
+    if is_confirmation_entries(lines): clubs, fn = list(hytek_clubs(lines)), (lambda c: parse_confirmation_lines(lines, c))
+    elif is_hytek_entries(lines): clubs, fn = list(hytek_clubs(lines)), (lambda c: parse_hytek_entry_lines(lines, c))
+    elif is_snowpen_entries(lines): clubs, fn = list(snowpen_clubs(lines)), (lambda c: parse_snowpen_lines(lines, c, exact=True))
+    else: return []
+    keep_note = st.session_state.get("_import_note")
+    rows = []
+    for c in clubs:
+        for e in fn(c):
+            en = _evt_no(e.get("Event"))
+            if en == -1: continue
+            h = str(e.get("Heat", "") or "").strip()
+            has_heat = h.isdigit() and int(h) > 0
+            rows.append({"event_no": en, "event": e.get("Event"), "session": safe_int(e.get("Session"), 1), "heat": int(h) if has_heat else None,
+                         "lane": (safe_int(e.get("Lane"), 0) or None) if has_heat else None, "swimmer": e.get("Swimmer"), "club": c,
+                         "age": safe_str(e.get("Age")), "entry_time": safe_str(e.get("Entry Time"))})
+    if keep_note is None: st.session_state.pop("_import_note", None)
+    else: st.session_state["_import_note"] = keep_note
+    return rows
+
+def _rg_stash_entries(lines):
+    """Called by the entries readers: remember every club's swims so the room's race guide (and so every club's team manager) has them."""
+    if st.session_state.get("_rg_inner"): return
+    st.session_state["_rg_inner"] = True
+    try: rows = entries_programme_rows(lines)
+    except Exception: rows = []
+    finally: st.session_state["_rg_inner"] = False
+    if rows:
+        d = st.session_state.get("_rg_pending") or {}
+        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "")] = r
+        st.session_state["_rg_pending"] = d
+
 def _rg_reset():
     st.session_state.pop("_rg_pending", None)
     st.session_state.pop("_link_heat_lines", None)
@@ -925,14 +959,21 @@ def _rg_stash(lines):
     except Exception: return
     if rows:
         d = st.session_state.get("_rg_pending") or {}
-        for r in rows: d[(r["event_no"], r["heat"], r["lane"])] = r
+        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "")] = r
         st.session_state["_rg_pending"] = d
 
 def _rg_publish_pending(pin):
     """Publish the remembered heat sheet as this room's race guide. Returns a short sentence for the user ('' if there was nothing to publish)."""
     d = st.session_state.pop("_rg_pending", None)
     if not d: return ""
-    ok, msg = publish_race_guide(pin, list(d.values()), replace_all=False)
+    rows = list(d.values())
+    if any(r["heat"] is None for r in rows):   # entries only: never replace an event that already has real heats and lanes
+        try:
+            have = {int(x["event_no"]) for x in _guide_rows(pin, "event_no,heat") if x.get("heat") is not None}
+            rows = [r for r in rows if not (r["heat"] is None and int(r["event_no"]) in have)]
+        except Exception: pass
+        if not rows: return ""
+    ok, msg = publish_race_guide(pin, rows, replace_all=False)
     return (" " + msg) if ok else (" ⚠️ " + msg)
 
 def _evt_no(event):
@@ -1514,6 +1555,14 @@ if st.session_state.get("room_pin"):
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state.pop("_cut_key", None)
         st.rerun()
+    if TM_MODE:
+        with st.sidebar.expander("🏁 Heats & lanes out? Update"):
+            st.caption("When the heat sheet has been published, this fills in your heats and lanes. Your roll call ticks stay.")
+            _sgp = st.text_input("Meet guide PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
+            if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club"))):
+                with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))
+                st.rerun()
+            if not st.session_state.get("room_club"): st.caption("This room has no club saved, so it cannot be updated from the guide.")
     if st.sidebar.button("🚪 Disconnect"):
         st.session_state["room_pin"] = None
         st.session_state["gala_df"] = pd.DataFrame()
@@ -2094,71 +2143,72 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
                                             f"until you load the start lists.")
     return entries
 
-# --- ACCEPTED ENTRIES, "Version 1 Page 1 of 67" FORMAT (e.g. Speedo Manchester Snowpen 2026) ---
-# Each page starts "Meet name" / "Accepted Entries". A club heading follows only where a new club begins (it is NOT repeated
-# on the next page). Swimmer line: "Alba Vazzana 13" (the number is the 2-digit BIRTH YEAR, so 13 = 2013), then one line per event:
-# "Event 101 Female 11 Yrs/Over 400m Freestyle 4:51.87 Session 01 - 19/12/26". No heats or lanes yet.
-SN_SW = re.compile(r"^(.+?[A-Za-z)].*?) (\d\d)$")
-SN_EV = re.compile(r"^Event (\d+) (.+?)\s+(\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d|NT)?\s*Session (\d+) - (\d\d)/(\d\d)/(\d\d)\s*$")
-SN_PAGE = re.compile(r"^Version \d+ Page \d+ of \d+$")
-
-def is_snowpen_entries(lines):
-    return sum(1 for l in lines[:400] if l.strip() == "Accepted Entries") >= 1 and any(SN_EV.match(l.strip()) for l in lines[:400])
-
-def _snowpen_records(lines):
-    """[(club, name, birth year 'yy', event match)] in the order of the list."""
-    club, sw, recs, after_head = None, None, [], False
-    for raw in lines:
-        l = raw.strip()
-        if not l or SN_PAGE.match(l): continue
-        if l == "Accepted Entries":
-            after_head = True
-            continue
-        m = SN_EV.match(l)
-        if m:
-            if sw: recs.append((sw[0], sw[1], sw[2], m))
-            after_head = False
-            continue
-        m = SN_SW.match(l)
-        if m and not l.startswith("Event"):
-            sw = (club, m.group(1).strip(), m.group(2))
-            after_head = False
-            continue
-        if after_head:   # the line under "Accepted Entries" that is not a swimmer is a new club heading
-            club, sw, after_head = l, None, False
-    return recs
-
-def snowpen_clubs(lines):
-    seen = {}
-    for c, name, yy, _m in _snowpen_records(lines):
-        if c: seen.setdefault(c, set()).add((name, yy))
-    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
-
-def parse_snowpen_lines(lines, club_keyword, exact=False):
-    kw = (club_keyword or "").strip().lower()
-    if not kw:
-        st.session_state["_acc_need_club"] = True
-        return []
-    recs = _snowpen_records(lines)
-    clubs = sorted({r[0] for r in recs if r[0]})
-    use = [c for c in clubs if c.lower() == kw] or ([] if exact else [c for c in clubs if kw in c.lower()])
-    entries, done = [], set()
-    for c, name, yy, m in recs:
-        if c not in use or not is_valid_swimmer_name(name): continue
-        en, desc, t, sess, _dd, _mm, gyy = m.groups()
-        if (name.lower(), en) in done: continue   # the list sometimes prints the same event twice
-        done.add((name.lower(), en))
-        desc = re.sub(r"(\d\d)\s*/Over", r"\1 Yrs/Over", desc)   # "09 /Over" and "09/Over" -> "09 Yrs/Over"
-        birth_year = str(_acc_year(yy))
-        age = str(_acc_year(gyy) - int(birth_year))   # age at 31 Dec of the gala year (the list gives no full birth date)
-        t = (t or "").strip()
-        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Birth Year": birth_year, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
-                        "Entry Time": t if t and t != "NT" else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
-    if entries:
-        st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
-                                            f"until you load the start lists.")
-    return entries
-
+# --- ACCEPTED ENTRIES, "Version 1 Page 1 of 67" FORMAT (e.g. Speedo Manchester Snowpen 2026) ---
+# Each page starts "Meet name" / "Accepted Entries". A club heading follows only where a new club begins (it is NOT repeated
+# on the next page). Swimmer line: "Alba Vazzana 13" (the number is the 2-digit BIRTH YEAR, so 13 = 2013), then one line per event:
+# "Event 101 Female 11 Yrs/Over 400m Freestyle 4:51.87 Session 01 - 19/12/26". No heats or lanes yet.
+SN_SW = re.compile(r"^(.+?[A-Za-z)].*?) (\d\d)$")
+SN_EV = re.compile(r"^Event (\d+) (.+?)\s+(\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d|NT)?\s*Session (\d+) - (\d\d)/(\d\d)/(\d\d)\s*$")
+SN_PAGE = re.compile(r"^Version \d+ Page \d+ of \d+$")
+
+def is_snowpen_entries(lines):
+    return sum(1 for l in lines[:400] if l.strip() == "Accepted Entries") >= 1 and any(SN_EV.match(l.strip()) for l in lines[:400])
+
+def _snowpen_records(lines):
+    """[(club, name, birth year 'yy', event match)] in the order of the list."""
+    club, sw, recs, after_head = None, None, [], False
+    for raw in lines:
+        l = raw.strip()
+        if not l or SN_PAGE.match(l): continue
+        if l == "Accepted Entries":
+            after_head = True
+            continue
+        m = SN_EV.match(l)
+        if m:
+            if sw: recs.append((sw[0], sw[1], sw[2], m))
+            after_head = False
+            continue
+        m = SN_SW.match(l)
+        if m and not l.startswith("Event"):
+            sw = (club, m.group(1).strip(), m.group(2))
+            after_head = False
+            continue
+        if after_head:   # the line under "Accepted Entries" that is not a swimmer is a new club heading
+            club, sw, after_head = l, None, False
+    return recs
+
+def snowpen_clubs(lines):
+    seen = {}
+    for c, name, yy, _m in _snowpen_records(lines):
+        if c: seen.setdefault(c, set()).add((name, yy))
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
+
+def parse_snowpen_lines(lines, club_keyword, exact=False):
+    _rg_stash_entries(lines)
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    recs = _snowpen_records(lines)
+    clubs = sorted({r[0] for r in recs if r[0]})
+    use = [c for c in clubs if c.lower() == kw] or ([] if exact else [c for c in clubs if kw in c.lower()])
+    entries, done = [], set()
+    for c, name, yy, m in recs:
+        if c not in use or not is_valid_swimmer_name(name): continue
+        en, desc, t, sess, _dd, _mm, gyy = m.groups()
+        if (name.lower(), en) in done: continue   # the list sometimes prints the same event twice
+        done.add((name.lower(), en))
+        desc = re.sub(r"(\d\d)\s*/Over", r"\1 Yrs/Over", desc)   # "09 /Over" and "09/Over" -> "09 Yrs/Over"
+        birth_year = str(_acc_year(yy))
+        age = str(_acc_year(gyy) - int(birth_year))   # age at 31 Dec of the gala year (the list gives no full birth date)
+        t = (t or "").strip()
+        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Birth Year": birth_year, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
+                        "Entry Time": t if t and t != "NT" else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
+                                            f"until you load the start lists.")
+    return entries
+
 def _hytek_session(en):
     """Hy-Tek lists carry no sessions. The 'Session starts at event no.' box (e.g. '1, 5, 20') says where each one begins."""
     try: starts = sorted({int(x) for x in re.findall(r"\d+", str(st.session_state.get("session_starts", "") or ""))})
@@ -2189,6 +2239,7 @@ def is_hytek_entries(lines):
     return any("MEET MANAGER" in l.upper() and "HY-TEK" in l.upper() for l in lines[:40]) and any(HT_SW.match(l) for l in lines[:400])
 
 def parse_hytek_entry_lines(lines, club_keyword):
+    _rg_stash_entries(lines)
     kw = (club_keyword or "").strip().lower()
     if not kw:
         st.session_state["_acc_need_club"] = True
@@ -2300,6 +2351,7 @@ def _ce_scan(lines):
     return recs
 
 def parse_confirmation_lines(lines, club_keyword):
+    _rg_stash_entries(lines)
     kw = (club_keyword or "").strip().lower()
     if not kw:
         st.session_state["_acc_need_club"] = True
@@ -2355,6 +2407,15 @@ def rg_is_ours(r, ours):
 def rg_event_title(ev):
     return re.sub(r"^Event\s+\d+\s*", "", str(ev)).strip()
 
+def rg_secs(t):
+    """Entry time text to seconds for sorting ('1:05.30' -> 65.3); unknown times sort last."""
+    m = re.match(r"^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$", str(t or ""))
+    return (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else 1e9
+
+def rg_where(r):
+    """'Heat 3 · Lane 4', or a note while only the entries are known (no heat sheet yet)."""
+    return "Heats not out yet" if r.get("heat") is None else f"Heat {r.get('heat')} · Lane {r.get('lane')}"
+
 def rg_heats_html(rows, ours):
     """HTML cards, one per heat, for the swims of ONE event. Swimmers in `ours` (name keys) are highlighted."""
     out, by_heat = [], {}
@@ -2362,7 +2423,7 @@ def rg_heats_html(rows, ours):
     n_heats = len(by_heat)
     for h in sorted(by_heat, key=lambda x: (x is None, x)):
         cells = []
-        for r in sorted(by_heat[h], key=lambda x: x.get("lane") or 0):
+        for r in sorted(by_heat[h], key=(lambda x: rg_secs(x.get("entry_time"))) if h is None else (lambda x: x.get("lane") or 0)):
             mine = rg_is_ours(r, ours)
             res = str(r.get("result_time") or "").strip()
             plc = str(r.get("placing") or "").strip()
@@ -2371,7 +2432,8 @@ def rg_heats_html(rows, ours):
             cells.append(f"<div class='rg-row{' rg-ours' if mine else ''}'><div class='rg-lane'>{html_escape(str(r.get('lane') or ''))}</div>"
                          f"<div><div class='rg-name'>{'⭐ ' if mine else ''}{html_escape(str(r.get('swimmer') or ''))}</div>"
                          f"<div class='rg-club'>{html_escape(str(r.get('club') or ''))} · age {html_escape(str(r.get('age') or ''))}</div></div>{right}</div>")
-        out.append(f"<div class='rg-heat'><div class='rg-heat-title'>HEAT {h} of {n_heats}</div>{''.join(cells)}</div>")
+        title = "ENTRIES (fastest first) · the heats are not out yet" if h is None else f"HEAT {h} of {n_heats}"
+        out.append(f"<div class='rg-heat'><div class='rg-heat-title'>{title}</div>{''.join(cells)}</div>")
     return "".join(out)
 
 @st.cache_data(ttl=25)
@@ -2405,7 +2467,7 @@ def render_race_guide(pin, our_names):
         st.info("The race guide is not available yet.")
         return
     if not rows:
-        st.info("The race guide has not been published yet. It appears once the Team Manager has loaded the heat sheet.")
+        st.info("The race guide has not been published yet. It appears once the Team Manager has loaded the entries or the heat sheet.")
         return
     ours = {rg_key(n) for n in our_names}
     cur = load_current_event(pin)
@@ -2449,7 +2511,7 @@ def render_race_guide(pin, our_names):
         for r in mine_rows:
             icon = "✅" if cur and r["event_no"] < cur else "🔴" if r["event_no"] == cur else "⏳" if cur else ""
             st.markdown(f"<div class='rg-heat rg-ours'><div class='rg-heat-title'>{icon} EVENT {r['event_no']} · {html_escape(rg_event_title(r.get('event')))} · Session {r.get('session') or 1}</div>"
-                        f"<div class='rg-club'>Heat {r.get('heat')} · Lane {r.get('lane')} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
+                        f"<div class='rg-club'>{rg_where(r)} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
 
     find = st.text_input("🔎 Find a swimmer or club", key="rg_find", placeholder="e.g. Isla or Warrington").strip().lower()
     if len(find) >= 2:
@@ -2463,7 +2525,7 @@ def render_race_guide(pin, our_names):
             icon = "✅" if cur and r["event_no"] < cur else "🔴" if r["event_no"] == cur else "⏳" if cur else ""
             st.markdown(f"<div class='rg-heat{' rg-ours' if mine else ''}'><div class='rg-heat-title'>{icon} EVENT {r['event_no']} · {html_escape(rg_event_title(r.get('event')))} · Session {r.get('session') or 1}</div>"
                         f"<div class='rg-name'>{'⭐ ' if mine else ''}<b>{html_escape(str(r.get('swimmer') or ''))}</b> <span class='rg-club'>{html_escape(str(r.get('club') or ''))}</span></div>"
-                        f"<div class='rg-club'>Heat {r.get('heat')} · Lane {r.get('lane')} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
+                        f"<div class='rg-club'>{rg_where(r)} · entry {html_escape(str(r.get('entry_time') or ''))}</div></div>", unsafe_allow_html=True)
         return
 
     sessions = sorted({events[n][1] for n in nos})
@@ -2577,15 +2639,36 @@ def room_from_guide(guide_pin, club):
     rows = _guide_rows(guide_pin, "event,session,heat,lane,swimmer,age,entry_time", club)
     if not rows: return None, "No swims found for that club in the race guide."
     entries = [{"Session": r.get("session") or 1, "Swimmer": r.get("swimmer"), "Age": r.get("age") or "", "Event": r.get("event"),
-                "Heat": r.get("heat"), "Lane": r.get("lane") or 0, "Entry Time": r.get("entry_time") or "N/A", "Achieved Time": "", "Coach Notes": "",
+                "Heat": r.get("heat") if r.get("heat") is not None else "", "Lane": r.get("lane") or 0, "Entry Time": r.get("entry_time") or "N/A", "Achieved Time": "", "Coach Notes": "",
                 "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False} for r in rows]
     df, _merged = merge_same_swim_events(clean_import(entries))
     pin, err = create_room(df, "")
     if not pin: return None, err
     save_room_club(pin, club)
+    st.session_state["_tm_guide_pin"] = str(guide_pin)
     try: save_room_meet(pin, load_room_meet(guide_pin))
     except Exception: pass
     return pin, None
+
+def sync_room_from_guide(room_pin, guide_pin, club):
+    """After the heat sheet is published, give a club's room its heats and lanes (and any new swims) from the race guide. Attendance,
+    ticks and times stay as they are. Returns a message."""
+    rows = [r for r in _guide_rows(guide_pin, "event,session,heat,lane,swimmer,age,entry_time", club) if r.get("heat") is not None]
+    if not rows: return "The race guide has no heats for your club yet. Try again once the heat sheet has been loaded."
+    entries = [{"Session": r.get("session") or 1, "Swimmer": r.get("swimmer"), "Age": r.get("age") or "", "Event": r.get("event"), "Heat": r.get("heat"),
+                "Lane": r.get("lane") or 0, "Entry Time": r.get("entry_time") or "N/A", "Achieved Time": "", "Coach Notes": "",
+                "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False} for r in rows]
+    new_df, _m = merge_same_swim_events(clean_import(entries))
+    room_now = fetch_room(room_pin)
+    pl = plan_update(room_now, new_df)
+    if pl["matched"] == 0: return "None of the swims matched your room. Check the guide PIN and your club."
+    err = apply_room_updates(pl["updates"]) if pl["updates"] else None
+    if not err and len(pl["to_add"]):
+        _u = str(room_now["gala_url"].iloc[0]) if "gala_url" in room_now.columns and not room_now.empty and pd.notna(room_now["gala_url"].iloc[0]) else ""
+        err = add_rows_to_room(room_pin, pl["to_add"], _u)
+    if err: return f"The update did not finish: {err}. It is safe to press it again."
+    st.session_state["gala_df"] = fetch_room(room_pin)
+    return f"Heats and lanes updated for {pl['matched']} swims" + (f", {len(pl['to_add'])} new swims added" if len(pl["to_add"]) else "") + "."
 
 def get_unique_guide_pin():
     """A 5-digit PIN used by no room and no race guide. None if that could not be checked."""
