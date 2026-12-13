@@ -3185,6 +3185,16 @@ def update_guide_results(pin, url):
     if not guide: return "No race guide is published for this room yet, so there is nothing to fill in."
     found, official = scrape_results_pages(url, "")
     changes, matched, cur = plan_guide_results(guide, found, official)
+    _why = ""
+    if matched == 0 and (found or official):   # something was read but nothing lined up: show an example of each side so the cause is visible
+        try:
+            _re = sorted({int(re.search(r"\d+", str(x[0])).group()) for x in (found or official) if re.search(r"\d+", str(x[0]))})
+            _ge = sorted({int(g["event_no"]) for g in guide if g.get("event_no") is not None})
+            _rs = (found or official)[0]
+            _gs = next((g for g in guide if g.get("event_no") is not None), {})
+            _why = (f" NOTHING MATCHED. Result events {_re[:4]}..{_re[-1:]} ({len(_re)}), guide events {_ge[:4]}..{_ge[-1:]} ({len(_ge)}). "
+                    f"Example result: event {_rs[0]} '{_rs[2]}'. Example guide swim: event {_gs.get('event_no')} '{_gs.get('swimmer')}'.")
+        except Exception: pass
     for i in range(0, len(changes), 200):
         supabase.table("race_guide").upsert([dict(c, room_pin=str(pin)) for c in changes[i:i+200]], on_conflict="id").execute()
     note = ""
@@ -3195,7 +3205,7 @@ def update_guide_results(pin, url):
             else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "current_event": int(cur)}).execute()
             note = f" 'Racing now' set to event {cur}."
         except Exception: note = " (Could not move the 'racing now' marker: the current_event column may be missing.)"
-    return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
+    return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}{_why}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
 
 def rg_live_ui(pin, kp):  # (called just after its definition below)
     """Live results for the race guide: an 'Update now' button, and optionally a refresh every 2 minutes while the hub is open."""
@@ -5525,7 +5535,7 @@ elif page_selection == VIEW_MEDALS:
     </style>""", unsafe_allow_html=True)
     st.markdown("### 🏅 Medal Table")
     st.caption("Gold, silver and bronze for every event and age group (all clubs), read from the official results link. Press Refresh when new results are published.")
-    _md_url = room_gala_url(st.session_state.get("gala_df")) or st.session_state.get("last_url", "")
+    _md_url = room_gala_url(st.session_state.get("gala_df")) or st.session_state.get("last_url", "") or str(st.session_state.get("rglo_url", "") or st.session_state.get("rgo_url", "") or "").strip()
     if not _md_url:
         _md_url = st.text_input("Results link", value="", key="md_url", placeholder="https://...  (the Sportsystems results link; no room is open, so it is needed here)").strip()
     def _md_read():
