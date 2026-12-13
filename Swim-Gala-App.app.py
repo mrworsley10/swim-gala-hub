@@ -2153,7 +2153,7 @@ RACE_GUIDE_SQL = """create table if not exists race_guide (
   room_pin text not null,
   event_no int, event text, session int, heat int, lane int,
   swimmer text, club text, age text, entry_time text,
-  result_time text, placing text
+  result_time text, "placing" text
 );
 create index if not exists race_guide_room on race_guide (room_pin, event_no, heat, lane);
 alter table race_guide enable row level security;
