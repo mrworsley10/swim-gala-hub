@@ -943,6 +943,7 @@ def entries_programme_rows(lines):
     if is_confirmation_entries(lines): clubs, fn = list(hytek_clubs(lines)), (lambda c: parse_confirmation_lines(lines, c))
     elif is_hytek_entries(lines): clubs, fn = list(hytek_clubs(lines)), (lambda c: parse_hytek_entry_lines(lines, c))
     elif is_snowpen_entries(lines): clubs, fn = list(snowpen_clubs(lines)), (lambda c: parse_snowpen_lines(lines, c, exact=True))
+    elif any(ACC_SW.match(l.strip()) for l in lines[:600]): clubs, fn = list(acc_clubs(lines)), (lambda c: parse_acceptance_lines(lines, c, exact=True))   # Sportsystems accepted-entries list
     else: return []
     keep_note = st.session_state.get("_import_note")
     rows = []
@@ -968,7 +969,7 @@ def _rg_stash_entries(lines):
     finally: st.session_state["_rg_inner"] = False
     if rows:
         d = st.session_state.get("_rg_pending") or {}
-        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "")] = r
+        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "", r["club"] if r["heat"] is None else "")] = r
         st.session_state["_rg_pending"] = d
 
 def _rg_reset():
@@ -981,7 +982,7 @@ def _rg_stash(lines):
     except Exception: return
     if rows:
         d = st.session_state.get("_rg_pending") or {}
-        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "")] = r
+        for r in rows: d[(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "", r["club"] if r["heat"] is None else "")] = r
         st.session_state["_rg_pending"] = d
 
 def _rg_publish_pending(pin):
@@ -2154,6 +2155,7 @@ def acc_clubs(lines):
 def parse_acceptance_lines(lines, club_keyword, exact=False):
     """Read an accepted-entries list and keep the swimmers of one club. The club is picked by the Club Keyword: an exact match to a
     club heading wins (so 'Warrington' is not mixed up with 'Warrington W'), otherwise any heading containing the keyword."""
+    _rg_stash_entries(lines)
     kw = (club_keyword or "").strip().lower()
     if not kw:
         st.session_state["_acc_need_club"] = True
@@ -2794,7 +2796,7 @@ def rg_publish_ui(pin, kp):
         if not _rows:
             st.warning("⚠️ No races were found. This needs a Hy-Tek heat sheet (the 'Meet Program' with Event / Heat / lane rows) or an entries list (accepted entries / confirmation of entry)" + (", or a page that links to it." if _src != "PDF" else "."))
         else:
-            _rows = list({(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else ""): r for r in _rows}.values())
+            _rows = list({(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "", r["club"] if r["heat"] is None else ""): r for r in _rows}.values())
             _pn = pin or _pin_in or get_unique_guide_pin()
             _entries_only = any(r["heat"] is None for r in _rows)
             if _pn and not _entries_only and (pin or _pin_in):   # a heat sheet has no session numbers: keep the ones the entries list already gave each event
