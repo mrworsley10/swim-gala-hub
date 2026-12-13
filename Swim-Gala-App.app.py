@@ -547,7 +547,9 @@ if "room_pin" not in st.session_state: st.session_state["room_pin"] = None
 if "last_url" not in st.session_state: st.session_state["last_url"] = ""
 if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
-st.sidebar.title("Navigation")
+# The hub with no club room open: every view needs a room, so the view buttons wait until one is joined (add ?old=1 to the address to show them anyway)
+_hub_nav_hidden = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
+if not _hub_nav_hidden: st.sidebar.title("Navigation")
 _TM_SUBS = (VIEW_ROLL, VIEW_TM, VIEW_WALL)
 if "nav_selection" not in st.session_state:
     _first_view = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
@@ -564,7 +566,7 @@ def _pick_view(v): st.session_state["nav_selection"] = v
 # Team manager app with a room joined: no sidebar at all. The view buttons sit at the top of the page and a small gear menu holds
 # Refresh / Heats & lanes / Disconnect. Before joining, the sidebar still holds the PIN box. Add ?sidebar=1 to the address to get it back.
 _tm_menu = bool(TM_MODE and st.session_state.get("room_pin") and st.query_params.get("sidebar") != "1")
-if not _tm_menu:
+if not _tm_menu and not _hub_nav_hidden:
     st.sidebar.caption("Select view")
     with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
         for _i, _v in enumerate(_nav_views):
