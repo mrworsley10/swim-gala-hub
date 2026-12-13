@@ -547,9 +547,10 @@ if "room_pin" not in st.session_state: st.session_state["room_pin"] = None
 if "last_url" not in st.session_state: st.session_state["last_url"] = ""
 if "active_race_key" not in st.session_state: st.session_state["active_race_key"] = None
 
-# The hub with no club room open: every view needs a room, so the view buttons wait until one is joined (add ?old=1 to the address to show them anyway)
-_hub_nav_hidden = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
-if not _hub_nav_hidden: st.sidebar.title("Navigation")
+# The hub with no club room open: only the screens that work for the whole gala (Gala Summary, Medal Table) are offered; the club-room screens
+# (Logger, Coach Overview, TM, Official Results, Team Summary) appear once a room is joined (add ?old=1 to the address to show them all)
+_hub_noroom = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
+st.sidebar.title("Navigation")
 _TM_SUBS = (VIEW_ROLL, VIEW_TM, VIEW_WALL)
 if "nav_selection" not in st.session_state:
     _first_view = VIEW_SLUGS.get(_qp_view, VIEW_LOGGER)
@@ -558,15 +559,15 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = [VIEW_GALA, VIEW_MEDALS] if _hub_noroom else ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
-if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
+if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = _nav_views[0] if _hub_noroom else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
 def _pick_view(v): st.session_state["nav_selection"] = v
 # Team manager app with a room joined: no sidebar at all. The view buttons sit at the top of the page and a small gear menu holds
 # Refresh / Heats & lanes / Disconnect. Before joining, the sidebar still holds the PIN box. Add ?sidebar=1 to the address to get it back.
 _tm_menu = bool(TM_MODE and st.session_state.get("room_pin") and st.query_params.get("sidebar") != "1")
-if not _tm_menu and not _hub_nav_hidden:
+if not _tm_menu:
     st.sidebar.caption("Select view")
     with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
         for _i, _v in enumerate(_nav_views):
@@ -5645,7 +5646,7 @@ elif page_selection == VIEW_GALA:
     st.markdown("### 🏆 Gala Summary")
     st.caption("Awards for the whole gala (every club), from the official results link. Uses World Aquatics (FINA) points: every swim a swimmer does counts.")
     _g_df = st.session_state.get("gala_df")
-    _g_url = room_gala_url(_g_df) or st.session_state.get("last_url", "")
+    _g_url = room_gala_url(_g_df) or st.session_state.get("last_url", "") or str(st.session_state.get("rglo_url", "") or st.session_state.get("rgo_url", "") or "").strip()
     _gs_url = _g_url
     if _g_url:
         st.caption("Using the gala link already saved in this room. Nothing to paste.")
