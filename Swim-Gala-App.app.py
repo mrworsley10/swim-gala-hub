@@ -3151,15 +3151,29 @@ def plan_guide_results(guide_rows, found, official):
     def _ev(e):
         m = re.search(r"\d+", str(e or ""))
         return int(m.group()) if m else None
-    idx = {}
+    def _canon(text):
+        """'Event 202 Male 09 Yrs/Over 50m Butterfly' and '50m Butterfly' both become '50|fly' (distance + stroke), so a results page with no event number can still be matched."""
+        t = str(text or "").lower()
+        d = re.search(r"(\d+)\s*m\b", t)
+        if not d: return None
+        st_ = next((v for kw, v in (("medley", "im"), ("individual", "im"), (" im", "im"), ("butter", "fly"), ("fly", "fly"), ("free", "free"), ("back", "back"), ("breast", "breast")) if kw in t[d.end():] + " "), None)
+        return f"{d.group(1)}|{st_}" if st_ else None
+    idx, idx2 = {}, {}
     for r in guide_rows:
         k = _k(r.get("swimmer"))
         if k and r.get("event_no") is not None: idx.setdefault((int(r["event_no"]), k), []).append(r)
+        c = _canon(r.get("event"))
+        if k and c: idx2.setdefault((c, k), []).append(r)
+    def _rows(evt, stroke, name):
+        if _ev(evt) is not None: return idx.get((_ev(evt), _k(name)), [])
+        c = _canon(stroke)   # no event number on the results page: distance + stroke + name, only when that picks exactly one guide swim
+        hit = idx2.get((c, _k(name)), []) if c else []
+        return hit if len(hit) == 1 else []
     want = {}
     for evt, _stroke, name, badge in found:
-        for r in idx.get((_ev(evt), _k(name)), []): want.setdefault(r["id"], {})["placing"] = badge
+        for r in _rows(evt, _stroke, name): want.setdefault(r["id"], {})["placing"] = badge
     for evt, _stroke, name, val in official:
-        for r in idx.get((_ev(evt), _k(name)), []): want.setdefault(r["id"], {})["result_time"] = val
+        for r in _rows(evt, _stroke, name): want.setdefault(r["id"], {})["result_time"] = val
     out, done_events = [], set()
     for r in guide_rows:
         w = want.get(r["id"], {})
@@ -3178,7 +3192,7 @@ def update_guide_results(pin, url):
     to the event after the newest result. Returns a short message."""
     guide, start = [], 0
     while True:
-        r = supabase.table("race_guide").select("id,event_no,swimmer,result_time,placing").eq("room_pin", str(pin)).order("id").range(start, start + 999).execute()
+        r = supabase.table("race_guide").select("id,event_no,event,swimmer,result_time,placing").eq("room_pin", str(pin)).order("id").range(start, start + 999).execute()
         guide.extend(r.data or [])
         if len(r.data or []) < 1000: break
         start += 1000

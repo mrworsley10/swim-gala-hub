@@ -72,7 +72,7 @@ def run_room(sb, fn, pin, url_env, club_env, fill_only):
     try:   # the parents' race guide (every club), if one is published for this room
         guide, start = [], 0
         while True:
-            g = sb.table("race_guide").select("id,event_no,swimmer,result_time,placing").eq("room_pin", pin).order("id").range(start, start + 999).execute().data or []
+            g = sb.table("race_guide").select("id,event_no,event,swimmer,result_time,placing").eq("room_pin", pin).order("id").range(start, start + 999).execute().data or []
             guide.extend(g)
             if len(g) < 1000: break
             start += 1000
