@@ -1631,8 +1631,7 @@ if _tm_menu and st.session_state.get("room_pin"):
         st.caption(f"Room {st.session_state['room_pin']}")
         if st.button("🔄 Refresh live data", key="tm_m_refresh", use_container_width=True):
             with st.spinner("Syncing latest data..."):
-                _rgp = tm_guide_pin_for_room() if TM_MODE and st.session_state.get("room_club") else ""
-                if _rgp: sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state.get("room_club"))   # official times and placings from the main gala
+                st.session_state["_res_pull_t"] = 0   # the results pull further down the page (once its functions exist) runs straight away
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                 st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
                 st.session_state.pop("_cut_key", None)
@@ -1641,7 +1640,7 @@ if _tm_menu and st.session_state.get("room_pin"):
         st.caption("Fills in your heats and lanes from the meet guide. Your roll call ticks stay.")
         _sgp = st.text_input("Meet guide PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
         if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club")), use_container_width=True):
-            with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))
+            st.session_state["_tm_sync_req"] = (st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))   # done further down the page, where sync_room_from_guide exists
             st.rerun()
         if not st.session_state.get("room_club"): st.caption("This room has no club saved, so it cannot be updated from the guide.")
         if st.button("🚪 Disconnect", key="tm_m_disc", use_container_width=True):
@@ -1655,8 +1654,7 @@ elif st.session_state.get("room_pin"):
     if _am: st.sidebar.success(_am)
     if st.sidebar.button("🔄 Refresh Live Data"):
         with st.spinner("Syncing latest data..."):
-            _rgp = tm_guide_pin_for_room() if TM_MODE and st.session_state.get("room_club") else ""
-            if _rgp: sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state.get("room_club"))
+            st.session_state["_res_pull_t"] = 0
             st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state.pop("_cut_key", None)
@@ -1666,7 +1664,7 @@ elif st.session_state.get("room_pin"):
             st.caption("When the heat sheet has been published, this fills in your heats and lanes. Your roll call ticks stay.")
             _sgp = st.text_input("Meet guide PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
             if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club"))):
-                with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))
+                st.session_state["_tm_sync_req"] = (st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))
                 st.rerun()
             if not st.session_state.get("room_club"): st.caption("This room has no club saved, so it cannot be updated from the guide.")
     if st.sidebar.button("🚪 Disconnect"):
@@ -3958,6 +3956,10 @@ if room_is_prestart(st.session_state.get("gala_df")) != _pre_nav: st.rerun()
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
 # ---------------------------------------------------------
+_sync_req = st.session_state.pop("_tm_sync_req", None)   # "Update heats & lanes" was tapped in the menu above
+if _sync_req:
+    with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(*_sync_req)
+    st.rerun()
 if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_club") and datetime.now().timestamp() - st.session_state.get("_res_pull_t", 0) >= 60:
     st.session_state["_res_pull_t"] = datetime.now().timestamp()   # the TM's room picks up the main gala's official results, at most once a minute
     _rgp = tm_guide_pin_for_room()
