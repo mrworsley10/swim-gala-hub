@@ -556,7 +556,7 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = ([VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_TMGRP]) if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
