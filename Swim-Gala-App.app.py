@@ -926,19 +926,55 @@ def get_unique_pin():
             return candidate
     return None
 
+# --- THE MAIN GALA IS A ROOM: every club's swims for the whole gala live in live_gala_data, like a club room, with the club and the event
+# number filled in (a club room leaves them blank). These two functions translate between a "guide row" {event_no, event, session, heat, lane,
+# swimmer, club, age, entry_time, result_time, placing} and a live_gala_data row, so everything that reads or writes the gala shares one shape.
+MAIN_ROOM_COLS = "id,room_pin,event_no,event,session,heat,lane,swimmer,club,age,entry_time,achieved_time,official_placement"
+
+def guide_to_db(r, pin):
+    h, ln = r.get("heat"), r.get("lane")
+    return {"room_pin": str(pin), "gala_url": "", "event_no": int(r["event_no"]), "event": safe_str(r.get("event")), "session": safe_int(r.get("session"), 1),
+            "heat": "" if h is None else str(h), "lane": safe_int(ln, 0) if ln is not None else 0, "swimmer": safe_str(r.get("swimmer")), "club": safe_str(r.get("club")),
+            "age": safe_str(r.get("age")), "entry_time": safe_str(r.get("entry_time")), "achieved_time": safe_str(r.get("result_time")), "coach_notes": "",
+            "checked_in": False, "checked_out": False, "seen_coach": False, "in_marshalling": False, "official_placement": safe_str(r.get("placing"))}
+
+def db_to_guide(r):
+    h = str(r.get("heat") or "").strip()
+    hv = int(h) if h.isdigit() and int(h) > 0 else None
+    return {"id": r.get("id"), "event_no": r.get("event_no"), "event": r.get("event"), "session": r.get("session"), "heat": hv,
+            "lane": (r.get("lane") or None) if hv is not None else None, "swimmer": r.get("swimmer"), "club": r.get("club"), "age": r.get("age"),
+            "entry_time": r.get("entry_time"), "result_time": r.get("achieved_time") or None, "placing": r.get("official_placement") or None}
+
+def fetch_main_room(sb, pin, cols="*"):
+    """(guide-shaped rows, {id: full database row}) of the main gala room, every club. Pages through it 1000 rows at a time."""
+    full, start = [], 0
+    while True:
+        r = sb.table("live_gala_data").select(cols).eq("room_pin", str(pin)).neq("club", "").order("id").range(start, start + 999).execute().data or []
+        full.extend(r)
+        if len(r) < 1000: break
+        start += 1000
+    return [db_to_guide(x) for x in full], {x["id"]: x for x in full if "id" in x}
+
+def main_room_change_rows(changes, full_by_id):
+    """Rows to write back for results found by plan_guide_results ({id, result_time, placing}): the whole existing row with the time and placing replaced."""
+    return [dict(full_by_id[c["id"]], achieved_time=c.get("result_time") or "", official_placement=c.get("placing") or "") for c in changes if c["id"] in full_by_id]
+
 def publish_race_guide(pin, rows, replace_all=True):
-    """Publish these rows as the room's race guide. replace_all=True swaps the whole guide; False only replaces the events in rows,
+    """Publish these rows as the main gala room. replace_all=True swaps the whole gala; False only replaces the events in rows,
     so a heat sheet that covers one session does not wipe the others. Returns (ok, message)."""
     try:
-        if replace_all: supabase.table("race_guide").delete().eq("room_pin", str(pin)).execute()
+        _ex = supabase.table("live_gala_data").select("id,club").eq("room_pin", str(pin)).limit(1).execute().data or []
+        if _ex and not str(_ex[0].get("club") or "").strip():
+            return False, f"Not published: PIN {pin} is a club room, not a main gala. Leave the Guide PIN empty to make a new gala."
+        if replace_all: supabase.table("live_gala_data").delete().eq("room_pin", str(pin)).execute()
         else:
             _evs = sorted({int(r["event_no"]) for r in rows})
-            for i in range(0, len(_evs), 50): supabase.table("race_guide").delete().eq("room_pin", str(pin)).in_("event_no", _evs[i:i+50]).execute()
-        recs = [dict(r, room_pin=str(pin)) for r in rows]
-        for i in range(0, len(recs), 200): supabase.table("race_guide").insert(recs[i:i+200]).execute()
-        return True, f"Race guide published: {len(recs)} swims in {len({r['event_no'] for r in rows})} events."
+            for i in range(0, len(_evs), 50): supabase.table("live_gala_data").delete().eq("room_pin", str(pin)).in_("event_no", _evs[i:i+50]).execute()
+        recs = [guide_to_db(r, pin) for r in rows]
+        for i in range(0, len(recs), 200): supabase.table("live_gala_data").insert(recs[i:i+200]).execute()
+        return True, f"Main gala room published: {len(recs)} swims in {len({r['event_no'] for r in rows})} events."
     except Exception as e:
-        return False, f"Not published: {e}. The race_guide table may be missing in Supabase (run the SQL shown below once)."
+        return False, f"Not published: {e}. Check that the club and event_no columns have been added to live_gala_data in Supabase."
 
 def entries_programme_rows(lines):
     """Every club's swims from an ENTRIES list (accepted entries, confirmation of entry, team entries), as race guide rows. These lists
@@ -990,17 +1026,8 @@ def _rg_stash(lines):
 
 def _rg_publish_pending(pin):
     """Publish the remembered heat sheet as this room's race guide. Returns a short sentence for the user ('' if there was nothing to publish)."""
-    d = st.session_state.pop("_rg_pending", None)
-    if not d: return ""
-    rows = list(d.values())
-    if any(r["heat"] is None for r in rows):   # entries only: never replace an event that already has real heats and lanes
-        try:
-            have = {int(x["event_no"]) for x in _guide_rows(pin, "event_no,heat") if x.get("heat") is not None}
-            rows = [r for r in rows if not (r["heat"] is None and int(r["event_no"]) in have)]
-        except Exception: pass
-        if not rows: return ""
-    ok, msg = publish_race_guide(pin, rows, replace_all=False)
-    return (" " + msg) if ok else (" ⚠️ " + msg)
+    st.session_state.pop("_rg_pending", None)
+    return ""   # the gala for every club is made in the Main gala room box now; a club room no longer publishes a guide of its own
 
 def _evt_no(event):
     m = re.search(r'Event\s+(\d+)', str(event), re.IGNORECASE)
@@ -1720,9 +1747,10 @@ if st.session_state.get("room_pin"):
         for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")] + ([("Team manager - Race guide", "guide")] if _tm_url else []):
             st.caption(_label)
             st.code(f"{(_tm_url if _slug in ('roll', 'tm', 'wall', 'guide') and _tm_url else _base)}?room={st.session_state['room_pin']}&view={_slug}", language=None)
-        if _tm_url:
+        _gpin = str(st.session_state.get("_tm_guide_pin") or "").strip()
+        if _tm_url and _gpin:
             st.caption("Other clubs' team managers (they pick their own club and get their own room)")
-            st.code(f"{_tm_url}?guide={st.session_state['room_pin']}", language=None)
+            st.code(f"{_tm_url}?guide={_gpin}", language=None)
         if not _tm_url: st.caption("To give the team manager their own app, add TM_APP_URL (its web address) to this app's secrets.")
         st.caption("Parents - paste into the parents' WhatsApp group")
         _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
@@ -2498,13 +2526,14 @@ def load_race_guide(pin):
     rows, start = [], 0
     try:
         while True:
-            r = (supabase.table("race_guide").select("event_no,event,session,heat,lane,swimmer,club,age,entry_time,result_time,placing")
-                 .eq("room_pin", str(pin)).order("event_no").order("heat").order("lane").order("id").range(start, start + 999).execute())
-            rows.extend(r.data or [])
+            r = (supabase.table("live_gala_data").select(MAIN_ROOM_COLS).eq("room_pin", str(pin)).neq("club", "")
+                 .order("id").range(start, start + 999).execute())
+            rows.extend(db_to_guide(x) for x in (r.data or []))
             if len(r.data or []) < 1000: break
             start += 1000
     except Exception:
         return None
+    rows.sort(key=lambda g: (g["event_no"] if g["event_no"] is not None else 10**6, g["heat"] if g["heat"] is not None else 10**6, g["lane"] or 0, g["id"] or 0))
     return rows
 
 def load_current_event(pin):
@@ -2715,11 +2744,12 @@ def sportsystems_programme_from_url(url):
 def _guide_rows(guide_pin, cols, club=None):
     """Rows of a published race guide (paged: the database returns 1000 at a time), optionally one club only."""
     out, start = [], 0
+    keys = [c.strip() for c in cols.split(",")]
     while True:
-        q = supabase.table("race_guide").select(cols).eq("room_pin", str(guide_pin))
+        q = supabase.table("live_gala_data").select(MAIN_ROOM_COLS).eq("room_pin", str(guide_pin)).neq("club", "")
         if club: q = q.eq("club", club)
         r = q.order("id").range(start, start + 999).execute()
-        out.extend(r.data or [])
+        out.extend({k: g.get(k) for k in keys} for g in (db_to_guide(x) for x in (r.data or [])))
         if len(r.data or []) < 1000: break
         start += 1000
     return out
@@ -2775,10 +2805,9 @@ def get_unique_guide_pin():
         cand = str(random.randint(10000, 99999))
         try:
             a = supabase.table("live_gala_data").select("id").eq("room_pin", cand).limit(1).execute()
-            b = supabase.table("race_guide").select("id").eq("room_pin", cand).limit(1).execute()
         except Exception:
             return None
-        if not a.data and not b.data: return cand
+        if not a.data: return cand
     return None
 
 def guide_list(force=False):
@@ -2788,10 +2817,10 @@ def guide_list(force=False):
     try:
         _from = 0
         while _from < 30000:
-            _r = supabase.table("race_guide").select("id,room_pin,heat").order("id").range(_from, _from + 999).execute().data or []
+            _r = supabase.table("live_gala_data").select("id,room_pin,heat").neq("club", "").order("id").range(_from, _from + 999).execute().data or []
             for g in _r:
                 a = agg.setdefault(str(g["room_pin"]), [0, False, 0])
-                a[0] += 1; a[1] = a[1] or g.get("heat") is not None; a[2] = max(a[2], int(g["id"]))
+                a[0] += 1; a[1] = a[1] or str(g.get("heat") or "").strip().isdigit(); a[2] = max(a[2], int(g["id"]))
             if len(_r) < 1000: break
             _from += 1000
         _names = {}
@@ -3199,13 +3228,8 @@ def plan_guide_results(guide_rows, found, official):
 def update_guide_results(pin, url):
     """Read the results link and write times and placings into the room's race guide (every club), then move the 'racing now' marker
     to the event after the newest result. Returns a short message."""
-    guide, start = [], 0
-    while True:
-        r = supabase.table("race_guide").select("id,event_no,event,swimmer,result_time,placing").eq("room_pin", str(pin)).order("id").range(start, start + 999).execute()
-        guide.extend(r.data or [])
-        if len(r.data or []) < 1000: break
-        start += 1000
-    if not guide: return "No race guide is published for this room yet, so there is nothing to fill in."
+    guide, full = fetch_main_room(supabase, pin)
+    if not guide: return "No main gala room is published for this PIN yet, so there is nothing to fill in."
     found, official = scrape_results_pages(url, "")
     changes, matched, cur = plan_guide_results(guide, found, official)
     _why = ""
@@ -3218,8 +3242,9 @@ def update_guide_results(pin, url):
             _why = (f" NOTHING MATCHED. Result events {_re[:4]}..{_re[-1:]} ({len(_re)}), guide events {_ge[:4]}..{_ge[-1:]} ({len(_ge)}). "
                     f"Example result: event {_rs[0]} '{_rs[2]}'. Example guide swim: event {_gs.get('event_no')} '{_gs.get('swimmer')}'.")
         except Exception: pass
-    for i in range(0, len(changes), 200):
-        supabase.table("race_guide").upsert([dict(c, room_pin=str(pin)) for c in changes[i:i+200]], on_conflict="id").execute()
+    _wr = main_room_change_rows(changes, full)
+    for i in range(0, len(_wr), 200):
+        supabase.table("live_gala_data").upsert(_wr[i:i+200], on_conflict="id").execute()
     note = ""
     if cur is not None:
         try:
@@ -3547,8 +3572,6 @@ with (_hide if TM_MODE else st.sidebar).expander("🔐 Owner Tools"):
                     _gone = len(_res.data or [])
                     supabase.table("target_times").delete().eq("room_pin", _wpin).execute()
                     supabase.table("gala_settings").delete().eq("room_pin", _wpin).execute()
-                    try: supabase.table("race_guide").delete().eq("room_pin", _wpin).execute()
-                    except Exception: pass   # table not created yet
                     if _gone == 0 and _wn > 0:
                         st.error("Nothing was deleted. The database refused it or the room had already gone, so nothing has been changed here.")
                     else:
