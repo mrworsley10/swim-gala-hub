@@ -561,10 +561,14 @@ _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM bu
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
 def _pick_view(v): st.session_state["nav_selection"] = v
-st.sidebar.caption("Select view")
-with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
-    for _i, _v in enumerate(_nav_views):
-        st.button(_v, key=f"nav_btn_{_i}", on_click=_pick_view, args=(_v,), use_container_width=True, type="primary" if st.session_state["nav_selection"] == _v else "secondary")
+# Team manager app with a room joined: no sidebar at all. The view buttons sit at the top of the page and a small gear menu holds
+# Refresh / Heats & lanes / Disconnect. Before joining, the sidebar still holds the PIN box. Add ?sidebar=1 to the address to get it back.
+_tm_menu = bool(TM_MODE and st.session_state.get("room_pin") and st.query_params.get("sidebar") != "1")
+if not _tm_menu:
+    st.sidebar.caption("Select view")
+    with st.sidebar.container(key="nav_buttons"):   # big full-width buttons, the chosen view is the highlighted one
+        for _i, _v in enumerate(_nav_views):
+            st.button(_v, key=f"nav_btn_{_i}", on_click=_pick_view, args=(_v,), use_container_width=True, type="primary" if st.session_state["nav_selection"] == _v else "secondary")
 _nav_pick = st.session_state["nav_selection"]
 page_selection = st.session_state["tm_sub"] if _nav_pick == VIEW_TMGRP else _nav_pick   # the page actually shown
 
@@ -766,6 +770,24 @@ def short_name(name, max_first=10):
 
 icon_title = "⏱ LOGGER" if page_selection == VIEW_LOGGER else "📊 OVERVIEW" if page_selection == VIEW_OVERVIEW else "📈 SUMMARY" if page_selection == VIEW_SUMMARY else "📋 RACE INFO" if page_selection == VIEW_WALL else "✅ ROLL CALL" if page_selection == VIEW_ROLL else "🏆 GALA" if page_selection == VIEW_GALA else "🏅 MEDALS" if page_selection == VIEW_MEDALS else "📥 OFFICIAL" if page_selection == VIEW_OFFICIAL else "📋 RACE GUIDE" if page_selection == VIEW_GUIDE else "🚩 MARSHALLING"
 _header_slot = st.empty()
+_tm_menu_slot = None
+if _tm_menu:
+    st.markdown("""<style>
+    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"] { display: none !important; }
+    .st-key-tm_bar [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 6px !important; }
+    .st-key-tm_bar [data-testid="stColumn"] { min-width: 0 !important; }
+    .st-key-tm_bar button { padding: 4px 6px !important; min-height: 44px !important; font-size: 0.8rem !important; white-space: normal !important; line-height: 1.15 !important; }
+    </style>""", unsafe_allow_html=True)
+    _tm_bar = st.container(key="tm_bar")
+    with _tm_bar:
+        if len(_nav_views) > 1:
+            _tm_cols = st.columns([2] * len(_nav_views) + [1])
+            for _i, _v in enumerate(_nav_views):
+                _tm_cols[_i].button(_v, key=f"nav_btn_{_i}", on_click=_pick_view, args=(_v,), use_container_width=True, type="primary" if st.session_state["nav_selection"] == _v else "secondary")
+        else:
+            _tm_cols = st.columns([4, 1])
+        _tm_menu_slot = _tm_cols[-1]
+
 def draw_header():
     """Draw (or redraw) the top bar. Called again once a room link has been joined, so it never shows 'Offline' by mistake."""
     sync_class = "sync-live" if st.session_state["room_pin"] else "sync-offline"
@@ -1545,7 +1567,30 @@ quick_guide_button()
 st.sidebar.divider()
 st.sidebar.header("☁️ Live Cloud Sync")
 
-if st.session_state.get("room_pin"):
+if _tm_menu and st.session_state.get("room_pin"):
+    _am = st.session_state.pop("_add_msg", None)
+    if _am: _tm_bar.success(_am)
+    with _tm_menu_slot.popover("⚙️", use_container_width=True):
+        st.caption(f"Room {st.session_state['room_pin']}")
+        if st.button("🔄 Refresh live data", key="tm_m_refresh", use_container_width=True):
+            with st.spinner("Syncing latest data..."):
+                st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
+                st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+                st.session_state.pop("_cut_key", None)
+            st.rerun()
+        st.markdown("**🏁 Heats & lanes out?**")
+        st.caption("Fills in your heats and lanes from the meet guide. Your roll call ticks stay.")
+        _sgp = st.text_input("Meet guide PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
+        if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club")), use_container_width=True):
+            with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))
+            st.rerun()
+        if not st.session_state.get("room_club"): st.caption("This room has no club saved, so it cannot be updated from the guide.")
+        if st.button("🚪 Disconnect", key="tm_m_disc", use_container_width=True):
+            st.session_state["room_pin"] = None
+            st.session_state["gala_df"] = pd.DataFrame()
+            st.session_state["target_df"] = pd.DataFrame()
+            st.rerun()
+elif st.session_state.get("room_pin"):
     st.sidebar.success(f"🟢 Connected to Room: **{st.session_state['room_pin']}**")
     _am = st.session_state.pop("_add_msg", None)
     if _am: st.sidebar.success(_am)
