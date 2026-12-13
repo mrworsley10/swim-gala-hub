@@ -1662,9 +1662,8 @@ else:
                         st.session_state["gala_df"] = original_df
                     
     st.sidebar.markdown("---")
-    _show_join = TM_MODE or st.query_params.get("old") == "1"   # the hub no longer shows the PIN box (add ?old=1 to bring it back); the team manager app needs it
-    join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:") if _show_join else ""
-    if _show_join and st.sidebar.button("Join Room") and join_pin:
+    join_pin = st.sidebar.text_input("Enter 5-Digit Room PIN to Rejoin:")
+    if st.sidebar.button("Join Room") and join_pin:
         with st.spinner("Joining..."):
             new_df = fetch_room(join_pin)
             if not new_df.empty:
