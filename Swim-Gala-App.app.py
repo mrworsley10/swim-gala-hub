@@ -437,6 +437,8 @@ _CSS = """
     .st-key-wall_form button { border-radius: 999px !important; min-height: 2.4rem !important; font-weight: 700 !important; }
     .st-key-wall_dl button { border-radius: 999px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; min-height: 2.4rem !important; }
     .st-key-wall_dl button p { color: var(--muted) !important; font-weight: 700 !important; font-size: 0.85rem !important; }
+    .wp-medal { background: linear-gradient(90deg, #facc15, #f59e0b); color: #1c1400; font-weight: 900; font-size: 1.15rem; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+    .wp-medal span { font-weight: 700; font-size: 0.9rem; opacity: 0.85; margin-left: 6px; }
     .wp-age { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 6px; }
     .wp-prog { color: var(--text-soft); font-size: 0.95rem; margin: 2px 0 6px 0; }
     .wp-sess { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 800; color: var(--muted); margin: 12px 0 4px 0; }
@@ -554,7 +556,7 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP, VIEW_GUIDE, VIEW_MEDALS] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
 if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
@@ -5160,10 +5162,15 @@ elif page_selection == VIEW_WALL:
                              f"<div class='wp-side'>{pill}<span class='wp-entry'>Entry {html_escape(str(r['Entry Time']))}</span></div></div>")
                 _ini, _col = _initials_colour(name)
                 _pct = int(100 * n_done / n_total) if n_total else 0
+                _medal_html = ""
+                for _, _mr in grp.iterrows():   # a swimmer who won a medal sees it first, before the race list
+                    _pl = str(_mr.get("Placement", "") or "")
+                    for _mi, _mw in (("🥇", "Gold"), ("🥈", "Silver"), ("🥉", "Bronze")):
+                        if _mi in _pl: _medal_html += f"<div class='wp-medal'>{_mi} {_mw}! <span>{html_escape(extract_standard_event(_mr['Event']) or str(_mr['Event']))}</span></div>"
                 st.markdown(f"<div class='wp-card'><div class='wp-head'><div class='rc-av' style='background:{_col}'>{html_escape(_ini)}</div>"
                             f"<div><div class='wp-name'>{html_escape(str(name))} <span class='wp-age'>Age {html_escape(str(age))}</span></div>"
                             f"<div class='wp-prog'>{n_done} of {n_total} races done</div></div></div>"
-                            f"<div class='ov-bar'><i style='width:{_pct}%'></i></div>{body}</div>", unsafe_allow_html=True)
+                            f"<div class='ov-bar'><i style='width:{_pct}%'></i></div>{_medal_html}{body}</div>", unsafe_allow_html=True)
 
         with keyed_container("wall_dl"):
             st.download_button("⬇️ Download full schedule (.txt)", dl, "wall_schedule.txt", use_container_width=True)
