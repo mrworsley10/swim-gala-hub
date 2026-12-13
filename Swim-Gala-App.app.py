@@ -1646,8 +1646,14 @@ if TM_MODE:   # setup and admin tools still exist in the code, but live in a hid
 _tool_host = _hide if TM_MODE else st.sidebar
 _pre_slot = _tool_host.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
-_load_box = _tool_host.expander("📋 Heat info, start lists & settings" if st.session_state.get("room_pin") else "📄 Load acceptance sheet", expanded=not st.session_state.get("room_pin"))
-_gen_slot = _tool_host.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
+_old_host = _tool_host
+if not TM_MODE and not st.session_state.get("room_pin") and st.query_params.get("old") != "1":
+    # The single-club "Load acceptance sheet" box is hidden in the hub until a room is open (add ?old=1 to the address to bring it back).
+    # The main gala room box below does the setup for every club now.
+    st.markdown("<style>.st-key-old_single{display:none !important;}</style>", unsafe_allow_html=True)
+    _old_host = _tool_host.container(key="old_single")
+_load_box = _old_host.expander("📋 Heat info, start lists & settings" if st.session_state.get("room_pin") else "📄 Load acceptance sheet", expanded=not st.session_state.get("room_pin"))
+_gen_slot = _old_host.container()   # holds the Check import box and the Generate New PIN button, directly under the load box
 if not st.session_state.get("room_pin"):
     with _gen_slot: _gen_block()
 _rg_slot = _tool_host.container()   # the "race guide only" box; filled in once rg_publish_ui is defined further down
