@@ -2666,6 +2666,49 @@ def heat_sheet_lines_from_url(url, likely_pdfs_only=False):
         if is_hytek_heats(ln): got.extend(ln)
     return got or lines
 
+def _ss_rows(entries):
+    """Race guide rows from entries read by the Sportsystems readers (parse_html_soup / parse_meet_centre_lines) with club '' (every club)."""
+    rows, seen = [], set()
+    for e in entries:
+        en = _evt_no(e.get("Event"))
+        h = str(e.get("Heat", "") or "").strip()
+        if en == -1 or not h.isdigit() or int(h) < 1: continue
+        lane = safe_int(e.get("Lane"), 0)
+        club = str(e.get("_Club") or "").strip()
+        k = (en, int(h), lane, e.get("Swimmer"), club)
+        if not lane or k in seen: continue
+        seen.add(k)
+        rows.append({"event_no": en, "event": e.get("Event"), "session": safe_int(e.get("Session"), 1), "heat": int(h), "lane": lane, "swimmer": e.get("Swimmer"),
+                     "club": club, "age": safe_str(e.get("Age")), "entry_time": safe_str(e.get("Entry Time"))})
+    return rows
+
+def sportsystems_programme_from_url(url):
+    """Every club's heats and lanes from a SPORTSYSTEMS 'Meet Results Service' site (frames of start-list pages): the same walk the Web Link
+    loader makes (the page, its frames, then same-site .htm links), reading each page's start-list tables for ALL clubs. Returns (rows, meet name)."""
+    visited, pages, rows, name = {url}, [url], [], None
+    def _page(u):
+        return BeautifulSoup(fetch_url_content(u).text, "html.parser")
+    root = _page(url)
+    name = extract_meet_name_from_soup(root)
+    for fr in root.find_all(["frame", "iframe"]):
+        if fr.get("src"):
+            full = urljoin(url, fr.get("src"))
+            if full not in visited: visited.add(full); pages.append(full)
+    links = []
+    for p in pages:
+        try: ps = root if p == url else _page(p)
+        except Exception: continue
+        if not name: name = extract_meet_name_from_soup(ps)
+        rows.extend(_ss_rows(parse_html_soup(ps, "")))
+        for a in ps.find_all("a", href=True):
+            full = urljoin(p, a["href"]).split("#")[0]
+            if urlparse(full).netloc == urlparse(url).netloc and full not in visited and full.lower().endswith((".htm", ".html")):
+                links.append(full); visited.add(full)
+    for lk in links[:300]:
+        try: rows.extend(_ss_rows(parse_html_soup(_page(lk), "")))
+        except Exception: continue
+    return rows, name
+
 def _guide_rows(guide_pin, cols, club=None):
     """Rows of a published race guide (paged: the database returns 1000 at a time), optionally one club only."""
     out, start = [], 0
@@ -2782,6 +2825,7 @@ def rg_publish_ui(pin, kp):
             st.session_state.pop("_gl_cache", None)
             st.success(f"Gala name saved for guide {_pin_in}: {_gname}")
         else: st.error("Could not save the name (the gala_settings table needs its meet_name column).")
+    _ssname = ""
     if st.button("📤 Publish race guide", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
         try:
             with st.spinner("Reading the heat sheet..."):
@@ -2790,6 +2834,11 @@ def rg_publish_ui(pin, kp):
                     with pdfplumber.open(_f) as _p: _ln = pdf_to_lines(_p)
                 else: _ln = heat_sheet_lines_from_url(_u)
             _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else entries_programme_rows(_ln)
+            if not _rows and any(MC_START.match(str(l).strip()) for l in _ln): _rows = _ss_rows(parse_meet_centre_lines(_ln, ""))   # Sportsystems start-list PDF/text, every club
+            if not _rows and _src != "PDF":   # a Sportsystems Meet Results Service site: walk its pages
+                with st.spinner("Reading the Sportsystems pages (this can take a minute)..."):
+                    _rows, _ssname = sportsystems_programme_from_url(_u)
+                _ssname = _ssname if (_ssname and _good_meet_name(_ssname)) else ""
         except Exception as _e:
             _rows = []
             st.error(f"Could not read that {'PDF' if _src == 'PDF' else 'link'}: {_e}")
@@ -2815,7 +2864,7 @@ def rg_publish_ui(pin, kp):
                 _ok, _msg = publish_race_guide(_pn, _rows, replace_all=not (pin or _pin_in))
                 if _ok: st.session_state.pop("_gl_cache", None)
                 if _ok and pin is None:
-                    _nm = _gname or acc_meet_name(_ln)
+                    _nm = _gname or acc_meet_name(_ln) or _ssname
                     if _nm:
                         save_room_meet(_pn, _nm)
                         _msg += f" Gala name: {_nm}."
