@@ -1618,6 +1618,7 @@ if _qp_room and not st.session_state.get("room_pin") and not st.session_state.ge
         st.session_state["room_club"] = load_room_club(_qp_room)
         st.session_state["meet_name"] = load_room_meet(_qp_room) or st.session_state.get("meet_name") or "Swim Gala Live"
         draw_header()
+        if TM_MODE: st.rerun()   # the top buttons and the ⚙️ menu were decided before this join happened: run the page again so they show (a refreshed page brings the side menu back otherwise)
 
 quick_guide_button()
 st.sidebar.divider()
