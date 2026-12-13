@@ -3423,11 +3423,20 @@ with (_hide if TM_MODE else st.sidebar).expander("🔐 Owner Tools"):
                         _wdone = True
                 except Exception as e: st.error(f"Failed to wipe the room: {e}")
                 if _wdone: st.rerun()
-        if st.button("🚨 Wipe All Cloud Rooms"):
+        if st.session_state.get("_wipe_note"): st.warning(st.session_state.pop("_wipe_note"))
+        st.caption("Wipes EVERYTHING for every gala: all club rooms, target times, race guides (all guide PINs), gala names, broadcasts and room settings. It cannot be undone.")
+        if st.button("🚨 Wipe ALL gala data (every room and guide)"):
             with st.spinner("Clearing database..."):
                 try:
                     supabase.table("live_gala_data").delete().gt("id", 0).execute()
                     supabase.table("target_times").delete().gt("id", 0).execute()
+                    _wipe_skipped = []
+                    for _wt, _wc, _wv in (("race_guide", "id", None), ("gala_settings", "room_pin", ""), ("room_settings", "room_pin", "")):   # whole-gala guides, names, broadcasts, room settings
+                        try:
+                            _wq = supabase.table(_wt).delete()
+                            (_wq.gt("id", 0) if _wv is None else _wq.neq(_wc, _wv)).execute()
+                        except Exception: _wipe_skipped.append(_wt)
+                    if _wipe_skipped: st.session_state["_wipe_note"] = "Cleared, but could not clear: " + ", ".join(_wipe_skipped)
                     st.session_state["room_pin"] = None
                     st.session_state["gala_df"] = pd.DataFrame()
                     st.session_state["target_df"] = pd.DataFrame()
