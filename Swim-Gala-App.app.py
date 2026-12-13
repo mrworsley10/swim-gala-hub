@@ -2699,11 +2699,7 @@ def rg_live_ui(pin, kp):
         if _m: st.caption(f"{datetime.now():%H:%M:%S} · {_m}")
     _tick()
 
-if st.session_state.get("room_pin"):
-    with _live_slot.expander("📡 Live results for the race guide"):
-        st.caption("Fills in times and placings for every club in the parents' race guide, from the results link.")
-        rg_live_ui(st.session_state["room_pin"], "rgl")
-else:
+if not st.session_state.get("room_pin"):
     with _live_slot.expander("📡 Live results for a guide-only PIN"):
         rg_live_ui(None, "rglo")
 
@@ -2891,10 +2887,15 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
                 room_url = st.session_state.get("last_url", "")
             with st.spinner("Scraping official placements from Sportsystems..."):
                 count, err = scrape_and_update_all_placements(st.session_state["room_pin"], room_url, club_filter)
+            _gnote = ""
+            try:
+                _gm = update_guide_results(st.session_state["room_pin"], room_url) if room_url else ""
+                if _gm and not _gm.startswith("No race guide"): _gnote = "\n\nParents' race guide (every club): " + _gm
+            except Exception as _ge: _gnote = f"\n\nParents' race guide could not be updated: {_ge}"
             if err:
-                st.session_state["_placement_msg"] = ("error", f"Sync error: {err}")
+                st.session_state["_placement_msg"] = ("error", f"Sync error: {err}" + _gnote)
             elif count == 0:
-                st.session_state["_placement_msg"] = ("warning", "No official medals were found yet. Check back when the club uploads results!")
+                st.session_state["_placement_msg"] = ("warning", "No official medals were found yet. Check back when the club uploads results!" + _gnote)
             else:
                 _msg = f"Successfully published placements for {count} races!"
                 _ts = st.session_state.pop("_scrape_times", None)
@@ -2903,9 +2904,21 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
                     _msg += f"\n\nOfficial times: {_ts['filled']} filled in, {len(_ts['replaced'])} replaced a different logged result, {_ts['same']} already matched."
                     _msg += f" DQ/DNS rows read from the pages: {_ts.get('status_seen', 0)}" + (f" ({_ts['status']} set)." if _ts["status"] else ".")
                     if _ts["replaced"]: _msg += "\n\nReplaced (coach's result kept in Coach Notes): " + "; ".join(f"{n} (event {_get_ev(e)}): {o} → {w}" for n, e, o, w in _ts["replaced"][:12]) + (" ..." if len(_ts["replaced"]) > 12 else "")
-                st.session_state["_placement_msg"] = ("success", _msg)
+                st.session_state["_placement_msg"] = ("success", _msg + _gnote)
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.rerun()
+        # Optional repeat: re-reads the results for the parents' race guide every 2 minutes while this page is open
+        _auto_g = st.checkbox("Re-check the results for the parents' race guide every 2 minutes while this page is open", key="rg_auto_page")
+        @st.fragment(run_every=120 if _auto_g else None)
+        def _guide_tick():
+            if not _auto_g: return
+            _u = room_gala_url(st.session_state.get("gala_df")) or st.session_state.get("last_url", "")
+            if _u and datetime.now().timestamp() - st.session_state.get("_rg_auto_t", 0) >= 100:
+                st.session_state["_rg_auto_t"] = datetime.now().timestamp()
+                try: st.session_state["_rg_auto_msg"] = update_guide_results(st.session_state["room_pin"], _u)
+                except Exception as _e: st.session_state["_rg_auto_msg"] = f"Could not update: {_e}"
+            if st.session_state.get("_rg_auto_msg"): st.caption(f"{datetime.now():%H:%M:%S} · {st.session_state['_rg_auto_msg']}")
+        _guide_tick()
         st.markdown("**Or upload results PDFs**")
         help_popover("For meets where results are PDFs (one per event or one per session). Pick them all at once, or come back and add more later: placings add up, they don't replace each other. Official times and DQs are filled in too; if a coach logged something different, the official result replaces it and the coach's is kept in the Coach Notes. Uses the Club Keyword from Load Data Source.")
         _res_files = st.file_uploader("Results PDFs", type=["pdf"], accept_multiple_files=True, key="results_pdfs")
