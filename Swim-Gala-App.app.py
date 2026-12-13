@@ -1838,6 +1838,8 @@ def acc_meet_name(lines):
     for _l in lines[:12]:   # Hy-Tek: "Meet name - 11/12/2026 to 13/12/2026"
         _m = re.match(r"^(.{8,}?)\s+-\s+\d\d/\d\d/\d{4}\s+to\s+\d\d/\d\d/\d{4}\s*$", str(_l).strip())
         if _m: return _m.group(1).strip()
+    for _i in range(len(lines) - 1):   # "Speedo Manchester Snowpen 2026" above "Accepted Entries"
+        if str(lines[_i + 1]).strip() == "Accepted Entries" and str(lines[_i]).strip(): return str(lines[_i]).strip()
     return ""
 
 def _good_meet_name(txt):
@@ -2092,6 +2094,71 @@ def parse_acceptance_lines(lines, club_keyword, exact=False):
                                             f"until you load the start lists.")
     return entries
 
+# --- ACCEPTED ENTRIES, "Version 1 Page 1 of 67" FORMAT (e.g. Speedo Manchester Snowpen 2026) ---
+# Each page starts "Meet name" / "Accepted Entries". A club heading follows only where a new club begins (it is NOT repeated
+# on the next page). Swimmer line: "Alba Vazzana 13" (the number is the 2-digit BIRTH YEAR, so 13 = 2013), then one line per event:
+# "Event 101 Female 11 Yrs/Over 400m Freestyle 4:51.87 Session 01 - 19/12/26". No heats or lanes yet.
+SN_SW = re.compile(r"^(.+?[A-Za-z)].*?) (\d\d)$")
+SN_EV = re.compile(r"^Event (\d+) (.+?)\s+(\d{1,2}:\d\d\.\d\d|\d{1,3}\.\d\d|NT)?\s*Session (\d+) - (\d\d)/(\d\d)/(\d\d)\s*$")
+SN_PAGE = re.compile(r"^Version \d+ Page \d+ of \d+$")
+
+def is_snowpen_entries(lines):
+    return sum(1 for l in lines[:400] if l.strip() == "Accepted Entries") >= 1 and any(SN_EV.match(l.strip()) for l in lines[:400])
+
+def _snowpen_records(lines):
+    """[(club, name, birth year 'yy', event match)] in the order of the list."""
+    club, sw, recs, after_head = None, None, [], False
+    for raw in lines:
+        l = raw.strip()
+        if not l or SN_PAGE.match(l): continue
+        if l == "Accepted Entries":
+            after_head = True
+            continue
+        m = SN_EV.match(l)
+        if m:
+            if sw: recs.append((sw[0], sw[1], sw[2], m))
+            after_head = False
+            continue
+        m = SN_SW.match(l)
+        if m and not l.startswith("Event"):
+            sw = (club, m.group(1).strip(), m.group(2))
+            after_head = False
+            continue
+        if after_head:   # the line under "Accepted Entries" that is not a swimmer is a new club heading
+            club, sw, after_head = l, None, False
+    return recs
+
+def snowpen_clubs(lines):
+    seen = {}
+    for c, name, yy, _m in _snowpen_records(lines):
+        if c: seen.setdefault(c, set()).add((name, yy))
+    return {c: len(v) for c, v in sorted(seen.items(), key=lambda kv: kv[0].lower())}
+
+def parse_snowpen_lines(lines, club_keyword, exact=False):
+    kw = (club_keyword or "").strip().lower()
+    if not kw:
+        st.session_state["_acc_need_club"] = True
+        return []
+    recs = _snowpen_records(lines)
+    clubs = sorted({r[0] for r in recs if r[0]})
+    use = [c for c in clubs if c.lower() == kw] or ([] if exact else [c for c in clubs if kw in c.lower()])
+    entries, done = [], set()
+    for c, name, yy, m in recs:
+        if c not in use or not is_valid_swimmer_name(name): continue
+        en, desc, t, sess, _dd, _mm, gyy = m.groups()
+        if (name.lower(), en) in done: continue   # the list sometimes prints the same event twice
+        done.add((name.lower(), en))
+        desc = re.sub(r"(\d\d)\s*/Over", r"\1 Yrs/Over", desc)   # "09 /Over" and "09/Over" -> "09 Yrs/Over"
+        birth_year = str(_acc_year(yy))
+        age = str(_acc_year(gyy) - int(birth_year))   # age at 31 Dec of the gala year (the list gives no full birth date)
+        t = (t or "").strip()
+        entries.append({"Session": int(sess), "Swimmer": name.title(), "Age": age, "Birth Year": birth_year, "Event": f"Event {en} {desc}".strip(), "Heat": "", "Lane": 0,
+                        "Entry Time": t if t and t != "NT" else "N/A", "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
+    if entries:
+        st.session_state["_import_note"] = (f"Accepted-entries list read for: {', '.join(use)}. Heats and lanes are not in this list, so they stay blank "
+                                            f"until you load the start lists.")
+    return entries
+
 def _hytek_session(en):
     """Hy-Tek lists carry no sessions. The 'Session starts at event no.' box (e.g. '1, 5, 20') says where each one begins."""
     try: starts = sorted({int(x) for x in re.findall(r"\d+", str(st.session_state.get("session_starts", "") or ""))})
@@ -2608,6 +2675,8 @@ def parse_any_lines(lines, club_keyword):
         return parse_hytek_heat_lines(lines, club_keyword)
     if any(ACC_SW.match(l.strip()) for l in lines[:600]):
         return parse_acceptance_lines(lines, club_keyword)
+    if is_snowpen_entries(lines):
+        return parse_snowpen_lines(lines, club_keyword)
     if any(MC_START.match(l.strip()) for l in lines):
         return parse_meet_centre_lines(lines, club_keyword)
     return parse_text_lines(lines, club_keyword)
@@ -3384,6 +3453,9 @@ elif input_method == "Upload PDF":
                     elif is_confirmation_entries(_ln0) or is_hytek_entries(_ln0) or is_hytek_heats(_ln0):
                         st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, hytek_clubs(_ln0)
                         st.session_state["_acc_just_found"] = True
+                    elif is_snowpen_entries(_ln0):
+                        st.session_state["_acc_lines"], st.session_state["_acc_clubs"] = _ln0, snowpen_clubs(_ln0)
+                        st.session_state["_acc_just_found"] = True
             except Exception:
                 pass
         _acc = st.session_state.get("_acc_clubs") or None
@@ -3401,6 +3473,7 @@ elif input_method == "Upload PDF":
             if is_confirmation_entries(_ln_c): _acc_entries = parse_confirmation_lines(_ln_c, _chosen)
             elif is_hytek_entries(_ln_c): _acc_entries = parse_hytek_entry_lines(_ln_c, _chosen)
             elif is_hytek_heats(_ln_c): _acc_entries = parse_hytek_heat_lines(_ln_c, _chosen)
+            elif is_snowpen_entries(_ln_c): _acc_entries = parse_snowpen_lines(_ln_c, _chosen, exact=True)
             else: _acc_entries = parse_acceptance_lines(_ln_c, _chosen, exact=True)
             if _acc_entries:
                 st.session_state["_acc_club"] = _chosen
