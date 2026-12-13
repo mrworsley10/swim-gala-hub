@@ -42,7 +42,7 @@ _ASSETS = os.path.join(os.path.dirname(os.path.abspath(globals().get("__file__",
 _ICON = os.path.join(_ASSETS, "icon.png")
 st.set_page_config(page_title="Gala Team Manager" if TM_MODE else "Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
 try:
-    if os.path.exists(os.path.join(_ASSETS, "logo.png")): st.logo(os.path.join(_ASSETS, "logo.png"), icon_image=_ICON, size="large")
+    if os.path.exists(os.path.join(_ASSETS, "logo.png")) and not TM_MODE: st.logo(os.path.join(_ASSETS, "logo.png"), icon_image=_ICON, size="large")
 except Exception:
     pass   # an older Streamlit without st.logo: the app simply shows no logo
 
@@ -636,6 +636,7 @@ def render_empty_state():
     if q and not st.session_state["gala_df"].empty:
         st.warning(f"No swimmers found matching '{q}'.")
         return
+    if TM_MODE: return   # the team manager app already says "enter the room PIN"; the hub's setup steps do not apply
     st.markdown("""<div class="empty-card"><div class="empty-title">No gala loaded yet</div>
 <div>Open the sidebar (☰ at the top left) and:</div>
 <ol><li><b>Load Data Source</b> - paste a Sportsystems link, upload a PDF or paste text.</li>
