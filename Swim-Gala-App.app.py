@@ -2862,7 +2862,8 @@ def sync_results_to_room(room_pin, guide_pin, club):
     """Copy the main gala's official times and placings for this club into the club's room. Returns how many swims changed (None on a problem)."""
     try:
         rows = _guide_rows(guide_pin, "event_no,swimmer,result_time,placing", club)
-        ups = plan_results_for_room(fetch_room(room_pin), rows)
+        _rd = st.session_state.get("gala_df")   # the room as already on screen: no second read of it
+        ups = plan_results_for_room(_rd if (_rd is not None and not _rd.empty and "id" in _rd.columns) else fetch_room(room_pin), rows)
         if ups and apply_room_updates(ups) is not None: return None
         return len(ups)
     except Exception:
@@ -2874,8 +2875,9 @@ def tm_guide_pin_for_room():
     if gp: return gp
     nm = str(st.session_state.get("meet_name") or "").strip()
     if nm and nm != "Swim Gala Live":
-        try:
-            hit = [k for k, n, _c, _h in guide_list() if (n or "").strip() == nm]
+        try:   # two small look-ups (the gala names saved by PIN, then one row each to tell a gala from a club room), not a read of every gala
+            pins = [str(x["room_pin"]) for x in (supabase.table("gala_settings").select("room_pin").eq("meet_name", nm).execute().data or [])]
+            hit = [k for k in pins if (supabase.table("live_gala_data").select("id").eq("room_pin", k).neq("club", "").limit(1).execute().data or [])]
             if len(hit) == 1:
                 st.session_state["_tm_guide_pin"] = hit[0]
                 return hit[0]
