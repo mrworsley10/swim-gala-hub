@@ -3239,7 +3239,7 @@ def parse_mcr_results_page(html, evt_no, club_keyword=""):
         n = sum(1 for r in t["rows"] if r[0] is not None)
         for place, nm, tm in t["rows"]:
             if place is not None:
-                rank = (1 if is_open else 0, n)
+                rank = (1 if is_open else 0, 1 if "under" in low else 0, n)   # Open last; a '16 Yrs/Under' table is an extra category, so the real age group (15/16 Yrs) wins even when it is the same size
                 if nm not in best or rank < best[nm][0]: best[nm] = (rank, place, (re.sub(r"\s*Age\s*Group.*$", "", t["title"], flags=re.IGNORECASE).strip() if re.search(r"age\s*group", t["title"], re.IGNORECASE) else ""))   # a finals page has just 'Full Results': no age group
             if nm not in seen:
                 if re.fullmatch(r"\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}", tm) or tm in RES_STATUSES:
