@@ -1671,6 +1671,15 @@ elif st.session_state.get("room_pin"):
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state.pop("_cut_key", None)
         st.rerun()
+    if COACH_MODE:
+        with st.sidebar.expander("🎯 County & regional times"):
+            _tn = len(st.session_state["target_df"]) if st.session_state.get("target_df") is not None else 0
+            st.caption(f"{_tn} times loaded for this room." if _tn else "None loaded yet, so county and regional flags are off. Upload your county's times (CSV).")
+            st.download_button("⬇️ Example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="co_dl_targets", use_container_width=True)
+            st.file_uploader("Times (CSV: Gender, Age, Event, County_Time, Regional_Time)", type=["csv"], key="tm_targets_file")
+            if st.button("Save times", key="tm_targets_go", disabled=st.session_state.get("tm_targets_file") is None, use_container_width=True):
+                st.session_state["_tm_targets_req"] = True   # saved further down the page, where the helper functions exist
+                st.rerun()
     if TM_MODE:
         with st.sidebar.expander("🏁 Heats & lanes out? Update"):
             st.caption("When the heat sheet has been published, this fills in your heats and lanes. Your roll call ticks stay.")
@@ -3971,6 +3980,21 @@ if room_is_prestart(st.session_state.get("gala_df")) != _pre_nav: st.rerun()
 # ---------------------------------------------------------
 # DATA PREPARATION & STATE MANAGEMENT
 # ---------------------------------------------------------
+if st.session_state.pop("_tm_targets_req", False) and st.session_state.get("room_pin"):   # "Save times" was tapped in the menu above
+    _tf = st.session_state.get("tm_targets_file")
+    try:
+        _tdf = pd.read_csv(_tf)
+        _need = [c for c in ("Gender", "Age", "Event", "County_Time") if c not in _tdf.columns]
+        if _need: st.session_state["_add_msg"] = "Times not saved: the file needs the columns " + ", ".join(_need) + "."
+        else:
+            _trec = [{"room_pin": str(st.session_state["room_pin"]), "gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in _tdf.iterrows()]
+            supabase.table("target_times").delete().eq("room_pin", str(st.session_state["room_pin"])).execute()
+            for _i in range(0, len(_trec), 100): supabase.table("target_times").insert(_trec[_i:_i+100]).execute()
+            st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+            st.session_state["_add_msg"] = f"{len(_trec)} county and regional times saved for this room."
+    except Exception as _te:
+        st.session_state["_add_msg"] = f"Times not saved: {_te}"
+    st.rerun()
 _sync_req = st.session_state.pop("_tm_sync_req", None)   # "Update heats & lanes" was tapped in the menu above
 if _sync_req:
     with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(*_sync_req)
