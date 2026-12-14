@@ -1636,6 +1636,7 @@ if _tm_menu and st.session_state.get("room_pin"):
         if st.button("🔄 Refresh live data", key="tm_m_refresh", use_container_width=True):
             with st.spinner("Syncing latest data..."):
                 st.session_state["_res_pull_t"] = 0   # the results pull further down the page (once its functions exist) runs straight away
+                st.session_state["_res_pull_say"] = True
                 st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                 st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
                 st.session_state.pop("_cut_key", None)
@@ -1665,6 +1666,7 @@ elif st.session_state.get("room_pin"):
     if st.sidebar.button("🔄 Refresh Live Data"):
         with st.spinner("Syncing latest data..."):
             st.session_state["_res_pull_t"] = 0
+            st.session_state["_res_pull_say"] = True
             st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state.pop("_cut_key", None)
@@ -3974,7 +3976,7 @@ if _sync_req:
     with st.spinner("Updating..."): st.session_state["_add_msg"] = sync_room_from_guide(*_sync_req)
     st.rerun()
 if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_club") and datetime.now().timestamp() - st.session_state.get("_res_pull_t", 0) >= 60:
-    _forced = not st.session_state.get("_res_pull_t", 0)   # Refresh live data was tapped: say what happened
+    _forced = bool(st.session_state.pop("_res_pull_say", False))   # only when Refresh live data was tapped: say what happened (loading the page stays quiet)
     st.session_state["_res_pull_t"] = datetime.now().timestamp()   # the TM's room picks up the main gala's official results, at most once a minute
     _pm = ""
     try:
