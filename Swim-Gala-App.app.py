@@ -5023,7 +5023,7 @@ if _hub_nogala:
 if (TM_MODE or COACH_MODE) and not st.session_state.get("room_pin"):
     st.info("👋 Enter your room PIN in the sidebar (or open the link you were given) to start.")
     if COACH_MODE: st.stop()   # coaches only join a room: setting up a club is for the team manager app
-    with st.expander("🏊 First time? Set up your club", expanded=bool(st.query_params.get("guide"))):
+    with st.expander("🏊 First time? Set up your club", expanded=True):
         st.caption("Any club can use this. Pick the gala, then your club, and your own room is made from the published heats and lanes.")
         _qg = str(st.query_params.get("guide", "") or "").strip()
         _gala_list = guide_list()
