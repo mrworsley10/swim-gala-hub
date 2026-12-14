@@ -5858,7 +5858,7 @@ elif page_selection == VIEW_MEDALS:
                 _rr = []
                 for _g in _gr:
                     _pm = re.search(r"(\d+)\s*(?:st|nd|rd|th)", str(_g.get("placing") or ""))
-                    if _pm: _rr.append((f"Event {_g['event_no']} " + re.sub(r"^Event\s*\d*\s*", "", str(_g.get("event") or "")).strip(), int(_pm.group(1)), _g.get("swimmer"), _g.get("age"), _g.get("club"), _g.get("result_time") or "", ""))
+                    if _pm: _rr.append((f"Event {_g['event_no']} " + re.sub(r"\s*-\s*(?:Final|Heats?)?\s*$", "", re.sub(r"^Event\s*\d*\s*", "", str(_g.get("event") or ""), flags=re.IGNORECASE)).strip(), int(_pm.group(1)), _g.get("swimmer"), _g.get("age"), _g.get("club"), _g.get("result_time") or "", ""))
                 _r = pd.DataFrame(_rr, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time", "Heading"])
                 st.session_state["_medals"] = {"df": _r, "at": datetime.now().strftime("%H:%M:%S")}
                 st.session_state.pop("_medals_err", None)
@@ -5902,7 +5902,7 @@ elif page_selection == VIEW_MEDALS:
         if len(_top):
             for _e in _order_events(_top["Event"], False):   # the drop-down always runs 501, 502, 503...
                 _en = _ev_pos(_e)
-                _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*\d*\s*", "", str(_e)).strip()] = _e
+                _ev_lab[(f"Event {_en} · " if _en != 9999 else "") + re.sub(r"^Event\s*\d*\s*", "", str(_e), flags=re.IGNORECASE).strip()] = _e
         _ev_pick = st.selectbox("Event", ["All events"] + list(_ev_lab), key="md_event", label_visibility="collapsed")
         if _ev_pick in _ev_lab and len(_top): _top = _top[_top["Event"] == _ev_lab[_ev_pick]]
         # Swimmer search: say plainly how many medals each matching swimmer has won (a swimmer at the table just asks "did I win anything?")
