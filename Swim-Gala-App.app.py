@@ -3002,7 +3002,7 @@ def rg_publish_ui(pin, kp):
             _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else entries_programme_rows(_ln)
             if not _rows and any(MC_START.match(str(l).strip()) for l in _ln): _rows = _ss_rows(parse_meet_centre_lines(_ln, ""))   # Sportsystems start-list PDF/text, every club
             if not _rows and _src != "PDF":   # a Sportsystems Meet Results Service site: walk its pages
-                with st.spinner("Reading the Sportsystems pages (this can take a minute)..."):
+                with st.spinner("Reading the heats and lanes from the results site (this can take a minute)..."):
                     _rows, _ssname = sportsystems_programme_from_url(_u)
                 _ssname = _ssname if (_ssname and _good_meet_name(_ssname)) else ""
         except Exception as _e:
