@@ -2893,6 +2893,16 @@ def sync_results_to_room(room_pin, guide_pin, club):
     except Exception:
         return None
 
+def existing_club_room(gala_name, club):
+    """PIN of a room already made for this club at this gala (rooms carry the gala's name and the club), else ''. A room with no swims left does not count."""
+    if not str(gala_name or "").strip() or not str(club or "").strip(): return ""
+    try:
+        for x in (supabase.table("gala_settings").select("room_pin").eq("meet_name", str(gala_name).strip()).eq("club_keyword", str(club).strip()).execute().data or []):
+            k = str(x["room_pin"])
+            if supabase.table("live_gala_data").select("id").eq("room_pin", k).limit(1).execute().data: return k
+    except Exception: pass
+    return ""
+
 def tm_guide_pin_for_room():
     """The main gala a club room was made from: remembered this session, from the link, or the gala whose name matches the room's name."""
     gp = str(st.session_state.get("tm_sync_pin") or st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or "").strip()   # a PIN typed in the ⚙️ menu wins
@@ -5042,7 +5052,12 @@ if (TM_MODE or COACH_MODE) and not st.session_state.get("room_pin"):
             if not _gc: st.warning("No race guide found for that PIN. Check the PIN with whoever gave it to you.")
         _gl = {f"{c} ({n} swimmer{'s' if n != 1 else ''})": c for c, n in _gc.items()}
         _gpick = st.selectbox("Your club", list(_gl), index=None, placeholder="Choose your club", key="tm_guide_club") if _gl else None
-        if st.button("Create my club's room", disabled=_gpick is None, key="tm_make_room", type="primary"):
+        _have = ""
+        if _gpick and _gp:
+            _gnm = next((n for k, n, c, h in _gala_list if k == _gp), "") if _gala_list else ""
+            _have = existing_club_room(_gnm, _gl[_gpick])
+            if _have: st.warning(f"A room already exists for {_gl[_gpick]} at {_gnm}. Ask whoever set it up for the room PIN (it is in their ⚙️ menu) and enter it in the sidebar, rather than making a second one.")
+        if st.button("Create my club's room", disabled=(_gpick is None or bool(_have)), key="tm_make_room", type="primary"):
             with st.spinner("Setting up your room..."):
                 _np, _ne = room_from_guide(_gp, _gl[_gpick])
             if _np:
