@@ -2942,6 +2942,20 @@ def get_unique_guide_pin():
         if not a.data: return cand
     return None
 
+def delete_pin_data(pin):
+    """Delete everything held under ONE PIN (a main gala room or a club room): its swims, county/regional times, gala name and room settings. Returns the number of swims removed."""
+    pin = str(pin).strip()
+    n = len(supabase.table("live_gala_data").delete().eq("room_pin", pin).execute().data or [])
+    for t in ("target_times", "gala_settings", "room_settings"):
+        try: supabase.table(t).delete().eq("room_pin", pin).execute()
+        except Exception: pass
+    st.session_state.pop("_gl_cache", None)
+    if str(st.session_state.get("_gala_open_pin") or "") == pin:
+        for k in ("_gala_open_pin", "_gala_open_name"): st.session_state.pop(k, None)
+    if str(st.session_state.get("room_pin") or "") == pin:
+        st.session_state["room_pin"] = None; st.session_state["gala_df"] = pd.DataFrame(); st.session_state["target_df"] = pd.DataFrame()
+    return n
+
 def guide_list(force=False):
     """The galas that already have a race guide: [(pin, name, swims, has_heats)], newest first. Kept in the session; force=True re-reads it."""
     if not force and "_gl_cache" in st.session_state: return st.session_state["_gl_cache"]
@@ -3783,6 +3797,21 @@ with (_hide if (TM_MODE or COACH_MODE) else st.sidebar).expander("🔐 Owner Too
                 except Exception as e: st.error(f"Failed to wipe the room: {e}")
                 if _wdone: st.rerun()
         if st.session_state.get("_wipe_note"): st.warning(st.session_state.pop("_wipe_note"))
+        st.markdown("**Delete one gala or one club room**")
+        _dl = guide_list(True)
+        _dlab = {f"{(n or 'Unnamed gala')} · {c} swims · PIN {pn}": pn for pn, n, c, _h in _dl}
+        _dpick = st.selectbox("Main gala to delete", list(_dlab), index=None, placeholder="Pick a gala", key="del_gala_pick")
+        _dclub = st.text_input("...or a club room PIN to delete", max_chars=5, key="del_room_pin").strip()
+        _dtarget = _dlab.get(_dpick) or (_dclub if _dclub.isdigit() and len(_dclub) == 5 else "")
+        _dok = st.checkbox(f"Yes, delete everything under PIN {_dtarget}" if _dtarget else "Yes, delete it (pick a gala or type a PIN first)", key="del_one_confirm", disabled=not _dtarget)
+        if st.button("🗑️ Delete this gala / room", disabled=not (_dtarget and _dok), key="del_one_go"):
+            try:
+                _dn = delete_pin_data(_dtarget)
+                st.session_state["_wipe_note"] = f"Deleted PIN {_dtarget}: {_dn} swims removed." if _dn else f"Nothing found under PIN {_dtarget}."
+                for _k in ("del_gala_pick", "del_room_pin", "del_one_confirm"): st.session_state.pop(_k, None)
+                st.rerun()
+            except Exception as _e: st.error(f"Could not delete: {_e}")
+        st.divider()
         st.caption("Wipes EVERYTHING for every gala: all club rooms, target times, race guides (all guide PINs), gala names, broadcasts and room settings. It cannot be undone.")
         if st.button("🚨 Wipe ALL gala data (every room and guide)"):
             with st.spinner("Clearing database..."):
