@@ -952,7 +952,7 @@ def db_to_guide(r):
     hv = int(h) if h.isdigit() and int(h) > 0 else None
     return {"id": r.get("id"), "event_no": r.get("event_no"), "event": r.get("event"), "session": r.get("session"), "heat": hv,
             "lane": (r.get("lane") or None) if hv is not None else None, "swimmer": r.get("swimmer"), "club": r.get("club"), "age": r.get("age"),
-            "entry_time": r.get("entry_time"), "result_time": r.get("achieved_time") or None, "placing": r.get("official_placement") or None}
+            "entry_time": r.get("entry_time"), "result_time": r.get("achieved_time") or None, "placing": r.get("official_placement") or None, "age_group": r.get("age_group") or None}
 
 def fetch_main_room(sb, pin, cols="*"):
     """(guide-shaped rows, {id: full database row}) of the main gala room, every club. Pages through it 1000 rows at a time."""
@@ -966,7 +966,7 @@ def fetch_main_room(sb, pin, cols="*"):
 
 def main_room_change_rows(changes, full_by_id):
     """Rows to write back for results found by plan_guide_results ({id, result_time, placing}): the whole existing row with the time and placing replaced."""
-    return [dict(full_by_id[c["id"]], achieved_time=c.get("result_time") or "", official_placement=c.get("placing") or "") for c in changes if c["id"] in full_by_id]
+    return [dict(full_by_id[c["id"]], achieved_time=c.get("result_time") or "", official_placement=c.get("placing") or "", **({"age_group": c["age_group"]} if c.get("age_group") else {})) for c in changes if c["id"] in full_by_id]
 
 def publish_race_guide(pin, rows, replace_all=True):
     """Publish these rows as the main gala room. replace_all=True swaps the whole gala; False only replaces the events in rows,
@@ -3174,7 +3174,7 @@ def match_placements(room_rows, found):
         if len(t) >= 2:
             prepared.append((r, t[0], t[-1], get_event_num(r.get("event", "")), (extract_standard_event(r.get("event", "")) or "").lower()))
     matched, to_update, seen = 0, {}, set()
-    for evt_num, raw_stroke, swimmer_name, badge in found:
+    for evt_num, raw_stroke, swimmer_name, badge, *_ag in found:
         t = _name_tokens(swimmer_name)
         if len(t) < 2: continue
         first, last = t[0], t[-1]
@@ -3240,18 +3240,18 @@ def parse_mcr_results_page(html, evt_no, club_keyword=""):
         for place, nm, tm in t["rows"]:
             if place is not None:
                 rank = (1 if is_open else 0, n)
-                if nm not in best or rank < best[nm][0]: best[nm] = (rank, place)
+                if nm not in best or rank < best[nm][0]: best[nm] = (rank, place, re.sub(r"\s*Age\s*Group.*$", "", t["title"], flags=re.IGNORECASE).strip())
             if nm not in seen:
                 if re.fullmatch(r"\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}", tm) or tm in RES_STATUSES:
                     seen.add(nm); official.append((str(evt_no), "", nm, tm))
     found = []
-    for nm, (_r, place) in best.items():
+    for nm, (_r, place, _ag) in best.items():
         if place == 1: badge = "🥇 1st"
         elif place == 2: badge = "🥈 2nd"
         elif place == 3: badge = "🥉 3rd"
         elif place % 100 in (11, 12, 13): badge = f"🏅 {place}th"
         else: badge = f"🏅 {place}" + {1: "st", 2: "nd", 3: "rd"}.get(place % 10, "th")
-        found.append((str(evt_no), "", nm, badge))
+        found.append((str(evt_no), "", nm, badge, _ag))
     return found, official
 
 def scrape_results_pages(gala_url, club_keyword=""):
@@ -3409,8 +3409,10 @@ def plan_guide_results(guide_rows, found, official):
         hit = idx2.get((c, _k(name)), []) if c else []
         return hit if len(hit) == 1 else []
     want = {}
-    for evt, _stroke, name, badge in found:
-        for r in _rows(evt, _stroke, name): want.setdefault(r["id"], {})["placing"] = badge
+    for evt, _stroke, name, badge, *_ag in found:   # (a Manchester-style reader adds the age group as a 5th item)
+        for r in _rows(evt, _stroke, name):
+            want.setdefault(r["id"], {})["placing"] = badge
+            if _ag and _ag[0]: want[r["id"]]["age_group"] = _ag[0]
     for evt, _stroke, name, val in official:
         for r in _rows(evt, _stroke, name): want.setdefault(r["id"], {})["result_time"] = val
     out, done_events = [], set()
@@ -3418,8 +3420,8 @@ def plan_guide_results(guide_rows, found, official):
         w = want.get(r["id"], {})
         t = w.get("result_time", r.get("result_time")); pl = w.get("placing", r.get("placing"))
         if (t or pl) and r.get("event_no") is not None: done_events.add(int(r["event_no"]))
-        if w and ((t or "") != (r.get("result_time") or "") or (pl or "") != (r.get("placing") or "")):
-            out.append({"id": r["id"], "result_time": t, "placing": pl})
+        if w and ((t or "") != (r.get("result_time") or "") or (pl or "") != (r.get("placing") or "") or (w.get("age_group") and w["age_group"] != (r.get("age_group") or ""))):
+            out.append(dict({"id": r["id"], "result_time": t, "placing": pl}, **({"age_group": w["age_group"]} if w.get("age_group") else {})))
     cur = None
     if done_events:
         later = sorted({int(r["event_no"]) for r in guide_rows if r.get("event_no") is not None and int(r["event_no"]) > max(done_events)})
@@ -5858,7 +5860,7 @@ elif page_selection == VIEW_MEDALS:
                 _rr = []
                 for _g in _gr:
                     _pm = re.search(r"(\d+)\s*(?:st|nd|rd|th)", str(_g.get("placing") or ""))
-                    if _pm: _rr.append((f"Event {_g['event_no']} " + re.sub(r"\s*-\s*(?:Final|Heats?)?\s*$", "", re.sub(r"^Event\s*\d*\s*", "", str(_g.get("event") or ""), flags=re.IGNORECASE)).strip(), int(_pm.group(1)), _g.get("swimmer"), _g.get("age"), _g.get("club"), _g.get("result_time") or "", ""))
+                    if _pm: _rr.append((f"Event {_g['event_no']} " + re.sub(r"\s*-\s*(?:Final|Heats?)?\s*$", "", re.sub(r"^Event\s*\d*\s*", "", str(_g.get("event") or ""), flags=re.IGNORECASE)).strip() + (f" · {_g['age_group']}" if _g.get("age_group") else ""), int(_pm.group(1)), _g.get("swimmer"), _g.get("age"), _g.get("club"), _g.get("result_time") or "", ""))
                 _r = pd.DataFrame(_rr, columns=["Event", "Place", "Swimmer", "Age", "Club", "Time", "Heading"])
                 st.session_state["_medals"] = {"df": _r, "at": datetime.now().strftime("%H:%M:%S")}
                 st.session_state.pop("_medals_err", None)
