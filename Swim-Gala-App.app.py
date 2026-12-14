@@ -966,7 +966,7 @@ def fetch_main_room(sb, pin, cols="*"):
 
 def main_room_change_rows(changes, full_by_id):
     """Rows to write back for results found by plan_guide_results ({id, result_time, placing}): the whole existing row with the time and placing replaced."""
-    return [dict(full_by_id[c["id"]], achieved_time=c.get("result_time") or "", official_placement=c.get("placing") or "", **({"age_group": c["age_group"]} if c.get("age_group") else {})) for c in changes if c["id"] in full_by_id]
+    return [dict(full_by_id[c["id"]], achieved_time=c.get("result_time") or "", official_placement=c.get("placing") or "", **({"age_group": c["age_group"]} if "age_group" in c else {})) for c in changes if c["id"] in full_by_id]
 
 def publish_race_guide(pin, rows, replace_all=True):
     """Publish these rows as the main gala room. replace_all=True swaps the whole gala; False only replaces the events in rows,
@@ -3240,7 +3240,7 @@ def parse_mcr_results_page(html, evt_no, club_keyword=""):
         for place, nm, tm in t["rows"]:
             if place is not None:
                 rank = (1 if is_open else 0, n)
-                if nm not in best or rank < best[nm][0]: best[nm] = (rank, place, re.sub(r"\s*Age\s*Group.*$", "", t["title"], flags=re.IGNORECASE).strip())
+                if nm not in best or rank < best[nm][0]: best[nm] = (rank, place, (re.sub(r"\s*Age\s*Group.*$", "", t["title"], flags=re.IGNORECASE).strip() if re.search(r"age\s*group", t["title"], re.IGNORECASE) else ""))   # a finals page has just 'Full Results': no age group
             if nm not in seen:
                 if re.fullmatch(r"\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}", tm) or tm in RES_STATUSES:
                     seen.add(nm); official.append((str(evt_no), "", nm, tm))
@@ -3412,7 +3412,7 @@ def plan_guide_results(guide_rows, found, official):
     for evt, _stroke, name, badge, *_ag in found:   # (a Manchester-style reader adds the age group as a 5th item)
         for r in _rows(evt, _stroke, name):
             want.setdefault(r["id"], {})["placing"] = badge
-            if _ag and _ag[0]: want[r["id"]]["age_group"] = _ag[0]
+            if _ag: want[r["id"]]["age_group"] = _ag[0] or ""   # "" clears an age group saved earlier
     for evt, _stroke, name, val in official:
         for r in _rows(evt, _stroke, name): want.setdefault(r["id"], {})["result_time"] = val
     out, done_events = [], set()
@@ -3420,8 +3420,8 @@ def plan_guide_results(guide_rows, found, official):
         w = want.get(r["id"], {})
         t = w.get("result_time", r.get("result_time")); pl = w.get("placing", r.get("placing"))
         if (t or pl) and r.get("event_no") is not None: done_events.add(int(r["event_no"]))
-        if w and ((t or "") != (r.get("result_time") or "") or (pl or "") != (r.get("placing") or "") or (w.get("age_group") and w["age_group"] != (r.get("age_group") or ""))):
-            out.append(dict({"id": r["id"], "result_time": t, "placing": pl}, **({"age_group": w["age_group"]} if w.get("age_group") else {})))
+        if w and ((t or "") != (r.get("result_time") or "") or (pl or "") != (r.get("placing") or "") or ("age_group" in w and w["age_group"] != (r.get("age_group") or ""))):
+            out.append(dict({"id": r["id"], "result_time": t, "placing": pl}, **({"age_group": w["age_group"]} if "age_group" in w else {})))
     cur = None
     if done_events:
         later = sorted({int(r["event_no"]) for r in guide_rows if r.get("event_no") is not None and int(r["event_no"]) > max(done_events)})
