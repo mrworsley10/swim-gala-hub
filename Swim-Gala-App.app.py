@@ -36,11 +36,15 @@ _qp_view = str(st.query_params.get("view", "")).lower()
 # (Roll Call, Marshalling, Race Info, Race guide) and hides every setup / admin tool. Without the secret the app is the full hub, as before.
 try: TM_MODE = str(st.secrets.get("APP_MODE", "")).strip().lower() == "tm"
 except Exception: TM_MODE = False
+# The coaches' app: the same code deployed a third time with the secret APP_MODE = "coach" (entry file Swim-Gala-Coach.app.py).
+# Coaches join a room by PIN and see only the Live Race Logger and the Coach Overview; setup and admin tools are hidden, as in the TM app.
+try: COACH_MODE = str(st.secrets.get("APP_MODE", "")).strip().lower() == "coach"
+except Exception: COACH_MODE = False
 
 # When someone opens a role link the sidebar starts closed so they land straight in their screen
 _ASSETS = os.path.join(os.path.dirname(os.path.abspath(globals().get("__file__", ""))), "assets")
 _ICON = os.path.join(_ASSETS, "icon.png")
-st.set_page_config(page_title="Gala Team Manager" if TM_MODE else "Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
+st.set_page_config(page_title="Gala Team Manager" if TM_MODE else "Gala Coaches" if COACH_MODE else "Swim Gala Hub", page_icon=_ICON if os.path.exists(_ICON) else "⏱️", layout="wide", initial_sidebar_state="collapsed" if _qp_view in VIEW_SLUGS else "auto")
 try:
     if os.path.exists(os.path.join(_ASSETS, "logo.png")) and not TM_MODE: st.logo(os.path.join(_ASSETS, "logo.png"), icon_image=_ICON, size="large")
 except Exception:
@@ -551,7 +555,7 @@ if "active_race_key" not in st.session_state: st.session_state["active_race_key"
 
 # The hub with no club room open: only the screens that work for the whole gala (Gala Summary, Medal Table) are offered; the club-room screens
 # (Logger, Coach Overview, TM, Official Results, Team Summary) appear once a room is joined (add ?old=1 to the address to show them all)
-_hub_noroom = bool((not TM_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
+_hub_noroom = bool((not TM_MODE) and (not COACH_MODE) and not st.session_state.get("room_pin") and st.query_params.get("old") != "1")
 # Until a main gala room has been created (or picked) the hub offers nothing but the main gala box; the buttons come back once it exists
 _hub_nogala = bool(_hub_noroom and not str(st.session_state.get("_gala_open_pin") or "").strip())
 if _hub_noroom and not _hub_nogala: st.session_state["meet_name"] = st.session_state.get("_gala_open_name") or "Swim Gala Live"   # the header names the gala, not the last team looked at
@@ -564,9 +568,9 @@ if "nav_selection" not in st.session_state:
 # Before the start lists arrive (no heats yet) the only useful screen is the TM roll call, so it is the only one offered
 _gd_nav = st.session_state.get("gala_df")
 _pre_nav = bool(_gd_nav is not None and not _gd_nav.empty and "Heat" in _gd_nav.columns and pd.to_numeric(_gd_nav["Heat"], errors="coerce").isna().all())
-_nav_views = ([] if _hub_nogala else [VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]) if _hub_noroom else [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
+_nav_views = ([] if _hub_nogala else [VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]) if _hub_noroom else [VIEW_LOGGER, VIEW_OVERVIEW] if COACH_MODE else [VIEW_TMGRP] if _pre_nav else [VIEW_TMGRP] if TM_MODE else [VIEW_LOGGER, VIEW_OVERVIEW, VIEW_TMGRP, VIEW_OFFICIAL, VIEW_SUMMARY, VIEW_GALA, VIEW_MEDALS]
 _tm_subs_ok = (VIEW_ROLL, VIEW_TM) if _pre_nav else _TM_SUBS   # pages the TM button row may offer
-if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = (_nav_views[0] if _nav_views else VIEW_GALA) if _hub_noroom else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
+if st.session_state.get("nav_selection") not in _nav_views: st.session_state["nav_selection"] = (_nav_views[0] if _nav_views else VIEW_GALA) if _hub_noroom else VIEW_LOGGER if COACH_MODE else VIEW_TMGRP if (_pre_nav or TM_MODE) else VIEW_LOGGER
 if st.session_state.get("tm_sub") not in _tm_subs_ok: st.session_state["tm_sub"] = VIEW_ROLL
 def _pick_view(v): st.session_state["nav_selection"] = v
 # Team manager app with a room joined: no sidebar at all. The view buttons sit at the top of the page and a small gear menu holds
@@ -650,7 +654,7 @@ def render_empty_state():
     if q and not st.session_state["gala_df"].empty:
         st.warning(f"No swimmers found matching '{q}'.")
         return
-    if TM_MODE: return   # the team manager app already says "enter the room PIN"; the hub's setup steps do not apply
+    if TM_MODE or COACH_MODE: return   # the team manager app already says "enter the room PIN"; the hub's setup steps do not apply
     st.markdown("""<div class="empty-card"><div class="empty-title">No gala loaded yet</div>
 <div>Open the sidebar (☰ at the top left) and:</div>
 <ol><li><b>Load Data Source</b> - paste a Sportsystems link, upload a PDF or paste text.</li>
@@ -1600,7 +1604,7 @@ else:
 
 def quick_guide_button():
     """Sidebar button that opens the step-by-step guide (a pop-up window; a pop-over on very old Streamlit)."""
-    if TM_MODE: return
+    if TM_MODE or COACH_MODE: return
     if quick_guide_dialog:
         if st.sidebar.button("📖 Quick start guide", key="open_guide", use_container_width=True): quick_guide_dialog()
     else:
@@ -1746,14 +1750,14 @@ elif "room" in st.query_params:
 st.sidebar.divider()
 # Sidebar order, top to bottom: ... Official Results, Load Data Source, (Add to this room), Role links, Owner Tools. Streamlit places things in the
 # order they are created, so these empty slots reserve the places for expanders whose content is filled in further down the script.
-if TM_MODE:   # setup and admin tools still exist in the code, but live in a hidden box the team manager never sees
+if TM_MODE or COACH_MODE:   # setup and admin tools still exist in the code, but live in a hidden box the team manager / coach never sees
     st.markdown("<style>.st-key-tm_hidden{display:none !important;}</style>", unsafe_allow_html=True)
     _hide = st.sidebar.container(key="tm_hidden")
-_tool_host = _hide if TM_MODE else st.sidebar
+_tool_host = _hide if (TM_MODE or COACH_MODE) else st.sidebar
 _pre_slot = _tool_host.container()
 # Setup tools: open until a room is connected, then tucked away so nobody loads a new gala by accident
 _old_host = _tool_host
-if not TM_MODE and not st.session_state.get("room_pin") and st.query_params.get("old") != "1":
+if not TM_MODE and not COACH_MODE and not st.session_state.get("room_pin") and st.query_params.get("old") != "1":
     # The single-club "Load acceptance sheet" box is hidden in the hub until a room is open (add ?old=1 to the address to bring it back).
     # The main gala room box below does the setup for every club now.
     st.markdown("<style>.st-key-old_single{display:none !important;}</style>", unsafe_allow_html=True)
@@ -1774,14 +1778,17 @@ if st.session_state.get("room_pin"):
         _base = f"{_scheme}://{_host}/" if _host else "/"
         help_popover("Save one on each person's home screen. Each link joins this room and opens their screen.")
         _tm_url = str(st.secrets.get("TM_APP_URL", "")).strip().rstrip("/") + "/" if str(st.secrets.get("TM_APP_URL", "")).strip() else ""
+        _coach_url = str(st.secrets.get("COACH_APP_URL", "")).strip().rstrip("/")
+        _coach_url = _coach_url + "/" if _coach_url else ""
         for _label, _slug in [("Coach - Race Logger", "logger"), ("Coach - Overview", "overview"), ("Team manager - Roll Call", "roll"), ("Team manager - TM Marshalling", "tm"), ("Head coach - Summary", "summary"), ("Swimmer Race Info", "wall")] + ([("Team manager - Race guide", "guide")] if _tm_url else []):
             st.caption(_label)
-            st.code(f"{(_tm_url if _slug in ('roll', 'tm', 'wall', 'guide') and _tm_url else _base)}?room={st.session_state['room_pin']}&view={_slug}", language=None)
+            st.code(f"{(_tm_url if _slug in ('roll', 'tm', 'wall', 'guide') and _tm_url else _coach_url if _slug in ('logger', 'overview') and _coach_url else _base)}?room={st.session_state['room_pin']}&view={_slug}", language=None)
         _gpin = str(st.session_state.get("_tm_guide_pin") or "").strip()
         if _tm_url and _gpin:
             st.caption("Other clubs' team managers (they pick their own club and get their own room)")
             st.code(f"{_tm_url}?guide={_gpin}", language=None)
         if not _tm_url: st.caption("To give the team manager their own app, add TM_APP_URL (its web address) to this app's secrets.")
+        if not _coach_url: st.caption("To give the coaches their own app, add COACH_APP_URL (its web address) to this app's secrets.")
         st.caption("Parents - paste into the parents' WhatsApp group")
         _parents_url = str(st.secrets.get("PARENTS_APP_URL", "")).strip().rstrip("/")
         if _parents_url: st.code(f"{_parents_url}/?pin={st.session_state['room_pin']}", language=None)
@@ -3648,7 +3655,7 @@ if st.session_state.get("room_pin") and page_selection == VIEW_OFFICIAL:
 
 # Owner tools sit at the very bottom of the left menu
 st.sidebar.divider()
-with (_hide if TM_MODE else st.sidebar).expander("🔐 Owner Tools"):
+with (_hide if (TM_MODE or COACH_MODE) else st.sidebar).expander("🔐 Owner Tools"):
     admin_pin = st.text_input("Enter Owner PIN", type="password")
     if admin_pin == st.secrets.get("ADMIN_PIN", "9999"):
         st.success("Owner Access Granted")
@@ -4979,8 +4986,9 @@ def render_heat_view(all_races, current_race):
 if _hub_nogala:
     st.info("👈 Open the left menu and create the main gala room: pick the entries list or heat sheet and tap Create room. The other screens appear once it exists.")
     st.stop()
-if TM_MODE and not st.session_state.get("room_pin"):
+if (TM_MODE or COACH_MODE) and not st.session_state.get("room_pin"):
     st.info("👋 Enter your room PIN in the sidebar (or open the link you were given) to start.")
+    if COACH_MODE: st.stop()   # coaches only join a room: setting up a club is for the team manager app
     with st.expander("🏊 First time? Set up your club", expanded=bool(st.query_params.get("guide"))):
         st.caption("Any club can use this. Pick the gala, then your club, and your own room is made from the published heats and lanes.")
         _qg = str(st.query_params.get("guide", "") or "").strip()
