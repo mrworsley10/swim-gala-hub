@@ -2106,7 +2106,7 @@ def parse_html_soup(soup, club_keyword):
                 club = ""
                 for j in range(name_i + 1, len(cells)) if name else []:
                     v = cells[j].strip()
-                    if not v or v.isdigit() or re.match(r"^[\d:\.]+$", v) or v.upper() in ("NT", "S/T", "NONE", "N/A"): continue
+                    if not v or v.isdigit() or re.match(r"^[\d:\.]+$", v) or v.upper() in ("NT", "S/T", "NONE", "N/A") or re.match(r"^S[BM]?\d{1,2}$", v, re.IGNORECASE): continue   # (S6 / SB8 = a para 'Cat' column, not a club)
                     club = v; break
                 if name and lane_str.isdigit():
                     entries.append({"_Club": club, "Session": infer_session_number(current_event, current_session), "Swimmer": name, "Age": age, "Event": current_event, "Heat": int(current_heat) if current_heat.isdigit() else current_heat, "Lane": int(lane_str), "Entry Time": entry_time, "Achieved Time": "", "Coach Notes": "", "Checked In": False, "Checked Out": False, "Seen Coach": False, "In Marshalling": False})
@@ -2776,6 +2776,15 @@ def sportsystems_programme_from_url(url):
     def _page(u):
         return BeautifulSoup(fetch_url_content(u).text, "html.parser")
     root = _page(url)
+    _wrap = False   # a site whose page builds its menu with script (e.g. live.cityofmanchesterswimteam.co.uk/?page=SB4H201): the menu is the plain file before.htm
+    if "page=" in (urlparse(url).query or "").lower() or (not root.find_all(["frame", "iframe"]) and not any(str(a["href"]).lower().endswith((".htm", ".html")) for a in root.find_all("a", href=True))):
+        try:
+            _bu = urljoin(url, "before.htm")
+            _bs = _page(_bu)
+            if any(re.search(r"\.htm$", str(a["href"]), re.IGNORECASE) for a in _bs.find_all("a", href=True)):
+                url, root, _wrap = _bu, _bs, True
+                visited.add(_bu); pages = [_bu]
+        except Exception: pass
     name = extract_meet_name_from_soup(root)
     for fr in root.find_all(["frame", "iframe"]):
         if fr.get("src"):
@@ -2789,11 +2798,15 @@ def sportsystems_programme_from_url(url):
         rows.extend(_ss_rows(parse_html_soup(ps, "")))
         for a in ps.find_all("a", href=True):
             full = urljoin(p, a["href"]).split("#")[0]
+            if _wrap and a.get_text(strip=True).lower() != "start": continue   # only the start lists (heats and lanes), not the results pages
             if urlparse(full).netloc == urlparse(url).netloc and full not in visited and full.lower().endswith((".htm", ".html")):
                 links.append(full); visited.add(full)
-    for lk in links[:300]:
-        try: rows.extend(_ss_rows(parse_html_soup(_page(lk), "")))
-        except Exception: continue
+    def _one(lk):
+        try: return _ss_rows(parse_html_soup(_page(lk), ""))
+        except Exception: return []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as _ex:
+        for _r in _ex.map(_one, links[:(500 if _wrap else 300)]): rows.extend(_r)
     return rows, name
 
 def _guide_rows(guide_pin, cols, club=None):
