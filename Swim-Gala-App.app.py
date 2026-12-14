@@ -1640,6 +1640,12 @@ if _tm_menu and st.session_state.get("room_pin"):
                 st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
                 st.session_state.pop("_cut_key", None)
             st.rerun()
+        _cu = str(st.secrets.get("COACH_APP_URL", "")).strip().rstrip("/")
+        st.markdown("**🔗 Coach link**")
+        if _cu:
+            st.caption("Paste into your coaches' group. It opens this room in the coaches' app.")
+            st.code(f"{_cu}/?room={st.session_state['room_pin']}&view=logger", language=None)
+        else: st.caption("Add COACH_APP_URL (the coaches' app address) to this app's secrets to show the coach link here.")
         st.markdown("**🏁 Heats & lanes out?**")
         st.caption("Fills in your heats and lanes from the gala. Your roll call ticks stay. Refresh live data also pulls official times from this gala.")
         _sgp = st.text_input("Gala PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
