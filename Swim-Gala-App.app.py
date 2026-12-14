@@ -1649,7 +1649,8 @@ if _tm_menu and st.session_state.get("room_pin"):
         else: st.caption("Add COACH_APP_URL (the coaches' app address) to this app's secrets to show the coach link here.")
         st.markdown("**🏁 Heats & lanes out?**")
         st.caption("Fills in your heats and lanes from the gala. Your roll call ticks stay. Refresh live data also pulls official times from this gala.")
-        _sgp = st.text_input("Gala PIN", value=str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or ""), key="tm_sync_pin").strip()
+        if not st.session_state.get("tm_sync_pin"): st.session_state["tm_sync_pin"] = str(st.session_state.get("_tm_guide_pin") or st.query_params.get("guide", "") or "")   # the gala found for this room fills the box
+        _sgp = st.text_input("Gala PIN", key="tm_sync_pin").strip()
         if st.button("Update heats & lanes", key="tm_sync_go", disabled=not (_sgp and st.session_state.get("room_club")), use_container_width=True):
             st.session_state["_tm_sync_req"] = (st.session_state["room_pin"], _sgp, st.session_state.get("room_club"))   # done further down the page, where sync_room_from_guide exists
             st.rerun()
@@ -4005,6 +4006,7 @@ if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_c
     _pm = ""
     try:
         _rgp = tm_guide_pin_for_room()
+        if _rgp and not st.session_state.get("tm_sync_pin") and not _forced: st.session_state["_res_pull_t"] = datetime.now().timestamp(); st.rerun()   # run again so the menu's Gala PIN box shows the gala that was found
         if not _rgp: _pm = "Could not tell which gala this room belongs to, so no results were pulled. Open ⚙️ and type the Gala PIN in the box."
         else:
             _chg = sync_results_to_room(st.session_state["room_pin"], _rgp, st.session_state["room_club"])
