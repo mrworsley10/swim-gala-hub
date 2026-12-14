@@ -3210,6 +3210,50 @@ def target_parts(row, target_df, has_targets):
     return v_entry, v_c, v_r, suspect
 
 # --- SMART TM PLACEMENT SCRAPER ENGINE ---
+def parse_mcr_results_page(html, evt_no, club_keyword=""):
+    """One results page of a Manchester-style site (Sportsystems pages behind a script menu, e.g. RB4H201.HTM). Each page lists every swimmer in several
+    tables (the overall 'Open Age Group', then one table per age group, plus a para 'Combined' table). The placing wanted is the AGE GROUP one: the smallest
+    table a swimmer is in, apart from Open (Open only if that is the only one). The event number comes from the file name (the page never prints it).
+    Returns (found, official) in the same shape as scrape_results_pages."""
+    soup = BeautifulSoup(html, "html.parser")
+    tabs, cur, cols = [], None, {}
+    for el in soup.find_all(["h3", "tr"]):
+        if el.name == "h3":
+            cur = {"title": el.get_text(" ", strip=True), "rows": []}; tabs.append(cur); cols = {}; continue
+        if cur is None: continue
+        cells = [td.get_text(strip=True) for td in el.find_all("td")]
+        if el.find("td", class_="t2") and "Place" in cells and "Name" in cells:
+            cols = {c: i for i, c in enumerate(cells)}; continue
+        if not cols or len(cells) < len(cols) - 1: continue
+        def _c(n):
+            i = cols.get(n)
+            return cells[i] if i is not None and i < len(cells) else ""
+        nm, tm, pl = _c("Name"), _c("Time"), _c("Place").rstrip(".")
+        if not nm or (club_keyword and club_keyword.strip().lower() not in " ".join(cells).lower()): continue
+        cur["rows"].append((int(pl) if pl.isdigit() else None, nm, tm))
+    best, official, seen = {}, [], set()
+    for t in tabs:
+        low = t["title"].lower()
+        if "combined" in low or "multi-class" in low or "declared" in low: continue
+        is_open = low.startswith("open")
+        n = sum(1 for r in t["rows"] if r[0] is not None)
+        for place, nm, tm in t["rows"]:
+            if place is not None:
+                rank = (1 if is_open else 0, n)
+                if nm not in best or rank < best[nm][0]: best[nm] = (rank, place)
+            if nm not in seen:
+                if re.fullmatch(r"\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}", tm) or tm in RES_STATUSES:
+                    seen.add(nm); official.append((str(evt_no), "", nm, tm))
+    found = []
+    for nm, (_r, place) in best.items():
+        if place == 1: badge = "🥇 1st"
+        elif place == 2: badge = "🥈 2nd"
+        elif place == 3: badge = "🥉 3rd"
+        elif place % 100 in (11, 12, 13): badge = f"🏅 {place}th"
+        else: badge = f"🏅 {place}" + {1: "st", 2: "nd", 3: "rd"}.get(place % 10, "th")
+        found.append((str(evt_no), "", nm, badge))
+    return found, official
+
 def scrape_results_pages(gala_url, club_keyword=""):
     """Read the results site and return (found, official): found = [(event no, stroke, swimmer, place badge)], official = [(event no, stroke, swimmer, time or DQ/DNS/DNC/WD)].
     Pure web reading with no Streamlit, so the GitHub job (auto_results.py) uses exactly the same reader as the app."""
@@ -3217,9 +3261,19 @@ def scrape_results_pages(gala_url, club_keyword=""):
     headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
     resp = requests.get(gala_url, headers=headers, verify=False, timeout=10)
     soup = BeautifulSoup(resp.text, 'html.parser')
+    _mcr = {}   # Manchester-style site (page built by script): its menu is the plain file before.htm; result pages are R<gender><n><H/F><event>.HTM
+    if "page=" in (urlparse(gala_url).query or "").lower() or (not soup.find_all(['frame', 'iframe']) and not any(re.search(r"\.html?$", a['href'], re.IGNORECASE) for a in soup.find_all('a', href=True))):
+        try:
+            _bu = urljoin(gala_url, "before.htm")
+            _bs = BeautifulSoup(requests.get(_bu, headers=headers, verify=False, timeout=10).text, 'html.parser')
+            for a in _bs.find_all('a', href=True):
+                _full = urljoin(_bu, a['href']).split("#")[0]
+                _m = re.search(r"/R[A-Z]\d+[HFCD](\d+)\.htm$", _full, re.IGNORECASE)
+                if _m: _mcr[_full] = _m.group(1)
+        except Exception: _mcr = {}
     
-    links = [urljoin(gala_url, a['href']) for a in soup.find_all('a', href=True) if 'event' in a['href'].lower() or re.match(r'^\d+\.htm', a['href'])]
-    for f in soup.find_all(['frame', 'iframe']):
+    links = list(_mcr) if _mcr else [urljoin(gala_url, a['href']) for a in soup.find_all('a', href=True) if 'event' in a['href'].lower() or re.match(r'^\d+\.htm', a['href'])]
+    for f in ([] if _mcr else soup.find_all(['frame', 'iframe'])):
         if f.get('src'):
             try:
                 fsoup = BeautifulSoup(requests.get(urljoin(gala_url, f.get('src')), headers=headers, verify=False, timeout=5).text, 'html.parser')
@@ -3231,6 +3285,10 @@ def scrape_results_pages(gala_url, club_keyword=""):
 
     def _one(link):
         found, official = [], []
+        if link in _mcr:
+            try: return parse_mcr_results_page(requests.get(link, headers=headers, verify=False, timeout=10).text, _mcr[link], target_club)
+            except Exception as scrape_err:
+                print(f"Scraper sub-link error: {scrape_err}"); return [], []
         try:
             psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, 'html.parser')
             
