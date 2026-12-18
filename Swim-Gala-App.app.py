@@ -2156,6 +2156,22 @@ def pdf_to_lines(pdf):
                     _rows.setdefault(_k, []).append(w)
                 lines.extend(" ".join(x["text"] for x in sorted(_rows[k], key=lambda x: x["x0"])) for k in sorted(_rows))
             continue
+        if any(re.fullmatch(r"H-\d+", w["text"]) for w in words) and sum(1 for w in words if w["text"] == "Event") >= 1 and any(w["text"] == "Start" for w in words):
+            # club 'Start List' printout (rows like 'H-1 L 1 Name 11 Club 2:18.63'): two events side by side. Heading lines stay whole, then left column, then right column
+            _ev_tops = [w["top"] for w in words if w["text"] == "Event" or w["text"] == "L" or re.fullmatch(r"H-\d+", w["text"])]   # first heading OR first lane row (a carried-over heat starts a page with lane rows)
+            _y = max(min(_ev_tops) - 1, 1)
+            _head = [w for w in words if w["top"] < _y]
+            _body = [w for w in words if w["top"] >= _y]
+            _rows = {}
+            for w in sorted(_head, key=lambda w: w["top"]):
+                _k = next((k for k in _rows if abs(k - w["top"]) < 3), w["top"]); _rows.setdefault(_k, []).append(w)
+            lines.extend(" ".join(x["text"] for x in sorted(_rows[k], key=lambda x: x["x0"])) for k in sorted(_rows))
+            for _col in ([w for w in _body if w["x0"] < half], [w for w in _body if w["x0"] >= half]):
+                _rows = {}
+                for w in sorted(_col, key=lambda w: w["top"]):
+                    _k = next((k for k in _rows if abs(k - w["top"]) < 3), w["top"]); _rows.setdefault(_k, []).append(w)
+                lines.extend(" ".join(x["text"] for x in sorted(_rows[k], key=lambda x: x["x0"])) for k in sorted(_rows))
+            continue
         lanes = [w for w in words if re.fullmatch(r"L\d", w["text"])]
         if any(w["x0"] < half for w in lanes) and any(w["x0"] > half for w in lanes):
             tops = [w["top"] for w in words if re.fullmatch(r"Event|H\d+", w["text"])]
@@ -2723,6 +2739,29 @@ def hytek_programme_rows(lines, session_starts=""):
                          "swimmer": f"{first.strip()} {sur.strip()}".title(), "club": team.strip(), "age": age, "entry_time": "N/A" if seed == "NT" else seed})
     return rows
 
+WS_ROW = re.compile(r"^(?:H-(\d+)\s+)?L\s*(\d+)\s+(.+?)\s+(\d{1,2})\s+(.+?)(?:\s+(\d+:\d{2}\.\d{2}|\d{1,3}\.\d{2}|NT|S/T))?\s*$")
+def warriors_startlist_rows(lines):
+    """Every swim in a club 'Start List' printout (Event 101 ... / H-1 L 1 Name 11 Club 2:18.63), all clubs: same row shape as hytek_programme_rows."""
+    session, cur, ename, heat, last_lane, rows = 1, None, "", 1, 0, []
+    for raw in lines:
+        l = raw.strip()
+        sm = re.search(r"Session\s+(\d+)", l, re.IGNORECASE)
+        if sm and not l.lower().startswith("event"): session = int(sm.group(1)); continue
+        em = re.match(r"^Event\s+(\d+)\s+(.+)$", l, re.IGNORECASE)
+        if em:
+            cur, ename, heat, last_lane = int(em.group(1)), f"Event {em.group(1)} {em.group(2).strip()}", 1, 0
+            continue
+        m = WS_ROW.match(l)
+        if not m or cur is None: continue
+        h, lane, name, age, club, seed = m.groups()
+        if h: heat = int(h)
+        elif int(lane) <= last_lane: heat += 1   # the 'H-4' label is dropped where a heat carries over a page break: lanes starting again = the next heat
+        last_lane = int(lane)
+        if int(lane) > 10: continue
+        rows.append({"event_no": cur, "event": ename, "session": session, "heat": heat, "lane": int(lane), "swimmer": name.strip().title(), "club": club.strip(), "age": age,
+                     "entry_time": "N/A" if (not seed or seed in ("NT", "S/T")) else seed})
+    return rows
+
 def heat_sheet_lines_from_url(url, likely_pdfs_only=False):
     """Lines of a Hy-Tek heat sheet from a web link. The link can be the PDF itself, a page that holds the sheet as text, or a page
     that links to it (a results page listing PDFs): same-site links and frames are followed, the likely ones (program / heat / start / session) first.
@@ -3015,6 +3054,7 @@ def rg_publish_ui(pin, kp):
                 else: _ln = heat_sheet_lines_from_url(_u)
             _rows = hytek_programme_rows(_ln, _ss) if is_hytek_heats(_ln) else entries_programme_rows(_ln)
             if not _rows and any(MC_START.match(str(l).strip()) for l in _ln): _rows = _ss_rows(parse_meet_centre_lines(_ln, ""))   # Sportsystems start-list PDF/text, every club
+            if not _rows: _rows = warriors_startlist_rows(_ln)   # a club 'Start List' printout (H-1 / L 1 rows)
             if not _rows and _src != "PDF":   # a Sportsystems Meet Results Service site: walk its pages
                 with st.spinner("Reading the heats and lanes from the results site (this can take a minute)..."):
                     _rows, _ssname = sportsystems_programme_from_url(_u)
