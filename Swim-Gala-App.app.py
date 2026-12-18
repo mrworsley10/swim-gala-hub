@@ -1413,12 +1413,41 @@ def fetch_gala_club(pin, club):
         st.error(f"Failed to pull the team from the gala: {e}")
         return pd.DataFrame()
 
+_TARGET_COLS = {"gender": "Gender", "age": "Age", "event": "Event", "county_time": "County_Time", "regional_time": "Regional_Time"}
+
+def club_key(name):
+    """A club's name boiled down so 'Warrington W', 'Warrington' and 'WARRINGTON SC' all match: lower case, no punctuation, trailing single letters and SC/ASC dropped."""
+    w = re.sub(r"[^a-z0-9 ]+", " ", str(name or "").lower()).split()
+    while len(w) > 1 and (len(w[-1]) == 1 or w[-1] in ("sc", "asc")): w.pop()
+    return " ".join(w)
+
+def fetch_club_targets(club):
+    """The county / regional times saved for a CLUB (kept across galas), shaped like a room's targets. Empty if none."""
+    k = club_key(club)
+    if not k: return pd.DataFrame()
+    try:
+        res = supabase.table("club_target_times").select("*").eq("club_key", k).execute()
+        if res.data: return pd.DataFrame(res.data).rename(columns=_TARGET_COLS)
+    except Exception: pass
+    return pd.DataFrame()
+
+def save_club_targets(club, records):
+    """Replace a club's saved times. records = dicts with gender, age, event, county_time, regional_time. True if saved (False when the club_target_times table is missing)."""
+    k = club_key(club)
+    if not k or not records: return False
+    try:
+        supabase.table("club_target_times").delete().eq("club_key", k).execute()
+        rows = [dict({c: r.get(c) for c in _TARGET_COLS}, club_key=k, club=str(club).strip()) for r in records]
+        for i in range(0, len(rows), 100): supabase.table("club_target_times").insert(rows[i:i+100]).execute()
+        return True
+    except Exception: return False
+
 def fetch_room_targets(pin):
     try:
         res = supabase.table("target_times").select("*").eq("room_pin", str(pin)).execute()
-        if res.data: return pd.DataFrame(res.data).rename(columns={"gender": "Gender", "age": "Age", "event": "Event", "county_time": "County_Time", "regional_time": "Regional_Time"})
+        if res.data: return pd.DataFrame(res.data).rename(columns=_TARGET_COLS)
     except: pass
-    return pd.DataFrame()
+    return fetch_club_targets(load_room_club(pin))   # none of its own: use the club's saved times
 
 # --- SAVING IN THE BACKGROUND -------------------------------------------------------------------------------------------
 # A tap changes the screen straight away (the app keeps its own copy of the gala), and the save to the cloud is sent off in
@@ -4145,6 +4174,8 @@ if st.session_state.pop("_tm_targets_req", False) and st.session_state.get("room
             for _i in range(0, len(_trec), 100): supabase.table("target_times").insert(_trec[_i:_i+100]).execute()
             st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
             st.session_state["_add_msg"] = f"{len(_trec)} county and regional times saved for this room."
+            if st.session_state.get("room_club") and save_club_targets(st.session_state["room_club"], _trec):
+                st.session_state["_add_msg"] += f" Also kept for {st.session_state['room_club']}, so the main gala's Team Summary can use them."
     except Exception as _te:
         st.session_state["_add_msg"] = f"Times not saved: {_te}"
     st.rerun()
@@ -4178,9 +4209,12 @@ if _hub_noroom and _gala_pin:   # no club room: Team Summary reads one club out 
         _gteam = st.selectbox("Team", _gcl, index=None, placeholder="Pick a team to see its summary", key="gsum_club")
         if _gteam:
             st.session_state["gala_df"] = fetch_gala_club(_gala_pin, _gteam)
+            st.session_state["target_df"] = fetch_club_targets(_gteam)   # this club's county / regional times, saved once and used at every gala
             st.session_state["room_club"] = _gteam
             st.session_state["meet_name"] = f"{_gteam} - {st.session_state.get('_gala_open_name') or 'Gala'}"
-        else: st.session_state["gala_df"] = pd.DataFrame()
+        else:
+            st.session_state["gala_df"] = pd.DataFrame()
+            st.session_state["target_df"] = pd.DataFrame()
     elif not st.session_state["gala_df"].empty: st.session_state["gala_df"] = pd.DataFrame()
 df = st.session_state["gala_df"]
 if not df.empty:
@@ -4243,6 +4277,7 @@ Tap **Download example file** to get a ready-made template to fill in, then uplo
                         supabase.table("target_times").delete().eq("room_pin", st.session_state["room_pin"]).execute()
                         for i in range(0, len(records), 100): supabase.table("target_times").insert(records[i:i+100]).execute()
                         st.session_state["target_df"] = fetch_room_targets(st.session_state["room_pin"])
+                        if st.session_state.get("room_club"): save_club_targets(st.session_state["room_club"], records)   # kept for the club too (Team Summary in the main gala)
                         st.rerun()
                     except Exception as e: st.error(f"Upload failed: {e}")
 
@@ -5679,6 +5714,25 @@ elif page_selection == VIEW_OVERVIEW:
 
 # --- 📈 TEAM SUMMARY (HEAD COACH DASHBOARD) ---
 elif page_selection == VIEW_SUMMARY:
+    _gs_club = str(st.session_state.get("gsum_club") or "").strip() if _hub_noroom else ""
+    if _gs_club:   # main gala: the club's county / regional times live here, saved once and used at every gala
+        _gs_n = len(st.session_state["target_df"])
+        with st.expander(f"🎯 County & regional times for {_gs_club} · {_gs_n} loaded" if _gs_n else f"🎯 County & regional times for {_gs_club} · none yet", expanded=_gs_n == 0):
+            st.caption(("Saved for this club and used at every gala. Upload a new file to replace them." if _gs_n else "None saved for this club yet, so county and regional flags are off. Upload your county's times once (CSV) and they are kept for every gala."))
+            st.download_button("⬇️ Example file", "Gender,Age,Event,County_Time,Regional_Time\nF,13,100m Free,1:05.20,1:01.50\nM,14,200m IM,2:30.00,2:22.00\n", "target_times_example.csv", "text/csv", key="gs_dl_targets", use_container_width=True)
+            _gs_f = st.file_uploader("Times (CSV: Gender, Age, Event, County_Time, Regional_Time)", type=["csv"], key="gs_targets_file")
+            if st.button("Save times for this club", key="gs_targets_go", disabled=_gs_f is None, use_container_width=True, type="primary"):
+                try:
+                    _gs_df = pd.read_csv(_gs_f)
+                    _gs_need = [c for c in ("Gender", "Age", "Event", "County_Time") if c not in _gs_df.columns]
+                    if _gs_need: st.error("The file needs the columns " + ", ".join(_gs_need) + ".")
+                    else:
+                        _gs_rec = [{"gender": safe_str(r.get("Gender")), "age": safe_int(r.get("Age"), -1), "event": safe_str(r.get("Event")), "county_time": safe_str(r.get("County_Time")), "regional_time": safe_str(r.get("Regional_Time"))} for _, r in _gs_df.iterrows()]
+                        if save_club_targets(_gs_club, _gs_rec):
+                            st.session_state["target_df"] = fetch_club_targets(_gs_club)
+                            st.rerun()
+                        else: st.error("Could not save. The club_target_times table may not exist yet (run the SQL from the update notes).")
+                except Exception as _ge: st.error(f"Times not saved: {_ge}")
     if not df_final.empty:
         st.markdown("### 🏆 Gala Performance Dashboard")
         
