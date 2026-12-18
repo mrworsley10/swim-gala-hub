@@ -4517,7 +4517,7 @@ def _event_label(e):
     n, std = get_event_num(e), extract_standard_event(e)
     return f"{n} · {std}" if (n != 9999 and std) else (str(n) if n != 9999 else str(e))
 
-def summary_detail_table(key, df, county_list=(), regional_list=()):
+def summary_detail_table(key, df, county_list=(), regional_list=(), newc_list=(), newr_list=()):
     """The swims behind one Team Summary tile -> (heading, note, DataFrame). Uses the same rules as the tile numbers."""
     ach_u, not_u = df["Achieved Time"].astype(str).str.upper(), df["Coach Notes"].astype(str).str.upper()
     is_dq = ach_u.str.contains("DQ") | not_u.str.contains("DQ")
@@ -4563,6 +4563,13 @@ def summary_detail_table(key, df, county_list=(), regional_list=()):
         out["Event"] = out["Event"].map(_event_label)
         note = "Swims at or under the county time (includes regional)." if key == "county" else "Swims at or under the regional time."
         return ("County consideration time achieved" if key == "county" else "Regional consideration time achieved"), note, out
+    if key in ("newcounty", "newregional"):
+        rows = newc_list if key == "newcounty" else newr_list
+        _nc = ["Swimmer", "Event", "Entry", "Time", "Standard", "Under by"]
+        out = pd.DataFrame(rows, columns=_nc) if rows else pd.DataFrame(columns=_nc)
+        out["Event"] = out["Event"].map(_event_label)
+        note = "Swims that beat the " + ("county" if key == "newcounty" else "regional") + " time today, where the ENTRY time was slower than the standard. Swimmers who already had the time on entry are not listed."
+        return ("🚀 New county times" if key == "newcounty" else "🚀 New regional times"), note, out
     if key in ("gold", "silver", "bronze"):
         badge = {"gold": "🥇 1st", "silver": "🥈 2nd", "bronze": "🥉 3rd"}[key]
         return f"{badge[:1]} {key.title()} medals", "", frame(df[plc == badge], ["Time"])
@@ -5757,6 +5764,7 @@ elif page_selection == VIEW_SUMMARY:
         regional_achieved = 0
         new_regional, new_county = [], []
         county_list, regional_list = [], []
+        newc_list, newr_list = [], []   # swims that beat the standard today although their ENTRY time had not (swimmer, event, entry, time, standard, under by)
         
         if not st.session_state["target_df"].empty:
             for _, r in df_final.iterrows():
@@ -5780,6 +5788,9 @@ elif page_selection == VIEW_SUMMARY:
                         if got_regional:
                             regional_achieved += 1
                             regional_list.append((swimmer_name, r.get("Event", ""), r.get("Achieved Time"), match.iloc[0].get("Regional_Time", "")))
+                        _under = lambda a, t: f"{t - a:.2f}s"
+                        if got_county and ent_sec and ent_sec > c_sec: newc_list.append((swimmer_name, r.get("Event", ""), r.get("Entry Time"), r.get("Achieved Time"), match.iloc[0].get("County_Time", ""), _under(ach_sec, c_sec)))
+                        if got_regional and ent_sec and reg_basis(ent_sec, r) > r_sec: newr_list.append((swimmer_name, r.get("Event", ""), r.get("Entry Time"), r.get("Achieved Time"), match.iloc[0].get("Regional_Time", ""), _under(reg_basis(ach_sec, r), r_sec)))
                         # "Brand new" = they beat the standard today for the first time (entry time was slower).
                         # One line per swim: a regional time is also a county time, so only the higher one is listed.
                         if got_regional and ent_sec and reg_basis(ent_sec, r) > r_sec:
@@ -5811,6 +5822,11 @@ elif page_selection == VIEW_SUMMARY:
             ("county", kpi_card_html(county_achieved, "COUNTY CONSIDERATION TIME ACHIEVED", colour="county", sub="swims at or under the county time (includes regional)")),
             ("regional", kpi_card_html(regional_achieved, "REGIONAL CONSIDERATION TIME ACHIEVED", colour="regional", sub="swims at or under the regional time")),
         ])
+        st.markdown('<div class="kpi-h">🚀 New this gala <span style="font-weight:400;font-size:0.8rem;color:var(--muted);">· not already on their entry time</span></div>', unsafe_allow_html=True)
+        kpi_grid("newtimes", [
+            ("newcounty", kpi_card_html(len(newc_list), "NEW COUNTY TIMES", colour="county", sub="beat the county time today; their entry time was slower")),
+            ("newregional", kpi_card_html(len(newr_list), "NEW REGIONAL TIMES", colour="regional", sub="beat the regional time today; their entry time was slower")),
+        ])
         # Medals only appear once official placements exist (a row of zeros reads as bad news)
         if has_placements:
             st.markdown('<div class="kpi-h">🏅 Official Hardware</div>', unsafe_allow_html=True)
@@ -5821,7 +5837,7 @@ elif page_selection == VIEW_SUMMARY:
             ])
         _picked = st.session_state.pop("summary_detail", None)
         if _picked:
-            _t, _n, _tbl = summary_detail_table(_picked, df_final, county_list, regional_list)
+            _t, _n, _tbl = summary_detail_table(_picked, df_final, county_list, regional_list, newc_list, newr_list)
             open_summary_detail(_t, _n, _tbl)
         
         # --- BRAND NEW QUALIFIERS FEED ---
