@@ -2841,6 +2841,7 @@ def sportsystems_programme_from_url(url):
     """Every club's heats and lanes from a SPORTSYSTEMS 'Meet Results Service' site (frames of start-list pages): the same walk the Web Link
     loader makes (the page, its frames, then same-site .htm links), reading each page's start-list tables for ALL clubs. Returns (rows, meet name)."""
     visited, pages, rows, name = {url}, [url], [], None
+    _errs = []   # what went wrong on the way (shown under "No races were found" so a failure can be diagnosed)
     def _page(u):
         return BeautifulSoup(fetch_url_content(u).text, "html.parser")
     root = _page(url)
@@ -2852,7 +2853,8 @@ def sportsystems_programme_from_url(url):
             if any(re.search(r"\.htm$", str(a["href"]), re.IGNORECASE) for a in _bs.find_all("a", href=True)):
                 url, root, _wrap = _bu, _bs, True
                 visited.add(_bu); pages = [_bu]
-        except Exception: pass
+            else: _errs.append("before.htm has no page links")
+        except Exception as _be: _errs.append(f"before.htm: {_be}")
     name = extract_meet_name_from_soup(root)
     for fr in root.find_all(["frame", "iframe"]):
         if fr.get("src"):
@@ -2871,10 +2873,13 @@ def sportsystems_programme_from_url(url):
                 links.append(full); visited.add(full)
     def _one(lk):
         try: return _ss_rows(parse_html_soup(_page(lk), ""))
-        except Exception: return []
+        except Exception as _oe:
+            _errs.append(f"{lk.rsplit('/', 1)[-1]}: {_oe}")
+            return []
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=6) as _ex:
         for _r in _ex.map(_one, links[:(500 if _wrap else 300)]): rows.extend(_r)
+    st.session_state["_ss_diag"] = f"menu read: {'yes' if _wrap else 'no'} · pages to read: {len(links)} · swims found: {len(rows)}" + (f" · {len(_errs)} problem(s), first: {_errs[0]}" if _errs else "")
     return rows, name
 
 def _guide_rows(guide_pin, cols, club=None):
@@ -3093,6 +3098,7 @@ def rg_publish_ui(pin, kp):
             st.error(f"Could not read that {'PDF' if _src == 'PDF' else 'link'}: {_e}")
         if not _rows:
             st.warning("⚠️ No races were found. This needs a Hy-Tek heat sheet (the 'Meet Program' with Event / Heat / lane rows) or an entries list (accepted entries / confirmation of entry)" + (", or a page that links to it." if _src != "PDF" else "."))
+            if _src != "PDF" and st.session_state.get("_ss_diag"): st.caption("Details for support: " + str(st.session_state["_ss_diag"]))
         else:
             _rows = list({(r["event_no"], r["heat"], r["lane"], r["swimmer"] if r["heat"] is None else "", r["club"] if r["heat"] is None else ""): r for r in _rows}.values())
             _pn = pin or _pin_in or get_unique_guide_pin()
