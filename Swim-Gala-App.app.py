@@ -3056,6 +3056,7 @@ def rg_publish_ui(pin, kp):
     else: _u = st.text_input("Link to the heat sheet (the PDF, or the results page that lists it)", key=kp + "_url").strip()
     _ss = ""   # session start numbers are not asked for any more
     _pin_in, _gname = "", ""
+    _lab = {}
     if pin is None:
         _gl = guide_list()
         if _gl:
@@ -3065,7 +3066,9 @@ def rg_publish_ui(pin, kp):
                 if _v: st.session_state[kp + "_pin"], st.session_state[kp + "_name"], st.session_state["_gala_open_pin"], st.session_state["_gala_open_name"] = _v[0], _v[1], _v[0], (_v[1] or "")
             st.selectbox("Update an existing gala", list(_lab), index=None, placeholder="Pick one to update it (or leave empty for a new gala)", key=kp + "_pick", on_change=_pick_gala)
         _gname = st.text_input("Gala name (optional)", placeholder="Filled in from the PDF when it names the meet. Type it if not.", key=kp + "_name").strip()
-        _pin_in = str(st.session_state.get(kp + "_pin", "") or "").strip() if st.session_state.get(kp + "_pick") else ""   # the gala picked in the drop-down above; empty = a new gala
+        _pk = st.session_state.get(kp + "_pick")
+        _pin_in = str((_lab.get(_pk) or ("",))[0]).strip() if _pk else ""   # the gala picked in the drop-down above, read from the drop-down itself on every run; empty = a new gala
+        if _pk and not _pin_in: st.warning("That gala is not in the list any more (the list has changed). Pick it again in the drop-down above before pressing the button, so a new gala is not made by mistake.")
     if pin is None and _pin_in and _gname and st.button("💾 Save the gala name only", key=kp + "_savename"):
         if save_room_meet(_pin_in, _gname):
             st.session_state.pop("_gl_cache", None)
@@ -3073,7 +3076,7 @@ def rg_publish_ui(pin, kp):
         else: st.error("Could not save the name (the gala_settings table needs its meet_name column).")
     _ssname = ""
     if st.session_state.get(kp + "_flash"): (st.success if st.session_state[kp + "_flash"][0] else st.error)(st.session_state[kp + "_flash"][1])
-    if st.button("🏁 Create room", key=kp + "_go", disabled=(_f is None if _src == "PDF" else not _u)):
+    if st.button("🏁 Update this gala" if (pin is None and _pin_in) else "🏁 Create room", key=kp + "_go", disabled=((_f is None if _src == "PDF" else not _u) or (pin is None and bool(st.session_state.get(kp + "_pick")) and not _pin_in))):
         st.session_state.pop(kp + "_flash", None)
         try:
             with st.spinner("Reading the heat sheet..."):
