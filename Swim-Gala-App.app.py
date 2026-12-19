@@ -4231,6 +4231,12 @@ if TM_MODE and st.session_state.get("room_pin") and st.session_state.get("room_c
             else:
                 if _chg: st.session_state["gala_df"] = fetch_room(st.session_state["room_pin"])
                 _pm = f"Official results from gala {_rgp}: {_chg} swim{'s' if _chg != 1 else ''} updated." if _chg else f"Gala {_rgp} found: no new official results for your club yet."
+            _hd = st.session_state.get("gala_df")
+            if _hd is not None and not _hd.empty and "Heat" in _hd.columns and pd.to_numeric(_hd["Heat"], errors="coerce").isna().any():   # some swims still have no heat: pick the heats and lanes up as soon as the main gala has them
+                _hm = sync_room_from_guide(st.session_state["room_pin"], _rgp, st.session_state["room_club"])
+                if _hm.startswith("Heats and lanes updated"):
+                    st.session_state["_add_msg"] = _hm
+                    st.rerun()
     except Exception as _pe:
         _pm = f"Could not pull results: {_pe}"
     if _forced and _pm:
