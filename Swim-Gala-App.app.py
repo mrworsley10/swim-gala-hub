@@ -3343,6 +3343,7 @@ def parse_mcr_results_page(html, evt_no, club_keyword=""):
         found.append((str(evt_no), "", nm, badge, _ag))
     return found, official
 
+RES_STATUSES = ("DQ", "DNS", "DNC", "WD")   # defined here, before rg_live_ui runs (it reads results while the page is still being built)
 LAST_RESULTS_DIAG = ""
 
 def scrape_results_pages(gala_url, club_keyword=""):
@@ -3713,7 +3714,6 @@ def parse_results_pdf_lines(lines, club_keyword="", official=None):
                 if keep(club): official.append((sec["evt"], sec["stroke"], name, status))
     return found
 
-RES_STATUSES = ("DQ", "DNS", "DNC", "WD")
 
 def match_results_rows(room_rows, found):
     """Same matching rule as match_placements (exact first + last name and event number; the stroke is used only if the results line has no event number), but returns
