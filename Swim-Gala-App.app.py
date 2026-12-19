@@ -2837,7 +2837,7 @@ def _ss_rows(entries):
                      "club": club, "age": safe_str(e.get("Age")), "entry_time": safe_str(e.get("Entry Time"))})
     return rows
 
-def sportsystems_programme_from_url(url):
+def sportsystems_programme_from_url(url, only_events=None):
     """Every club's heats and lanes from a SPORTSYSTEMS 'Meet Results Service' site (frames of start-list pages): the same walk the Web Link
     loader makes (the page, its frames, then same-site .htm links), reading each page's start-list tables for ALL clubs. Returns (rows, meet name)."""
     visited, pages, rows, name = {url}, [url], [], None
@@ -2867,6 +2867,9 @@ def sportsystems_programme_from_url(url):
         for a in ps.find_all("a", href=True):
             full = urljoin(p, a["href"]).split("#")[0]
             if _wrap and a.get_text(strip=True).lower() != "start": continue   # only the start lists (heats and lanes), not the results pages
+            if _wrap and only_events is not None:   # only the events asked for (the file name ends H<event number>.HTM)
+                _fm = re.search(r"H(\d+)\.html?$", full.split("?")[0].rsplit("/", 1)[-1], re.IGNORECASE)
+                if not _fm or int(_fm.group(1)) not in only_events: continue
             if urlparse(full).netloc == urlparse(url).netloc and full not in visited and full.lower().endswith((".htm", ".html")):
                 links.append(full); visited.add(full)
     def _one(lk):
@@ -3544,6 +3547,28 @@ def update_guide_results(pin, url):
         except Exception: note = " (Could not move the 'racing now' marker: the current_event column may be missing.)"
     return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}{_why}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
 
+def update_guide_heats(pin, url):
+    """Events of a published main gala that still have NO heats (entries only): look for their start lists on the results site and, where
+    the heat sheet is out, give them heats and lanes. Events that already have heats are not touched. Returns a short message ('' if there was nothing to do)."""
+    guide, _full = fetch_main_room(supabase, pin)
+    if not guide: return ""
+    by_ev = {}
+    for g in guide:
+        if g.get("event_no") is None: continue
+        by_ev.setdefault(int(g["event_no"]), []).append(g)
+    missing = {e for e, gl in by_ev.items() if not any(g.get("heat") is not None for g in gl)}
+    if not missing: return ""
+    rows, _nm = sportsystems_programme_from_url(url, only_events=missing)
+    rows = [r for r in rows if int(r["event_no"]) in missing]
+    if not rows:
+        return f"Heats: none out yet for {len(missing)} event{'s' if len(missing) != 1 else ''}."
+    for r in rows:   # a heat sheet has no session numbers: keep the ones the entries gave each event
+        _se = next((g.get("session") for g in by_ev.get(int(r["event_no"]), []) if g.get("session")), None)
+        if _se: r["session"] = _se
+    ok, msg = publish_race_guide(pin, rows, replace_all=False)
+    if ok: st.session_state.pop("_gl_cache", None)
+    return ("Heats: " + (f"{len({r['event_no'] for r in rows})} new event(s) now have heats and lanes ({len(rows)} swims)." if ok else msg))
+
 def rg_live_ui(pin, kp):  # (called just after its definition below)
     """Live results for the race guide: an 'Update now' button, and optionally a refresh every 2 minutes while the hub is open."""
     _u0 = ""
@@ -3560,13 +3585,19 @@ def rg_live_ui(pin, kp):  # (called just after its definition below)
         _pn = str(st.session_state.get("_gala_open_pin", "") or st.session_state.get("rgo_last", "") or "").strip()
         if not _pn: st.caption("Create or pick a gala above first.")
     _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", key=kp + "_auto")
-    def _go():
+    def _go(_force=False):
         try:
             with st.spinner("Reading the results..."): st.session_state[kp + "_msg"] = update_guide_results(_pn, _url)
+            if _force or datetime.now().timestamp() - st.session_state.get(kp + "_ht", 0) >= 600:   # events still without heats: look for their start lists (every 10 minutes, and whenever the button is pressed)
+                st.session_state[kp + "_ht"] = datetime.now().timestamp()
+                try:
+                    with st.spinner("Looking for new heats..."): _hm = update_guide_heats(_pn, _url)
+                except Exception as _he: _hm = f"Heats: could not check ({_he})."
+                if _hm: st.session_state[kp + "_msg"] += " " + _hm
         except Exception as _e:
             st.session_state[kp + "_msg"] = f"Could not update: {_e}"
         st.session_state[kp + "_t"] = datetime.now().timestamp()
-    if st.button("🔄 Update results now", key=kp + "_now", disabled=not (_url and _pn)): _go()
+    if st.button("🔄 Update results now", key=kp + "_now", disabled=not (_url and _pn)): _go(True)
     @st.fragment(run_every=120 if (_auto and _url and _pn) else None)
     def _tick():
         if _auto and _url and _pn and datetime.now().timestamp() - st.session_state.get(kp + "_t", 0) >= 100: _go()
