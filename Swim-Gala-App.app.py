@@ -3584,7 +3584,7 @@ def rg_live_ui(pin, kp):  # (called just after its definition below)
     if pin is None:   # the gala that was just created or picked above (no PIN to type)
         _pn = str(st.session_state.get("_gala_open_pin", "") or st.session_state.get("rgo_last", "") or "").strip()
         if not _pn: st.caption("Create or pick a gala above first.")
-    _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", key=kp + "_auto")
+    _auto = st.checkbox("Keep updating every 2 minutes while the hub is open", value=True, key=kp + "_auto")   # on by default (untick to stop)
     def _go(_force=False):
         try:
             with st.spinner("Reading the results..."): st.session_state[kp + "_msg"] = update_guide_results(_pn, _url)
