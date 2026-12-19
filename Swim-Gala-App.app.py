@@ -3343,6 +3343,8 @@ def parse_mcr_results_page(html, evt_no, club_keyword=""):
         found.append((str(evt_no), "", nm, badge, _ag))
     return found, official
 
+LAST_RESULTS_DIAG = ""
+
 def scrape_results_pages(gala_url, club_keyword=""):
     """Read the results site and return (found, official): found = [(event no, stroke, swimmer, place badge)], official = [(event no, stroke, swimmer, time or DQ/DNS/DNC/WD)].
     Pure web reading with no Streamlit, so the GitHub job (auto_results.py) uses exactly the same reader as the app."""
@@ -3372,12 +3374,16 @@ def scrape_results_pages(gala_url, club_keyword=""):
     found, official = [], []
     target_club = club_keyword.strip().lower() if club_keyword else ""
 
+    _errs, _empty = [], []   # for the diagnostics line (LAST_RESULTS_DIAG): pages that failed, pages that gave nothing
     def _one(link):
         found, official = [], []
         if link in _mcr:
-            try: return parse_mcr_results_page(requests.get(link, headers=headers, verify=False, timeout=10).text, _mcr[link], target_club)
+            try:
+                _r = parse_mcr_results_page(requests.get(link, headers=headers, verify=False, timeout=10).text, _mcr[link], target_club)
+                if not _r[0] and not _r[1]: _empty.append(link.rsplit("/", 1)[-1])
+                return _r
             except Exception as scrape_err:
-                print(f"Scraper sub-link error: {scrape_err}"); return [], []
+                print(f"Scraper sub-link error: {scrape_err}"); _errs.append(f"{link.rsplit('/', 1)[-1]}: {scrape_err}"); return [], []
         try:
             psoup = BeautifulSoup(requests.get(link, headers=headers, verify=False, timeout=8).text, 'html.parser')
             
@@ -3445,6 +3451,8 @@ def scrape_results_pages(gala_url, club_keyword=""):
     with ThreadPoolExecutor(max_workers=8) as _pool:
         for _f, _o in _pool.map(_one, sorted(set(links))):
             found.extend(_f); official.extend(_o)
+    global LAST_RESULTS_DIAG
+    LAST_RESULTS_DIAG = f"menu read: {'yes' if _mcr else 'no'} · result pages: {len(set(links))} · pages with nothing in them: {len(_empty)}" + (f" (e.g. {_empty[0]})" if _empty else "") + (f" · {len(_errs)} failed, first: {_errs[0]}" if _errs else "")
     return found, official
 
 def scrape_and_update_all_placements(room_pin, gala_url, club_keyword=""):
@@ -3545,7 +3553,7 @@ def update_guide_results(pin, url):
             else: supabase.table("gala_settings").insert({"room_pin": str(pin), "announcement": "", "current_event": int(cur)}).execute()
             note = f" 'Racing now' set to event {cur}."
         except Exception: note = " (Could not move the 'racing now' marker: the current_event column may be missing.)"
-    return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}{_why}" + ("" if found or official else " Nothing was read from that link yet: results may not be up.")
+    return f"{len(found)} placings and {len(official)} times read; {matched} guide swims matched, {len(changes)} updated.{note}{_why}" + ("" if found or official else " Nothing was read from that link yet: results may not be up. (" + LAST_RESULTS_DIAG + ")")
 
 def update_guide_heats(pin, url):
     """Events of a published main gala that still have NO heats (entries only): look for their start lists on the results site and, where
